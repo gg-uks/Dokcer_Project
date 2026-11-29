@@ -10,7 +10,7 @@
 | 12 | [12-구상.md](12-구상.md) | - | Kafka를 왜 쓰는지, 투표 5대·복사본 3개·토픽 설계와 이유 |
 | 13 | [13-kafka-클러스터.md](13-kafka-클러스터.md) | kafka1~3, backup, monitoring | KRaft 클러스터 설치, 토픽 만들기, 장애 시험, 운영 설정 |
 | 14 | [14-kafka-connect.md](14-kafka-connect.md) | kafka1~3 | Connect 분산 모드, 플러그인, 커넥터 25개 설정과 이유 |
-| 15 | 15-es-kibana-monstache.md | elk, kafka1 | ES·Kibana·Monstache (따로 작성) |
+| 15 | [15-es-kibana-monstache.md](15-es-kibana-monstache.md) | elk, proxy, kafka1 | ES·Kibana·Monstache 설치, 인덱스, Kibana 대시보드, 별칭 검색, 검색 벤치마크 |
 | 16 | 16-모니터링.md | monitoring | Prometheus·Alertmanager·Grafana (따로 작성) |
 | 17 | [17-작업내역.md](17-작업내역.md) | - | 날짜별 작업, 결정과 이유, 겪은 문제, 남은 일 (Kafka 부분) |
 

@@ -1,4 +1,4 @@
-# 한예찬 워크북: 접속 입구 · 수집 · 화면 · 로그인 · AI (12~17)
+# 한예찬 워크북: HAProxy · 수집 · Frontend · 로그인 · AI (12~17)
 
 팀 구축 워크북(`docs/workbook/김준영/01~07`, 이고은 `docs/workbook/이고은/08~11`)에 **이어서 읽는** 문서입니다.
 "이렇게 구상했고, 이 순서로 하면 그대로 만들 수 있다"를 목표로 했습니다.
@@ -57,8 +57,8 @@
 | 항목 | 최종 상태 | 근거 |
 |---|---|---|
 | 접속 주소 | `https://gamenuri.store` (80은 443으로 301) | `docs/network.md`, `infra/haproxy/haproxy.cfg` |
-| 분배 | frontend1·2 라운드로빈, `/api/health`로 상태 확인 | 12장 |
+| HAProxy | frontend1·2 라운드로빈, `/api/health`로 상태 확인 | 12장 |
 | 수집 | 8종 타이머(ITAD 가격·이력, IGDB, Steam 4종, 다나와) | `infra/collector/` |
-| 화면 | 메인·검색·상세·로그인·마이페이지 | `frontend/src/` |
+| 프론트엔드 | 메인·검색·상세·로그인·마이페이지 | `frontend/src/` |
 | 로그인 | 구글 OAuth → Valkey 세션, 두 Backend가 같은 `SESSION_SECRET` | 16장 |
 | AI | ⑤ 리뷰 요약(배치, 저장), ⑥ 사양 판정(처음 1번만 호출, 저장 재사용) | 17장 |

@@ -19,7 +19,7 @@ PC 스토어(ITAD)·콘솔(다나와) 가격과 IGDB 게임 정보, Steam 사용
 | 결정 기록 | [`docs/decisions.md`](docs/decisions.md) |
 | 팀 간 약속: API·토픽·메시지·테이블 | [`docs/contracts/`](docs/contracts/) ([`api.md`](docs/contracts/api.md), [`topics.md`](docs/contracts/topics.md), [`erd.sql`](docs/contracts/erd.sql)) |
 | 전체 흐름 테스트 계획 | [`docs/test-plan.md`](docs/test-plan.md) |
-| 서버 구축 워크북 (따라 하기) | [`infra/workbook/`](infra/workbook/README.md) (인프라·DB·Backend·백업), [`docs/workbook/이고은/`](docs/workbook/이고은/README.md) (ERD·정제) |
+| 서버 구축 워크북 (따라 하기) | [`docs/workbook/김준영/`](docs/workbook/김준영/README.md) (인프라·DB·Backend·백업), [`docs/workbook/이고은/`](docs/workbook/이고은/README.md) (ERD·정제) |
 | 일정·이슈 | Jira `NW2` 프로젝트 |
 
 ## 서비스 기능 10개

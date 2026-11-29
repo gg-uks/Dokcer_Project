@@ -2,7 +2,7 @@
 
 팀 구축 워크북(`infra/workbook/01~07`)과 이고은 워크북(`docs/workbook/이고은/08~11`)에 **이어서 읽는** 문서입니다. 번호를 12부터 시작합니다.
 목표는 "처음 보는 사람이 이 문서만 보고 같은 서버를 다시 만들 수 있게"입니다.
-원본 기록은 레포의 `infra/kafka/README.md`, `pipeline/connect/README.md`이고, 이 워크북은 그 내용을 **입력 순서대로** 다시 쓴 것입니다.
+원본 기록은 레포의 `infra/kafka/README.md`, `pipeline/connect/README.md`, `infra/elk/README.md`, `infra/monitoring/README.md`이고, 이 워크북은 그 내용을 **입력 순서대로** 다시 쓴 것입니다.
 
 ## 목차
 | 순서 | 문서 | 서버 | 내용 |
@@ -11,8 +11,8 @@
 | 13 | [13-kafka-클러스터.md](13-kafka-클러스터.md) | kafka1~3, backup, monitoring | KRaft 클러스터 설치, 토픽 만들기, 장애 시험, 운영 설정 |
 | 14 | [14-kafka-connect.md](14-kafka-connect.md) | kafka1~3 | Connect 분산 모드, 플러그인, 커넥터 25개 설정과 이유 |
 | 15 | [15-es-kibana-monstache.md](15-es-kibana-monstache.md) | elk, proxy, kafka1 | ES·Kibana·Monstache 설치, 인덱스, Kibana 대시보드, 별칭 검색, 검색 벤치마크 |
-| 16 | 16-모니터링.md | monitoring | Prometheus·Alertmanager·Grafana (따로 작성) |
-| 17 | [17-작업내역.md](17-작업내역.md) | - | 날짜별 작업, 결정과 이유, 겪은 문제, 남은 일 (Kafka 부분) |
+| 16 | [16-모니터링.md](16-모니터링.md) | monitoring, 전체 17대, kafka1, backup | Prometheus·Alertmanager·Slack·Grafana, exporter 연결, 경보 규칙, 백업 알림 |
+| 17 | [17-작업내역.md](17-작업내역.md) | - | 날짜별 작업, 결정과 이유, 겪은 문제, 남은 일 (Kafka·Connect, ES, 모니터링) |
 
 > <- 읽는 순서: VM·네트워크·계정은 `infra/workbook/01-공통준비.md`, MariaDB·MongoDB는 `02`·`04`에서 끝낸 뒤 13번부터 합니다.
 > <- 14번(커넥터 등록)은 이고은 `09-erd-테이블.md`(테이블 만들기)와 `10-정제프로그램.md`(refined 토픽을 채우는 정제기)가 있어야 데이터가 들어갑니다. 등록 후 데이터 확인은 이고은 `11-connect-데이터확인.md`.
@@ -36,7 +36,8 @@
 | MariaDB·MongoDB 서버, 테이블·컬렉션·인덱스 | `infra/workbook/02`·`04` (김준영), `docs/workbook/이고은/09` |
 | 수집기(proxy의 타이머) | 한예찬 담당 (`infra/collector/`) |
 | 정제기(refiner) 코드와 규칙 | `docs/workbook/이고은/10-정제프로그램.md` |
-| ES·Kibana·Monstache, 모니터링 | 15번·16번 (따로 작성) |
+| ES·Kibana·Monstache, 모니터링 | [15번](15-es-kibana-monstache.md)·[16번](16-모니터링.md) |
+| Loki·Alloy 설치, DB exporter(mysqld·mongodb) 설치 | `infra/monitoring/README.md` |
 
 ## 전체 구조
 ```

@@ -5,3 +5,4 @@ sqlalchemy>=2.0
 pymysql>=1.1
 scipy>=1.13
 statsmodels>=0.14
+scikit-learn>=1.4

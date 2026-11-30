@@ -168,9 +168,9 @@ pytest collector/tests -q
 ## 13-8. 서버(proxy)에서 한 번 실행해 보기 (타이머 켜기 전)
 설치와 권한은 [14장](14-다나와-크롤링과-스케줄.md)의 설치 절차를 먼저 합니다.
 ```
-[admina@proxy ~]$ hostname
-[admina@proxy ~]$ sudo systemctl start collector@steam-players.service
-[admina@proxy ~]$ journalctl -u collector@steam-players.service -n 50 --no-pager
+[admind@proxy ~]$ hostname
+[admind@proxy ~]$ sudo systemctl start collector@steam-players.service
+[admind@proxy ~]$ journalctl -u collector@steam-players.service -n 50 --no-pager
 > collect done source=steam messages=1000
 > Kafka 전송 결과: 성공 1000, 실패 0
 ```

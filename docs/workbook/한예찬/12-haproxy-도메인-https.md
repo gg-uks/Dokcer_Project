@@ -33,14 +33,14 @@
 ## 12-3. HAProxy 설치와 인증서 발급 (proxy)
 ```
 # 서버 확인
-[admina@proxy ~]$ hostname
+[admind@proxy ~]$ hostname
 
 # HAProxy 와 certbot 설치
-[admina@proxy ~]$ sudo dnf install -y haproxy certbot
+[admind@proxy ~]$ sudo dnf install -y haproxy certbot
 ```
 ```
 # DNS-01 방식으로 인증서를 발급한다. 화면에 나오는 TXT 값을 가비아에 넣고 Enter
-[admina@proxy ~]$ sudo certbot certonly --manual --preferred-challenges dns -d gamenuri.store
+[admind@proxy ~]$ sudo certbot certonly --manual --preferred-challenges dns -d gamenuri.store
 > Please deploy a DNS TXT record under the name _acme-challenge.gamenuri.store with the following value: <화면에 나온 값>
 ```
 - 가비아 DNS 관리에 TXT 레코드를 추가합니다: 호스트 `_acme-challenge`, 값은 certbot이 보여 준 문자열.
@@ -53,10 +53,10 @@
 HAProxy는 인증서와 개인 키를 **한 파일(PEM)** 로 합쳐서 읽습니다.
 ```
 # 폴더를 만들고 fullchain + privkey 를 이어 붙인다
-[admina@proxy ~]$ sudo mkdir -p /etc/haproxy/certs
-[admina@proxy ~]$ sudo sh -c 'cat /etc/letsencrypt/live/gamenuri.store/fullchain.pem /etc/letsencrypt/live/gamenuri.store/privkey.pem > /etc/haproxy/certs/gamenuri.store.pem'
-[admina@proxy ~]$ sudo chown root:haproxy /etc/haproxy/certs/gamenuri.store.pem
-[admina@proxy ~]$ sudo chmod 640 /etc/haproxy/certs/gamenuri.store.pem
+[admind@proxy ~]$ sudo mkdir -p /etc/haproxy/certs
+[admind@proxy ~]$ sudo sh -c 'cat /etc/letsencrypt/live/gamenuri.store/fullchain.pem /etc/letsencrypt/live/gamenuri.store/privkey.pem > /etc/haproxy/certs/gamenuri.store.pem'
+[admind@proxy ~]$ sudo chown root:haproxy /etc/haproxy/certs/gamenuri.store.pem
+[admind@proxy ~]$ sudo chmod 640 /etc/haproxy/certs/gamenuri.store.pem
 ```
 > <- 최종 권한은 `root:haproxy 640`입니다. 이 PEM에는 **개인 키가 들어 있어** 레포에 넣거나 메신저로 보내지 않습니다.
 
@@ -96,17 +96,17 @@ Kibana(`elk:5601`)를 같은 인증서로 여는 `frontend kibana` 블록도 같
 
 ```
 # 설정 검사 (오류가 없어야 한다)
-[admina@proxy ~]$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+[admind@proxy ~]$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg
 
 # SELinux: 5601 처럼 기본 목록에 없는 포트를 쓸 때만 필요 (infra/elk/README.md 5장 참고)
-[admina@proxy ~]$ sudo semanage port -a -t http_port_t -p tcp 5601
+[admind@proxy ~]$ sudo semanage port -a -t http_port_t -p tcp 5601
 
 # 시작과 자동 시작
-[admina@proxy ~]$ sudo systemctl enable --now haproxy
+[admind@proxy ~]$ sudo systemctl enable --now haproxy
 ```
 설정을 바꾼 뒤에는 검사 → 적용 순서입니다.
 ```
-[admina@proxy ~]$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg && sudo systemctl reload haproxy
+[admind@proxy ~]$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg && sudo systemctl reload haproxy
 ```
 
 ## 12-5. 방화벽
@@ -133,9 +133,9 @@ proxy는 게이트웨이이므로 `iptables-nft-services`를 씁니다(`infra/ne
 ## 12-7. 인증서 갱신 (⚠ 자동이 아님)
 `--manual` 방식이라 자동 갱신이 되지 않습니다. **만료 2027-02-18 전에** 다시 합니다.
 ```
-[admina@proxy ~]$ sudo certbot certonly --manual --preferred-challenges dns -d gamenuri.store
+[admind@proxy ~]$ sudo certbot certonly --manual --preferred-challenges dns -d gamenuri.store
 # TXT 값을 가비아에 넣고 Enter → 위 12-3 의 PEM 만들기 명령을 다시 실행
-[admina@proxy ~]$ sudo systemctl reload haproxy
+[admind@proxy ~]$ sudo systemctl reload haproxy
 ```
 
 ## 12-8. 겪은 문제와 주의

@@ -1,0 +1,33 @@
+# 경보 흐름: Prometheus → Alertmanager → ai-monitor(지표 + AI 해석) → Slack
+#           ai-monitor 자체 장애(route=direct) 만 Slack 으로 직접 보낸다.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ai-monitor
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [route="direct"]
+      receiver: slack-direct
+      repeat_interval: 1h
+
+inhibit_rules:                                 # 노드가 죽으면 그 노드 위 서비스 경보는 묶어서 줄인다
+  - source_matchers: [alertname="NodeDown"]
+    target_matchers: [severity="warning"]
+    equal: [instance]
+
+receivers:
+  - name: ai-monitor
+    webhook_configs:
+      - url: http://ai-monitor:8000/alerts
+        send_resolved: true
+        max_alerts: 20
+  - name: slack-direct
+    slack_configs:
+      - api_url_file: /run/secrets/slack_webhook
+        send_resolved: true
+        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+        text: '{{ range .Alerts }}• {{ .Annotations.summary }}{{ "\n" }}{{ end }}'

@@ -1,0 +1,89 @@
+# 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
+#   PR        : 검사(ruff · pytest)만
+#   main push : 검사 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
+# Gitea 저장소 Secrets: HARBOR_USER · HARBOR_TOKEN (robot$ci) · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
+name: deploy
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  REGISTRY: registry.gamenuri.store
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install ruff pytest
+      - run: ruff check . && ruff format --check .
+      - name: pytest (.github/workflows/ci.yml 과 같은 방식 · 루트에서)
+        run: |
+          pip install -e shared
+          for d in collector pipeline backend ai-monitor; do pip install -r $d/requirements.txt; done
+          pytest -q
+
+  build:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: self-hosted
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { image: backend,       file: deploy/docker/python-service.Dockerfile, args: "SERVICE=backend" }
+          - { image: collector,     file: deploy/docker/python-service.Dockerfile, args: "SERVICE=collector" }
+          - { image: refiner,       file: deploy/docker/python-service.Dockerfile, args: "SERVICE=pipeline" }
+          - { image: ai-monitor,    file: deploy/docker/python-service.Dockerfile, args: "SERVICE=ai-monitor" }
+          - { image: frontend,      file: deploy/docker/frontend.Dockerfile,       args: "" }
+          - { image: kafka-connect, file: deploy/docker/kafka-connect.Dockerfile,  args: "" }
+          - { image: ops-tools,     file: deploy/docker/ops-tools.Dockerfile,      args: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Harbor 로그인
+        run: echo "${{ secrets.HARBOR_TOKEN }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
+      - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
+        run: |
+          IMG=$REGISTRY/gamenuri/${{ matrix.image }}
+          BA=""; [ -n "${{ matrix.args }}" ] && BA="--build-arg ${{ matrix.args }}"
+          docker build -f ${{ matrix.file }} $BA \
+            --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
+            --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:3.8.0 \
+            --cache-from $IMG:main \
+            --label org.opencontainers.image.revision=${{ github.sha }} \
+            -t $IMG:${{ github.sha }} -t $IMG:main .
+      - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
+            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
+      - name: push
+        run: |
+          docker push $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
+          docker push $REGISTRY/gamenuri/${{ matrix.image }}:main
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: self-hosted
+    concurrency: production          # 배포는 한 번에 하나
+    steps:
+      - name: swarm 배포 (manager app1)
+        run: |
+          install -m 600 /dev/null /tmp/k && echo "${{ secrets.DEPLOY_SSH_KEY }}" > /tmp/k
+          ssh -i /tmp/k -o StrictHostKeyChecking=accept-new deploy@app1 \
+            "cd /opt/game-nuri/repo && git fetch -q && git checkout -q ${{ github.sha }} && deploy/deploy.sh ${{ github.sha }}"
+      - name: 수렴 확인 (5분 안에 전 서비스 replicas 맞으면 성공)
+        run: |
+          for i in $(seq 30); do
+            bad=$(ssh -i /tmp/k deploy@app1 "docker stack services gamenuri --format '{{.Replicas}}'" \
+                  | awk -F/ '$1!=$2 && $2!=0' | wc -l)
+            [ "$bad" -eq 0 ] && { echo "✔ 배포 완료"; exit 0; }
+            sleep 10
+          done
+          ssh -i /tmp/k deploy@app1 "docker stack ps gamenuri --filter desired-state=running --no-trunc | grep -v Running" || true
+          exit 1
+      - if: always()
+        run: rm -f /tmp/k

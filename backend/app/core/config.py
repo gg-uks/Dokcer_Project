@@ -13,6 +13,10 @@ class BackendSettings(Settings):
     # 로그인 구현 전 개발용 가짜 사용자. 기본 꺼짐. 배포 .env에는 반드시 false.
     auth_fake_user: bool = False
     auth_fake_user_id: int = 1  # users 테이블에 실제로 있는 user_id여야 한다 (FK)
+    # 로그인 쿠키 Secure 속성. 운영(HTTPS)은 True.
+    # http://<IP> 로 테스트하는 로컬 스택만 false 로 둔다
+    # (Secure 쿠키는 http 에서 저장되지 않아 로그인 직후 다시 로그아웃 상태가 된다).
+    cookie_secure: bool = True
     # API 사용 순위(#37)용 Prometheus 주소 (예: http://monitoring:9090). 비면 degraded.
     prometheus_url: str = ""
     # 목표가 알림 메일(Gmail SMTP). 비밀번호는 구글 "앱 비밀번호"이고 서버 환경 파일에만 둔다.
@@ -32,6 +36,9 @@ class BackendSettings(Settings):
     # 별칭 인덱스(문서 1개 = 별칭 1개: game_id, alias, source, reviewed). 없으면 별칭은 건너뛰고
     # MariaDB 별칭 검색이 그대로 맡는다.
     es_aliases_index: str = "game_aliases"
+    # MSA 배포: 이 프로세스가 맡을 도메인 (쉼표 구분). all = 전부(모놀리스, 기본값·로컬 개발).
+    # user · game · price · review · event 중에서 고른다. Swarm 에서는 서비스마다 하나씩 준다.
+    service_domains: str = "all"
 
 
 @lru_cache

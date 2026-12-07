@@ -1,0 +1,60 @@
+# infra/monitoring/prometheus.yml 의 Swarm 판. VM 17대 static 목록 → 노드 5대 + Swarm DNS(tasks.<서비스>)
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels: { cluster: gamenuri-swarm }
+
+rule_files: [/etc/prometheus/rules/*.yml]
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+
+  - job_name: node                              # 호스트에 직접 설치한 node_exporter
+    # 컨테이너는 호스트의 /etc/hosts 를 못 읽는다 → IP 로 적고 instance 라벨에 이름을 붙인다
+    static_configs:
+      - { targets: ["10.0.1.11:9100"], labels: { instance: app1, role: swarm } }
+      - { targets: ["10.0.1.12:9100"], labels: { instance: app2, role: swarm } }
+      - { targets: ["10.0.2.11:9100"], labels: { instance: data1, role: swarm } }
+      - { targets: ["10.0.2.12:9100"], labels: { instance: data2, role: swarm } }
+      - { targets: ["10.0.2.13:9100"], labels: { instance: ops, role: swarm } }
+      - { targets: ["10.0.1.1:9100"], labels: { instance: gw1, role: infra } }
+      - { targets: ["10.0.2.1:9100"], labels: { instance: gw2, role: infra } }
+      - { targets: ["10.0.1.20:9100"], labels: { instance: backup, role: infra } }
+      - { targets: ["10.0.2.20:9100"], labels: { instance: devops, role: infra } }
+
+  - job_name: cadvisor                          # global 서비스 → task 5개
+    dns_sd_configs: [{ names: ["tasks.cadvisor"], type: A, port: 8080 }]
+
+  - job_name: backend                           # ⑩ API 사용 순위 · /metrics (prometheus-fastapi-instrumentator)
+    # 도메인 서비스 5개를 한 job 으로 모은다 → api_ranking 의 sum by(handler) 가 그대로 전체 순위가 된다.
+    # service 라벨로 서비스별로도 볼 수 있다 (예: up{job="backend", service="price"}).
+    dns_sd_configs:
+      - { names: ["tasks.user-svc", "tasks.game-svc", "tasks.price-svc", "tasks.review-svc", "tasks.event-svc"], type: A, port: 8000 }
+    relabel_configs:
+      - { source_labels: [__address__], target_label: instance }
+      - source_labels: [__meta_dns_name]
+        regex: tasks\.(.+)-svc
+        target_label: service
+
+  - job_name: kafka                             # 경보 규칙(kafka.rules.yml)이 job="kafka" 를 쓴다
+    static_configs: [{ targets: ["kafka-exporter:9308"] }]
+
+  - job_name: kafka-connect
+    static_configs: [{ targets: ["connect-exporter:9400"] }]
+
+  - job_name: mariadb
+    static_configs: [{ targets: ["mysqld-exporter-pr:9104", "mysqld-exporter-re:9104"] }]
+
+  - job_name: mongodb
+    static_configs: [{ targets: ["mongodb-exporter:9216"] }]
+
+  - job_name: ai-monitor
+    static_configs: [{ targets: ["ai-monitor:8000"] }]
+
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"] }]

@@ -1,0 +1,120 @@
+# 플랫폼(노드 · 서비스 · DB · API · 백업 · AI 모니터) 경보. severity: critical → 즉시 / warning → 지켜보기
+groups:
+  - name: platform
+    rules:
+      - alert: NodeDown
+        expr: up{job="node"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} 노드 응답 없음"
+          description: "VM 이 꺼졌거나 네트워크가 끊겼다. swarm 노드면 docker node ls 로 상태 확인. manager 2대가 같이 죽으면 클러스터 관리 불가"
+
+      - alert: NodeMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} 남은 메모리 10% 미만"
+          description: "docker stats 로 많이 쓰는 컨테이너 확인. ES · Kafka 힙 설정과 deploy.resources.limits 비교"
+
+      - alert: ContainerOOMKilled
+        expr: increase(container_oom_events_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.container_label_com_docker_swarm_service_name }} 메모리 한도 초과로 재시작"
+          description: "stack 의 resources.limits.memory 를 늘리거나 힙 크기를 줄인다"
+
+      - alert: BackendServiceDown            # 도메인 서비스 하나가 통째로 죽음 → 그 화면만 안 나온다
+        expr: |
+          (sum by (service) (up{job="backend"}) == 0)
+          or absent(up{job="backend", service="user"})
+          or absent(up{job="backend", service="game"})
+          or absent(up{job="backend", service="price"})
+          or absent(up{job="backend", service="review"})
+          or absent(up{job="backend", service="event"})
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }}-svc 정상 task 0개"
+          description: "docker service ps gamenuri_{{ $labels.service }}-svc --no-trunc. 다른 도메인 API 는 계속 동작한다 (장애 격리)"
+
+      - alert: BackendDegraded
+        expr: sum by (service) (up{job="backend"}) < 2
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}-svc 정상 task {{ $value }}개 (정상 2개)"
+          description: "1개만 남아도 서비스는 계속되지만 무중단 배포가 안 된다"
+
+      - alert: BackendHigh5xx
+        expr: |
+          sum by (service) (rate(http_requests_total{job="backend", status=~"5.."}[5m]))
+            / sum by (service) (rate(http_requests_total{job="backend"}[5m])) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }}-svc 5xx 비율 {{ $value | humanizePercentage }}"
+          description: "DB · ES · Valkey 연결 확인 (/api/health). 배포 직후면 docker service rollback gamenuri_{{ $labels.service }}-svc"
+
+      - alert: BackendSlow
+        expr: histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket{job="backend"}[5m]))) > 1.5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}-svc p95 응답 {{ $value | humanizeDuration }}"
+          description: "느린 handler 는 Grafana 에서 handler 별 p95 로 찾는다. spec-check(AI) 는 원래 느릴 수 있다"
+
+      - alert: MariaDBDown
+        expr: mysql_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "MariaDB {{ $labels.instance }} 응답 없음"
+          description: "Primary 면 쓰기 불가, Replica 면 읽기가 Primary 로 넘어간다 (*-svc 설정)"
+
+      - alert: MariaDBReplicationBroken
+        expr: mysql_slave_status_slave_io_running == 0 or mysql_slave_status_slave_sql_running == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "MariaDB 복제 중단 ({{ $labels.instance }})"
+          description: "mariadb-re 에서 SHOW REPLICA STATUS\\G 의 Last_Error 확인"
+
+      - alert: MariaDBReplicationLag
+        expr: mysql_slave_status_seconds_behind_master > 60
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "MariaDB Replica 지연 {{ $value }}초"
+
+      - alert: MongoReplicaSetUnhealthy
+        expr: count(mongodb_rs_members_health == 1) < 3
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "MongoDB rs0 정상 멤버 {{ $value }}대 (정상 3대)"
+          description: "2대 이상이면 쓰기는 계속된다. mongosh 로 rs.status() 확인"
+
+      - alert: AlertmanagerToAiMonitorFailing
+        expr: rate(alertmanager_notifications_failed_total{integration="webhook"}[5m]) > 0
+        for: 5m
+        labels: {severity: critical, route: direct}
+        annotations:
+          summary: "Alertmanager → ai-monitor 전달 실패"
+          description: "ai-monitor 가 죽었거나 응답하지 않는다. 이 경보는 Slack 으로 직접 간다"
+
+      - alert: AiMonitorDown
+        expr: up{job="ai-monitor"} == 0
+        for: 2m
+        labels: {severity: critical, route: direct}
+        annotations:
+          summary: "ai-monitor 응답 없음 — 경보가 AI 해석 없이 Slack 으로 직접 전달됨"
+          description: "docker service ps gamenuri_ai-monitor --no-trunc"
+
+      - alert: AiMonitorAiFailing
+        expr: increase(ai_monitor_ai_fail_total[1h]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: "AI 해석 실패가 1시간에 {{ $value }}번"
+          description: "Gemini 키 · 모델 이름 · 무료 한도 확인. 경보 자체는 지표만 붙여서 계속 전달된다"

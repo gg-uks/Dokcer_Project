@@ -1,0 +1,66 @@
+# =====================================================================
+#  devops VM (10.0.2.20 · PC2 · swarm 밖) — 사내 형상관리 Gitea + CI runner
+#  Harbor 는 공식 설치 스크립트가 따로 compose 를 만든다 → devops/harbor/README.md
+#  실행: cp .env.example .env && docker compose up -d
+# =====================================================================
+name: devops
+
+services:
+  gitea-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: gitea
+      POSTGRES_USER: gitea
+      POSTGRES_PASSWORD: ${GITEA_DB_PASSWORD:?}
+    volumes: [gitea-db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "gitea"], interval: 10s, retries: 5 }
+    restart: unless-stopped
+
+  gitea:                                        # https://git.gamenuri.store:3000 (gw2 DNAT) · SSH 2222
+    image: gitea/gitea:1.22
+    depends_on: { gitea-db: { condition: service_healthy } }
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: gitea-db:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: gitea
+      GITEA__database__PASSWD: ${GITEA_DB_PASSWORD}
+      GITEA__server__DOMAIN: git.gamenuri.store
+      GITEA__server__ROOT_URL: https://git.gamenuri.store:3000/
+      GITEA__server__PROTOCOL: https
+      GITEA__server__CERT_FILE: /certs/fullchain.pem
+      GITEA__server__KEY_FILE: /certs/privkey.pem
+      GITEA__server__SSH_PORT: "2222"
+      GITEA__server__SSH_LISTEN_PORT: "22"
+      GITEA__service__DISABLE_REGISTRATION: "true"     # 계정은 관리자가 만든다 (팀원 4명)
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
+      GITEA__actions__ENABLED: "true"
+      GITEA__repository__DEFAULT_BRANCH: main
+    volumes:
+      - gitea-data:/data
+      - /etc/devops/certs/git:/certs:ro
+    ports: ["3000:3000", "2222:22"]
+    restart: unless-stopped
+
+  runner:                                       # Gitea Actions runner — 이미지 빌드 · 스캔 · push · 배포
+    image: gitea/act_runner:0.2.11
+    depends_on: [gitea]
+    environment:
+      GITEA_INSTANCE_URL: https://git.gamenuri.store:3000
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${RUNNER_TOKEN:?Gitea 관리 > Actions > Runners 에서 발급}
+      GITEA_RUNNER_NAME: devops-runner
+      GITEA_RUNNER_LABELS: "self-hosted:host,ubuntu-latest:docker://node:20-bookworm"
+      CONFIG_FILE: /config.yaml
+    volumes:
+      - ./runner-config.yaml:/config.yaml:ro
+      - runner-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock    # docker build 를 호스트 엔진으로
+    extra_hosts: ["git.gamenuri.store:10.0.2.20", "registry.gamenuri.store:10.0.2.20"]
+    restart: unless-stopped
+
+volumes:
+  gitea-db: {}
+  gitea-data: {}
+  runner-data: {}

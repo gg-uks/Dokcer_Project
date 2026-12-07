@@ -125,7 +125,7 @@ def session_cookie_options() -> CookieOptions:
     # Secure: 사용자는 HTTPS(HAProxy)로 접속한다. Lax: 구글에서 돌아오는 이동에는 쿠키가 같이 간다.
     return {
         "httponly": True,
-        "secure": True,
+        "secure": get_backend_settings().cookie_secure,
         "samesite": "lax",
         "max_age": SESSION_TTL_SECONDS,
         "path": "/",
@@ -135,7 +135,7 @@ def session_cookie_options() -> CookieOptions:
 def state_cookie_options() -> CookieOptions:
     return {
         "httponly": True,
-        "secure": True,
+        "secure": get_backend_settings().cookie_secure,
         "samesite": "lax",
         "max_age": STATE_MAX_AGE_SECONDS,
         "path": "/api/auth",

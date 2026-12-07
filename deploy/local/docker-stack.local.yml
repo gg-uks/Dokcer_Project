@@ -1,0 +1,1376 @@
+# 자동 생성 파일 — 고치지 말 것.
+# 원본: deploy/docker-stack.yml · 생성: deploy/local/make-local.py
+# PC 1대(Docker Desktop · 단일 노드 swarm) 테스트용
+"version": "3.9"
+"services":
+  "frontend":
+    "image": "${REGISTRY}/gamenuri/frontend:${TAG}"
+    "ports":
+    - "target": 80
+      "published": 80
+      "protocol": "tcp"
+      "mode": "ingress"
+    "networks":
+    - "front-net"
+    - "back-net"
+    "configs":
+    - "source": "nginx_conf"
+      "target": "/etc/nginx/conf.d/default.conf"
+    "healthcheck":
+      "test":
+      - "CMD"
+      - "wget"
+      - "-qO-"
+      - "http://127.0.0.1/nginx-health"
+      "interval": "15s"
+      "timeout": "3s"
+      "retries": 3
+    "logging": &id001
+      "driver": "json-file"
+      "options":
+        "max-size": "20m"
+        "max-file": "5"
+        "tag": "{{.Name}}"
+    "deploy":
+      "replicas": 1
+      "update_config": &id002
+        "parallelism": 1
+        "delay": "15s"
+        "order": "start-first"
+        "failure_action": "rollback"
+        "monitor": "30s"
+      "rollback_config": &id003
+        "parallelism": 1
+        "order": "stop-first"
+      "restart_policy": &id004
+        "condition": "any"
+        "delay": "5s"
+        "window": "30s"
+      "resources":
+        "limits":
+          "memory": "96M"
+  "user-svc":
+    "image": "${REGISTRY}/gamenuri/backend:${TAG}"
+    "command": &id005
+    - "python"
+    - "-m"
+    - "uvicorn"
+    - "app.main:app"
+    - "--host"
+    - "0.0.0.0"
+    - "--port"
+    - "8000"
+    - "--proxy-headers"
+    - "--forwarded-allow-ips"
+    - "*"
+    "stop_grace_period": "15s"
+    "networks": &id006
+    - "back-net"
+    - "db-net"
+    - "mon-net"
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "SERVICE_DOMAINS": "user"
+      "COOKIE_SECURE": "${COOKIE_SECURE:-true}"
+      "SERVER_NAME": "{{.Node.Hostname}}"
+      "MARIADB_HOST": "mariadb-pr"
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_PORT": 3306
+      "MARIADB_DB": "gamenuri"
+      "MARIADB_USER": "gamenuri_app"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+      "SEARCH_BACKEND": "${SEARCH_BACKEND:-db}"
+      "PROMETHEUS_URL": "http://prometheus:9090"
+      "PUBLIC_BASE_URL": "${PUBLIC_BASE_URL}"
+      "GOOGLE_CLIENT_ID": "${GOOGLE_CLIENT_ID}"
+      "GOOGLE_REDIRECT_URI": "${PUBLIC_BASE_URL}/api/auth/google/callback"
+      "AI_MODEL": "${AI_MODEL}"
+      "AUTH_FAKE_USER": "false"
+    "secrets": &id007
+    - "source": "mariadb_app_password"
+      "target": "MARIADB_PASSWORD"
+    - "source": "valkey_url"
+      "target": "VALKEY_URL"
+    - "source": "es_elastic_password"
+      "target": "ES_PASSWORD"
+    - "source": "session_secret"
+      "target": "SESSION_SECRET"
+    - "source": "jwt_secret"
+      "target": "JWT_SECRET"
+    - "source": "google_client_secret"
+      "target": "GOOGLE_CLIENT_SECRET"
+    - "source": "gemini_api_key"
+      "target": "GEMINI_API_KEY"
+    - "source": "steam_key"
+      "target": "STEAM_KEY"
+    "healthcheck": &id008
+      "test":
+      - "CMD"
+      - "python"
+      - "-c"
+      - "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      "interval": "15s"
+      "timeout": "5s"
+      "retries": 3
+      "start_period": "20s"
+    "logging": *id001
+    "deploy": &id009
+      "replicas": 1
+      "update_config": *id002
+      "rollback_config": *id003
+      "restart_policy": *id004
+      "resources":
+        "limits":
+          "memory": "256M"
+  "game-svc":
+    "image": "${REGISTRY}/gamenuri/backend:${TAG}"
+    "command": *id005
+    "stop_grace_period": "15s"
+    "networks": *id006
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "SERVICE_DOMAINS": "game"
+      "COOKIE_SECURE": "${COOKIE_SECURE:-true}"
+      "SERVER_NAME": "{{.Node.Hostname}}"
+      "MARIADB_HOST": "mariadb-pr"
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_PORT": 3306
+      "MARIADB_DB": "gamenuri"
+      "MARIADB_USER": "gamenuri_app"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+      "SEARCH_BACKEND": "${SEARCH_BACKEND:-db}"
+      "PROMETHEUS_URL": "http://prometheus:9090"
+      "PUBLIC_BASE_URL": "${PUBLIC_BASE_URL}"
+      "GOOGLE_CLIENT_ID": "${GOOGLE_CLIENT_ID}"
+      "GOOGLE_REDIRECT_URI": "${PUBLIC_BASE_URL}/api/auth/google/callback"
+      "AI_MODEL": "${AI_MODEL}"
+      "AUTH_FAKE_USER": "false"
+    "secrets": *id007
+    "healthcheck": *id008
+    "logging": *id001
+    "deploy": *id009
+  "price-svc":
+    "image": "${REGISTRY}/gamenuri/backend:${TAG}"
+    "command": *id005
+    "stop_grace_period": "15s"
+    "networks": *id006
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "SERVICE_DOMAINS": "price"
+      "COOKIE_SECURE": "${COOKIE_SECURE:-true}"
+      "SERVER_NAME": "{{.Node.Hostname}}"
+      "MARIADB_HOST": "mariadb-pr"
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_PORT": 3306
+      "MARIADB_DB": "gamenuri"
+      "MARIADB_USER": "gamenuri_app"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+      "SEARCH_BACKEND": "${SEARCH_BACKEND:-db}"
+      "PROMETHEUS_URL": "http://prometheus:9090"
+      "PUBLIC_BASE_URL": "${PUBLIC_BASE_URL}"
+      "GOOGLE_CLIENT_ID": "${GOOGLE_CLIENT_ID}"
+      "GOOGLE_REDIRECT_URI": "${PUBLIC_BASE_URL}/api/auth/google/callback"
+      "AI_MODEL": "${AI_MODEL}"
+      "AUTH_FAKE_USER": "false"
+    "secrets": *id007
+    "healthcheck": *id008
+    "logging": *id001
+    "deploy": *id009
+  "review-svc":
+    "image": "${REGISTRY}/gamenuri/backend:${TAG}"
+    "command": *id005
+    "stop_grace_period": "15s"
+    "networks": *id006
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "SERVICE_DOMAINS": "review"
+      "COOKIE_SECURE": "${COOKIE_SECURE:-true}"
+      "SERVER_NAME": "{{.Node.Hostname}}"
+      "MARIADB_HOST": "mariadb-pr"
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_PORT": 3306
+      "MARIADB_DB": "gamenuri"
+      "MARIADB_USER": "gamenuri_app"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+      "SEARCH_BACKEND": "${SEARCH_BACKEND:-db}"
+      "PROMETHEUS_URL": "http://prometheus:9090"
+      "PUBLIC_BASE_URL": "${PUBLIC_BASE_URL}"
+      "GOOGLE_CLIENT_ID": "${GOOGLE_CLIENT_ID}"
+      "GOOGLE_REDIRECT_URI": "${PUBLIC_BASE_URL}/api/auth/google/callback"
+      "AI_MODEL": "${AI_MODEL}"
+      "AUTH_FAKE_USER": "false"
+    "secrets": *id007
+    "healthcheck": *id008
+    "logging": *id001
+    "deploy": *id009
+  "event-svc":
+    "image": "${REGISTRY}/gamenuri/backend:${TAG}"
+    "command": *id005
+    "stop_grace_period": "15s"
+    "networks":
+    - "back-net"
+    - "db-net"
+    - "kafka-net"
+    - "mon-net"
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "SERVICE_DOMAINS": "event"
+      "COOKIE_SECURE": "${COOKIE_SECURE:-true}"
+      "SERVER_NAME": "{{.Node.Hostname}}"
+      "MARIADB_HOST": "mariadb-pr"
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_PORT": 3306
+      "MARIADB_DB": "gamenuri"
+      "MARIADB_USER": "gamenuri_app"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+      "SEARCH_BACKEND": "${SEARCH_BACKEND:-db}"
+      "PROMETHEUS_URL": "http://prometheus:9090"
+      "PUBLIC_BASE_URL": "${PUBLIC_BASE_URL}"
+      "GOOGLE_CLIENT_ID": "${GOOGLE_CLIENT_ID}"
+      "GOOGLE_REDIRECT_URI": "${PUBLIC_BASE_URL}/api/auth/google/callback"
+      "AI_MODEL": "${AI_MODEL}"
+      "AUTH_FAKE_USER": "false"
+    "secrets": *id007
+    "healthcheck": *id008
+    "logging": *id001
+    "deploy": *id009
+  "kafka1":
+    "image": "${HUB}/apache/kafka:3.8.0"
+    "hostname": "kafka1"
+    "networks": &id010
+    - "kafka-net"
+    "environment":
+      "CLUSTER_ID": "${KAFKA_CLUSTER_ID:?deploy/.env 의 KAFKA_CLUSTER_ID 필요}"
+      "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093,4@kafka4:9093,5@kafka5:9093"
+      "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER"
+      "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      "KAFKA_LOG_DIRS": "/var/lib/kafka/data"
+      "KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false"
+      "KAFKA_DEFAULT_REPLICATION_FACTOR": 3
+      "KAFKA_MIN_INSYNC_REPLICAS": 2
+      "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": 2
+      "KAFKA_PROCESS_ROLES": "broker,controller"
+      "KAFKA_LISTENERS": "PLAINTEXT://:9092,CONTROLLER://:9093"
+      "KAFKA_INTER_BROKER_LISTENER_NAME": "PLAINTEXT"
+      "KAFKA_HEAP_OPTS": "-Xms384m -Xmx384m"
+      "KAFKA_NODE_ID": 1
+      "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://kafka1:9092"
+    "volumes":
+    - "kafka1-data:/var/lib/kafka/data"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": &id011
+        "order": "stop-first"
+        "failure_action": "rollback"
+      "restart_policy": &id012
+        "condition": "any"
+        "delay": "10s"
+      "resources":
+        "limits":
+          "memory": "900M"
+  "kafka2":
+    "image": "${HUB}/apache/kafka:3.8.0"
+    "hostname": "kafka2"
+    "networks": *id010
+    "environment":
+      "CLUSTER_ID": "${KAFKA_CLUSTER_ID:?deploy/.env 의 KAFKA_CLUSTER_ID 필요}"
+      "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093,4@kafka4:9093,5@kafka5:9093"
+      "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER"
+      "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      "KAFKA_LOG_DIRS": "/var/lib/kafka/data"
+      "KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false"
+      "KAFKA_DEFAULT_REPLICATION_FACTOR": 3
+      "KAFKA_MIN_INSYNC_REPLICAS": 2
+      "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": 2
+      "KAFKA_PROCESS_ROLES": "broker,controller"
+      "KAFKA_LISTENERS": "PLAINTEXT://:9092,CONTROLLER://:9093"
+      "KAFKA_INTER_BROKER_LISTENER_NAME": "PLAINTEXT"
+      "KAFKA_HEAP_OPTS": "-Xms384m -Xmx384m"
+      "KAFKA_NODE_ID": 2
+      "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://kafka2:9092"
+    "volumes":
+    - "kafka2-data:/var/lib/kafka/data"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "900M"
+  "kafka3":
+    "image": "${HUB}/apache/kafka:3.8.0"
+    "hostname": "kafka3"
+    "networks": *id010
+    "environment":
+      "CLUSTER_ID": "${KAFKA_CLUSTER_ID:?deploy/.env 의 KAFKA_CLUSTER_ID 필요}"
+      "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093,4@kafka4:9093,5@kafka5:9093"
+      "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER"
+      "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      "KAFKA_LOG_DIRS": "/var/lib/kafka/data"
+      "KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false"
+      "KAFKA_DEFAULT_REPLICATION_FACTOR": 3
+      "KAFKA_MIN_INSYNC_REPLICAS": 2
+      "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": 2
+      "KAFKA_PROCESS_ROLES": "broker,controller"
+      "KAFKA_LISTENERS": "PLAINTEXT://:9092,CONTROLLER://:9093"
+      "KAFKA_INTER_BROKER_LISTENER_NAME": "PLAINTEXT"
+      "KAFKA_HEAP_OPTS": "-Xms384m -Xmx384m"
+      "KAFKA_NODE_ID": 3
+      "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://kafka3:9092"
+    "volumes":
+    - "kafka3-data:/var/lib/kafka/data"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "900M"
+  "kafka4":
+    "image": "${HUB}/apache/kafka:3.8.0"
+    "hostname": "kafka4"
+    "networks": &id013
+    - "kafka-net"
+    "environment":
+      "CLUSTER_ID": "${KAFKA_CLUSTER_ID:?deploy/.env 의 KAFKA_CLUSTER_ID 필요}"
+      "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093,4@kafka4:9093,5@kafka5:9093"
+      "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER"
+      "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      "KAFKA_LOG_DIRS": "/var/lib/kafka/data"
+      "KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false"
+      "KAFKA_DEFAULT_REPLICATION_FACTOR": 3
+      "KAFKA_MIN_INSYNC_REPLICAS": 2
+      "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": 2
+      "KAFKA_PROCESS_ROLES": "controller"
+      "KAFKA_LISTENERS": "CONTROLLER://:9093"
+      "KAFKA_HEAP_OPTS": "-Xms128m -Xmx192m"
+      "KAFKA_NODE_ID": 4
+    "volumes":
+    - "kafka4-data:/var/lib/kafka/data"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "320M"
+  "kafka5":
+    "image": "${HUB}/apache/kafka:3.8.0"
+    "hostname": "kafka5"
+    "networks": *id013
+    "environment":
+      "CLUSTER_ID": "${KAFKA_CLUSTER_ID:?deploy/.env 의 KAFKA_CLUSTER_ID 필요}"
+      "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093,4@kafka4:9093,5@kafka5:9093"
+      "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER"
+      "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      "KAFKA_LOG_DIRS": "/var/lib/kafka/data"
+      "KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false"
+      "KAFKA_DEFAULT_REPLICATION_FACTOR": 3
+      "KAFKA_MIN_INSYNC_REPLICAS": 2
+      "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": 3
+      "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": 2
+      "KAFKA_PROCESS_ROLES": "controller"
+      "KAFKA_LISTENERS": "CONTROLLER://:9093"
+      "KAFKA_HEAP_OPTS": "-Xms128m -Xmx192m"
+      "KAFKA_NODE_ID": 5
+    "volumes":
+    - "kafka5-data:/var/lib/kafka/data"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "320M"
+  "refiner":
+    "image": "${REGISTRY}/gamenuri/refiner:${TAG}"
+    "command":
+    - "python"
+    - "-m"
+    - "refiner.main"
+    "networks":
+    - "kafka-net"
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "restart_policy":
+        "condition": "any"
+        "delay": "10s"
+      "resources":
+        "limits":
+          "memory": "192M"
+  "kafka-connect":
+    "image": "${REGISTRY}/gamenuri/kafka-connect:${TAG}"
+    "hostname": "kafka-connect"
+    "networks":
+    - "kafka-net"
+    - "db-net"
+    "environment":
+      "CONNECT_ADVERTISED_HOST": "kafka-connect"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "restart_policy":
+        "condition": "any"
+        "delay": "10s"
+      "resources":
+        "limits":
+          "memory": "768M"
+  "connect-apply":
+    "image": "${REGISTRY}/gamenuri/ops-tools:${TAG}"
+    "command":
+    - "connect-apply"
+    "networks":
+    - "kafka-net"
+    "environment":
+      "KAFKA_CONNECT_URL": "http://kafka-connect:8083"
+      "MARIADB_USER": "gamenuri_connect"
+      "ES_USER": "elastic"
+    "secrets":
+    - "source": "mariadb_connect_password"
+      "target": "MARIADB_PASSWORD"
+    - "source": "mongo_uri_connect"
+      "target": "MONGO_URI"
+    - "source": "es_elastic_password"
+      "target": "ES_PASSWORD"
+    "logging": *id001
+    "deploy":
+      "replicas": 0
+      "restart_policy": &id014
+        "condition": "none"
+  "collector-itad-price":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": &id015
+    - "kafka-net"
+    - "db-net"
+    "environment": &id016
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+      "AI_MODEL": "${AI_MODEL}"
+      "TWITCH_CLIENT_ID": "${TWITCH_CLIENT_ID}"
+    "secrets": &id017
+    - "source": "itad_key"
+      "target": "ITAD_KEY"
+    - "source": "twitch_client_secret"
+      "target": "TWITCH_CLIENT_SECRET"
+    - "source": "steam_key"
+      "target": "STEAM_KEY"
+    - "source": "gemini_api_key"
+      "target": "GEMINI_API_KEY"
+    - "source": "es_elastic_password"
+      "target": "ES_PASSWORD"
+    "volumes": &id018
+    - "collector-state:/state"
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "itad"
+    - "--kind"
+    - "price"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=5 0,6,12,18 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "collector-itad-history":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment": *id016
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "itad"
+    - "--kind"
+    - "price_history"
+    - "--since-days"
+    - "14"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=0 2 * * 0"
+      - "swarm.cronjob.skip-running=true"
+  "collector-igdb":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment": *id016
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "igdb"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=0 3 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "collector-steam-details":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment": *id016
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "steam"
+    - "--kind"
+    - "app_details"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=0 4 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "collector-steam-players":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment": *id016
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "steam"
+    - "--kind"
+    - "player_count"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=20 * * * *"
+      - "swarm.cronjob.skip-running=true"
+  "collector-steam-review-summary":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment": *id016
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "steam"
+    - "--kind"
+    - "review_summary"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=30 4 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "collector-steam-reviews":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment": *id016
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "steam"
+    - "--kind"
+    - "review"
+    - "--state-file"
+    - "/state/steam_reviews.json"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=0 5 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "collector-danawa":
+    "image": "${REGISTRY}/gamenuri/collector:${TAG}"
+    "networks": *id015
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "KAFKA_BOOTSTRAP": "kafka1:9092,kafka2:9092,kafka3:9092"
+      "DANAWA_REQUEST_DELAY_SEC": 3
+    "secrets": *id017
+    "volumes": *id018
+    "logging": *id001
+    "command":
+    - "python"
+    - "-m"
+    - "collector.main"
+    - "--source"
+    - "danawa"
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=30 0,6,12,18 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "backend-alerts":
+    "image": "${REGISTRY}/gamenuri/backend:${TAG}"
+    "command":
+    - "python"
+    - "-m"
+    - "app.jobs.send_alerts"
+    "networks":
+    - "back-net"
+    - "db-net"
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "SERVER_NAME": "backend-alerts"
+      "MARIADB_HOST": "mariadb-pr"
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_DB": "gamenuri"
+      "MARIADB_USER": "gamenuri_app"
+      "SMTP_HOST": "smtp.gmail.com"
+      "SMTP_PORT": 587
+      "SMTP_USER": "${SMTP_USER}"
+      "MAIL_FROM_NAME": "겜누리"
+      "PUBLIC_BASE_URL": "${PUBLIC_BASE_URL}"
+    "secrets":
+    - "source": "mariadb_app_password"
+      "target": "MARIADB_PASSWORD"
+    - "source": "smtp_password"
+      "target": "SMTP_PASSWORD"
+    "logging": *id001
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=50 * * * *"
+      - "swarm.cronjob.skip-running=true"
+  "mariadb-pr":
+    "image": "${HUB}/library/mariadb:10.11"
+    "hostname": "mariadb-pr"
+    "command":
+    - "--server-id=1"
+    - "--log-bin=mariadb-bin"
+    - "--binlog-format=ROW"
+    - "--character-set-server=utf8mb4"
+    - "--collation-server=utf8mb4_unicode_ci"
+    - "--default-time-zone=+00:00"
+    "networks":
+    - "db-net"
+    "environment":
+      "MARIADB_ROOT_PASSWORD_FILE": "/run/secrets/mariadb_root_password"
+      "MARIADB_DATABASE": "gamenuri"
+      "MARIADB_REPLICATION_USER": "repl"
+      "MARIADB_REPLICATION_PASSWORD_FILE": "/run/secrets/mariadb_repl_password"
+    "secrets":
+    - "mariadb_root_password"
+    - "mariadb_repl_password"
+    "volumes":
+    - "mariadb-pr-data:/var/lib/mysql"
+    "healthcheck":
+      "test":
+      - "CMD"
+      - "healthcheck.sh"
+      - "--connect"
+      - "--innodb_initialized"
+      "interval": "15s"
+      "timeout": "5s"
+      "retries": 5
+      "start_period": "60s"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "400M"
+  "mariadb-re":
+    "image": "${HUB}/library/mariadb:10.11"
+    "hostname": "mariadb-re"
+    "command":
+    - "--server-id=2"
+    - "--read-only=1"
+    - "--log-bin=mariadb-bin"
+    - "--relay-log=mariadb-relay-bin"
+    - "--binlog-format=ROW"
+    - "--character-set-server=utf8mb4"
+    - "--collation-server=utf8mb4_unicode_ci"
+    - "--default-time-zone=+00:00"
+    "networks":
+    - "db-net"
+    "environment":
+      "MARIADB_ROOT_PASSWORD_FILE": "/run/secrets/mariadb_root_password"
+      "MARIADB_MASTER_HOST": "mariadb-pr"
+      "MARIADB_REPLICATION_USER": "repl"
+      "MARIADB_REPLICATION_PASSWORD_FILE": "/run/secrets/mariadb_repl_password"
+    "secrets":
+    - "mariadb_root_password"
+    - "mariadb_repl_password"
+    "volumes":
+    - "mariadb-re-data:/var/lib/mysql"
+    "healthcheck":
+      "test":
+      - "CMD"
+      - "healthcheck.sh"
+      - "--connect"
+      - "--innodb_initialized"
+      "interval": "15s"
+      "timeout": "5s"
+      "retries": 5
+      "start_period": "90s"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "400M"
+  "mongodb-pr":
+    "image": "${HUB}/library/mongo:8.0"
+    "hostname": "mongodb-pr"
+    "command": &id019
+    - "mongod"
+    - "--replSet"
+    - "rs0"
+    - "--bind_ip_all"
+    - "--keyFile"
+    - "/run/secrets/mongo_keyfile"
+    - "--wiredTigerCacheSizeGB"
+    - "0.25"
+    "networks": &id020
+    - "db-net"
+    "environment": &id021
+      "MONGO_INITDB_ROOT_USERNAME": "root"
+      "MONGO_INITDB_ROOT_PASSWORD_FILE": "/run/secrets/mongo_root_password"
+    "secrets": &id022
+    - "mongo_root_password"
+    - "source": "mongo_keyfile"
+      "uid": "999"
+      "gid": "999"
+      "mode": 256
+    "volumes":
+    - "mongodb-pr-data:/data/db"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "450M"
+  "mongo-se1":
+    "image": "${HUB}/library/mongo:8.0"
+    "hostname": "mongo-se1"
+    "command": *id019
+    "networks": *id020
+    "environment": *id021
+    "secrets": *id022
+    "volumes":
+    - "mongo-se1-data:/data/db"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "450M"
+  "mongo-se2":
+    "image": "${HUB}/library/mongo:8.0"
+    "hostname": "mongo-se2"
+    "command": *id019
+    "networks": *id020
+    "environment": *id021
+    "secrets": *id022
+    "volumes":
+    - "mongo-se2-data:/data/db"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "450M"
+  "valkey":
+    "image": "${HUB}/valkey/valkey:8.1"
+    "hostname": "valkey"
+    "command":
+    - "sh"
+    - "-c"
+    - "exec valkey-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass \"$$(cat /run/secrets/valkey_password)\""
+    "networks":
+    - "db-net"
+    "secrets":
+    - "valkey_password"
+    "volumes":
+    - "valkey-data:/data"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "128M"
+  "elasticsearch":
+    "image": "${REGISTRY}/gamenuri/elasticsearch:${ES_VERSION}"
+    "hostname": "elk"
+    "networks":
+      "db-net":
+        "aliases":
+        - "elk"
+      "mon-net":
+        "aliases":
+        - "elk"
+    "environment":
+      "cluster.name": "gamenuri"
+      "node.name": "elk"
+      "discovery.type": "single-node"
+      "xpack.security.enabled": "true"
+      "xpack.security.http.ssl.enabled": "false"
+      "xpack.security.transport.ssl.enabled": "false"
+      "ELASTIC_PASSWORD_FILE": "/run/secrets/es_elastic_password"
+      "ES_JAVA_OPTS": "-Xms768m -Xmx768m"
+    "secrets":
+    - "source": "es_elastic_password"
+      "uid": "1000"
+      "gid": "0"
+      "mode": 256
+    "volumes":
+    - "es-data:/usr/share/elasticsearch/data"
+    "healthcheck":
+      "test":
+      - "CMD-SHELL"
+      - "curl -fs -u elastic:$$(cat /run/secrets/es_elastic_password) http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow\\&timeout=5s >/dev/null"
+      "interval": "20s"
+      "timeout": "10s"
+      "retries": 6
+      "start_period": "90s"
+    "stop_grace_period": "60s"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "1300M"
+  "kibana":
+    "image": "${HUB}/library/kibana:${ES_VERSION}"
+    "ports":
+    - "target": 5601
+      "published": 5601
+      "protocol": "tcp"
+      "mode": "ingress"
+    "networks":
+    - "db-net"
+    "environment":
+      "ELASTICSEARCH_HOSTS": "[\"http://elk:9200\"]"
+      "ELASTICSEARCH_USERNAME": "kibana_system"
+      "SERVER_PUBLICBASEURL": "${KIBANA_PUBLIC_URL}"
+      "I18N_LOCALE": "ko-KR"
+      "NODE_OPTIONS": "--max-old-space-size=512"
+    "secrets":
+    - "es_kibana_password"
+    "entrypoint":
+    - "/bin/bash"
+    - "-c"
+    "command":
+    - "export ELASTICSEARCH_PASSWORD=\"$$(cat /run/secrets/es_kibana_password)\"; exec /bin/tini -- /usr/local/bin/kibana-docker"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "resources":
+        "limits":
+          "memory": "768M"
+  "monstache":
+    "image": "${HUB}/rwynn/monstache:6.8.0"
+    "networks":
+    - "db-net"
+    "environment":
+      "MONSTACHE_ES_USER": "elastic"
+    "secrets":
+    - "mongo_uri_monstache"
+    - "es_elastic_password"
+    "configs":
+    - "source": "monstache_toml"
+      "target": "/config/monstache.toml"
+    "entrypoint":
+    - "/bin/sh"
+    - "-c"
+    "command":
+    - "export MONSTACHE_MONGO_URL=\"$$(cat /run/secrets/mongo_uri_monstache)\" MONSTACHE_ES_PASS=\"$$(cat /run/secrets/es_elastic_password)\"; exec /bin/monstache -f /config/monstache.toml"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "restart_policy":
+        "condition": "any"
+        "delay": "15s"
+  "es-users-sync":
+    "image": "${REGISTRY}/gamenuri/ops-tools:${TAG}"
+    "command":
+    - "sh"
+    - "-c"
+    - "while true; do python3 /usr/local/bin/es-users-sync || true; sleep 60; done"
+    "networks":
+    - "db-net"
+    "environment":
+      "DB_HOST": "mariadb-re"
+      "DB_USER": "es_reader"
+      "ES_URL": "http://elk:9200"
+      "ES_USER": "elastic"
+    "secrets":
+    - "source": "mariadb_esreader_password"
+      "target": "MYSQL_PWD"
+    - "source": "es_elastic_password"
+      "target": "ES_PASSWORD"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+  "backup":
+    "image": "${REGISTRY}/gamenuri/ops-tools:${TAG}"
+    "command":
+    - "backup"
+    "networks":
+    - "db-net"
+    "environment":
+      "MARIADB_READ_HOST": "mariadb-re"
+      "MARIADB_BACKUP_USER": "backup"
+      "RETENTION_DAYS": 7
+    "secrets":
+    - "source": "mariadb_backup_password"
+      "target": "MARIADB_PASSWORD"
+    - "source": "mongo_uri_backup"
+      "target": "MONGO_URI"
+    "volumes":
+    - "backup-store:/BACKUP"
+    "logging": *id001
+    "deploy":
+      "replicas": 0
+      "restart_policy": *id014
+      "labels":
+      - "swarm.cronjob.enable=true"
+      - "swarm.cronjob.schedule=0 3 * * *"
+      - "swarm.cronjob.skip-running=true"
+  "prometheus":
+    "image": "${HUB}/prom/prometheus:v2.55.1"
+    "command":
+    - "--config.file=/etc/prometheus/prometheus.yml"
+    - "--storage.tsdb.path=/prometheus"
+    - "--storage.tsdb.retention.time=15d"
+    - "--web.enable-lifecycle"
+    "networks":
+      "mon-net":
+        "aliases":
+        - "monitoring"
+    "configs":
+    - "source": "prometheus_yml"
+      "target": "/etc/prometheus/prometheus.yml"
+    - "source": "rules_kafka"
+      "target": "/etc/prometheus/rules/kafka.rules.yml"
+    - "source": "rules_platform"
+      "target": "/etc/prometheus/rules/platform.rules.yml"
+    "volumes":
+    - "prometheus-data:/prometheus"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "384M"
+  "alertmanager":
+    "image": "${HUB}/prom/alertmanager:v0.27.0"
+    "command":
+    - "--config.file=/etc/alertmanager/alertmanager.yml"
+    - "--storage.path=/alertmanager"
+    "networks":
+    - "mon-net"
+    "secrets":
+    - "slack_webhook"
+    "configs":
+    - "source": "alertmanager_yml"
+      "target": "/etc/alertmanager/alertmanager.yml"
+    "volumes":
+    - "alertmanager-data:/alertmanager"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+  "ai-monitor":
+    "image": "${REGISTRY}/gamenuri/ai-monitor:${TAG}"
+    "command":
+    - "python"
+    - "-m"
+    - "uvicorn"
+    - "ai_monitor.main:app"
+    - "--host"
+    - "0.0.0.0"
+    - "--port"
+    - "8000"
+    "networks":
+    - "mon-net"
+    "environment":
+      "ENV": "vm"
+      "LOG_LEVEL": "INFO"
+      "TZ": "UTC"
+      "PROMETHEUS_URL": "http://prometheus:9090"
+      "AI_MODEL": "${AI_MODEL}"
+      "AI_COOLDOWN_MIN": 30
+      "DAILY_REPORT_HOUR_KST": 9
+    "secrets":
+    - "source": "gemini_api_key"
+      "target": "GEMINI_API_KEY"
+    - "source": "slack_webhook"
+      "target": "SLACK_WEBHOOK_URL"
+    "healthcheck":
+      "test":
+      - "CMD"
+      - "python"
+      - "-c"
+      - "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      "interval": "30s"
+      "timeout": "5s"
+      "retries": 3
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "restart_policy":
+        "condition": "any"
+        "delay": "5s"
+  "grafana":
+    "image": "${HUB}/grafana/grafana:11.3.0"
+    "ports":
+    - "target": 3000
+      "published": 3000
+      "protocol": "tcp"
+      "mode": "ingress"
+    "networks":
+    - "mon-net"
+    "environment":
+      "GF_SECURITY_ADMIN_PASSWORD__FILE": "/run/secrets/grafana_admin_password"
+      "GF_USERS_ALLOW_SIGN_UP": "false"
+      "GF_SERVER_ROOT_URL": "${GRAFANA_PUBLIC_URL}"
+    "secrets":
+    - "grafana_admin_password"
+    "configs":
+    - "source": "grafana_datasource"
+      "target": "/etc/grafana/provisioning/datasources/datasource.yml"
+    "volumes":
+    - "grafana-data:/var/lib/grafana"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+  "kafka-exporter":
+    "image": "${HUB}/danielqsj/kafka-exporter:v1.8.0"
+    "command":
+    - "--kafka.server=kafka1:9092"
+    - "--kafka.server=kafka2:9092"
+    - "--kafka.server=kafka3:9092"
+    "networks":
+    - "kafka-net"
+    - "mon-net"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+  "connect-exporter":
+    "image": "${REGISTRY}/gamenuri/ops-tools:${TAG}"
+    "command":
+    - "python3"
+    - "/usr/local/bin/connect-exporter"
+    "networks":
+    - "kafka-net"
+    - "mon-net"
+    "environment":
+      "KAFKA_CONNECT_URL": "http://kafka-connect:8083"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+  "mysqld-exporter-pr":
+    "image": "${HUB}/prom/mysqld-exporter:v0.15.1"
+    "command":
+    - "--config.my-cnf=/run/secrets/mariadb_exporter_cnf"
+    - "--mysqld.address=mariadb-pr:3306"
+    "networks": &id023
+    - "db-net"
+    - "mon-net"
+    "secrets": &id024
+    - "mariadb_exporter_cnf"
+    "logging": *id001
+    "deploy": &id025
+      "replicas": 1
+  "mysqld-exporter-re":
+    "image": "${HUB}/prom/mysqld-exporter:v0.15.1"
+    "command":
+    - "--config.my-cnf=/run/secrets/mariadb_exporter_cnf"
+    - "--mysqld.address=mariadb-re:3306"
+    "networks": *id023
+    "secrets": *id024
+    "logging": *id001
+    "deploy": *id025
+  "mongodb-exporter":
+    "image": "${HUB}/percona/mongodb_exporter:0.40.0"
+    "command":
+    - "--collect-all"
+    - "--compatible-mode"
+    "networks":
+    - "db-net"
+    - "mon-net"
+    "environment":
+      "MONGODB_URI": "${MONGO_EXPORTER_URI}"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+  "cadvisor":
+    "image": "${CADVISOR_IMAGE}"
+    "command":
+    - "--docker_only=true"
+    - "--housekeeping_interval=15s"
+    - "--store_container_labels=false"
+    - "--whitelisted_container_labels=com.docker.swarm.service.name,com.docker.swarm.node.id"
+    "networks":
+    - "mon-net"
+    "volumes":
+    - "/:/rootfs:ro"
+    - "/var/run:/var/run:ro"
+    - "/sys:/sys:ro"
+    - "/var/lib/docker/:/var/lib/docker:ro"
+    "logging": *id001
+    "deploy":
+      "mode": "global"
+      "resources":
+        "limits":
+          "memory": "256M"
+  "swarm-cronjob":
+    "image": "${HUB}/crazymax/swarm-cronjob:${SWARM_CRONJOB_VERSION}"
+    "networks":
+    - "mon-net"
+    "environment":
+      "TZ": "Asia/Seoul"
+      "LOG_LEVEL": "info"
+      "LOG_JSON": "false"
+    "volumes":
+    - "/var/run/docker.sock:/var/run/docker.sock"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "placement":
+        "constraints":
+        - "node.role == manager"
+"networks":
+  "front-net":
+    "driver": "overlay"
+    "driver_opts":
+      "com.docker.network.driver.mtu": "1450"
+    "ipam":
+      "config":
+      - "subnet": "10.20.10.0/24"
+  "back-net":
+    "driver": "overlay"
+    "driver_opts":
+      "encrypted": "true"
+      "com.docker.network.driver.mtu": "1400"
+    "ipam":
+      "config":
+      - "subnet": "10.20.20.0/24"
+  "kafka-net":
+    "driver": "overlay"
+    "driver_opts":
+      "com.docker.network.driver.mtu": "1450"
+    "ipam":
+      "config":
+      - "subnet": "10.20.30.0/24"
+  "db-net":
+    "driver": "overlay"
+    "internal": true
+    "driver_opts":
+      "encrypted": "true"
+      "com.docker.network.driver.mtu": "1400"
+    "ipam":
+      "config":
+      - "subnet": "10.20.40.0/24"
+  "mon-net":
+    "driver": "overlay"
+    "driver_opts":
+      "com.docker.network.driver.mtu": "1450"
+    "ipam":
+      "config":
+      - "subnet": "10.20.50.0/24"
+"volumes":
+  "kafka1-data": {}
+  "kafka2-data": {}
+  "kafka3-data": {}
+  "kafka4-data": {}
+  "kafka5-data": {}
+  "mariadb-pr-data": {}
+  "mariadb-re-data": {}
+  "mongodb-pr-data": {}
+  "mongo-se1-data": {}
+  "mongo-se2-data": {}
+  "valkey-data": {}
+  "es-data": {}
+  "prometheus-data": {}
+  "alertmanager-data": {}
+  "grafana-data": {}
+  "collector-state": {}
+  "backup-store": {}
+"secrets":
+  "mariadb_root_password":
+    "external": true
+  "mariadb_repl_password":
+    "external": true
+  "mariadb_app_password":
+    "external": true
+  "mariadb_connect_password":
+    "external": true
+  "mariadb_backup_password":
+    "external": true
+  "mariadb_esreader_password":
+    "external": true
+  "mariadb_exporter_cnf":
+    "external": true
+  "mongo_root_password":
+    "external": true
+  "mongo_keyfile":
+    "external": true
+  "mongo_uri_connect":
+    "external": true
+  "mongo_uri_monstache":
+    "external": true
+  "mongo_uri_backup":
+    "external": true
+  "valkey_password":
+    "external": true
+  "valkey_url":
+    "external": true
+  "es_elastic_password":
+    "external": true
+  "es_kibana_password":
+    "external": true
+  "session_secret":
+    "external": true
+  "jwt_secret":
+    "external": true
+  "google_client_secret":
+    "external": true
+  "gemini_api_key":
+    "external": true
+  "smtp_password":
+    "external": true
+  "itad_key":
+    "external": true
+  "twitch_client_secret":
+    "external": true
+  "steam_key":
+    "external": true
+  "slack_webhook":
+    "external": true
+  "grafana_admin_password":
+    "external": true
+"configs":
+  "nginx_conf":
+    "name": "gamenuri_nginx_${CFG_NGINX}"
+    "file": "../config/nginx/default.conf"
+  "prometheus_yml":
+    "name": "gamenuri_prom_${CFG_PROM}"
+    "file": "../config/prometheus/prometheus.yml"
+  "rules_kafka":
+    "name": "gamenuri_rkafka_${CFG_RKAFKA}"
+    "file": "../config/prometheus/rules/kafka.rules.yml"
+  "rules_platform":
+    "name": "gamenuri_rplat_${CFG_RPLAT}"
+    "file": "../config/prometheus/rules/platform.rules.yml"
+  "alertmanager_yml":
+    "name": "gamenuri_am_${CFG_AM}"
+    "file": "../config/alertmanager/alertmanager.yml"
+  "grafana_datasource":
+    "name": "gamenuri_grafana_ds_${CFG_GDS}"
+    "file": "../config/grafana/datasource.yml"
+  "monstache_toml":
+    "name": "gamenuri_monstache_${CFG_MONSTACHE}"
+    "file": "../config/monstache/monstache.toml"

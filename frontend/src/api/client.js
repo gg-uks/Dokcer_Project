@@ -26,16 +26,27 @@ async function real(method, url, body) {
 
 const request = (method, url, body) => (API_MODE === 'mock' ? mock(method, url, body) : real(method, url, body));
 
+// UUID v4. crypto.randomUUID 는 HTTPS·localhost(보안 컨텍스트)에서만 있다.
+// http://<IP> 로 접속하면 없어서 상세 화면이 통째로 멈췄다 → getRandomValues(어디서나 동작)로 대신 만든다.
+function uuid() {
+  if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 // 클릭스트림용 익명 세션 id (브라우저가 만든 UUID, 로그인 쿠키와 무관). 저장소를 못 쓰면 탭마다 새로 만든다.
 let memSession = null;
 function sessionId() {
   const KEY = 'gamenuri_session_id';
   try {
     let v = localStorage.getItem(KEY);
-    if (!v) { v = crypto.randomUUID(); localStorage.setItem(KEY, v); }
+    if (!v) { v = uuid(); localStorage.setItem(KEY, v); }
     return v;
   } catch {
-    return (memSession ||= crypto.randomUUID());
+    return (memSession ||= uuid());
   }
 }
 

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# 사용: ./deploy.sh <git-sha>      (manager 에서 · CI 의 deploy 단계도 이 스크립트를 호출)
+#   - config 파일 내용 해시로 이름을 붙인다 → 파일이 바뀐 config 만 새로 만들어 교체 (Swarm config 는 수정 불가)
+#   - 실패한 서비스는 update_config.failure_action=rollback 으로 자동 되돌림
+set -euo pipefail
+cd "$(dirname "$0")"
+TAG="${1:?usage: $0 <git-sha>}"
+set -a; source .env; set +a
+export TAG
+h() { sha256sum "$1" | cut -c1-10; }
+export CFG_NGINX=$(h config/nginx/default.conf) CFG_PROM=$(h config/prometheus/prometheus.yml) \
+       CFG_RKAFKA=$(h config/prometheus/rules/kafka.rules.yml) CFG_RPLAT=$(h config/prometheus/rules/platform.rules.yml) \
+       CFG_AM=$(h config/alertmanager/alertmanager.yml) CFG_GDS=$(h config/grafana/datasource.yml) \
+       CFG_MONSTACHE=$(h config/monstache/monstache.toml)
+
+docker stack deploy -c docker-stack.yml --with-registry-auth --prune --resolve-image always gamenuri
+sleep 5
+docker stack services gamenuri --format 'table {{.Name}}\t{{.Mode}}\t{{.Replicas}}\t{{.Image}}'
+# 쓰지 않게 된 옛 config 정리 (사용 중인 것은 docker 가 지우지 않는다)
+docker config ls -q --filter label=com.docker.stack.namespace=gamenuri | xargs -r docker config rm >/dev/null 2>&1 || true

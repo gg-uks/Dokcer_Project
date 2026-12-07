@@ -1,0 +1,59 @@
+"""Gemini 호출. 응답은 JSON 으로만 받고, 실패하면 None (부르는 쪽이 AI 없이 보낸다)."""
+
+import json
+
+import httpx
+
+from ai_monitor.config import get_settings
+
+API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+PROMPT = """너는 겜누리 서비스(Docker Swarm, 노드 5대: app1 app2 data1 data2 ops)의 운영 도우미다.
+아래 경보와 지표만 보고 판단한다. 모르는 것은 추측하지 말고 "확인 필요"라고 쓴다.
+반드시 다음 JSON 하나만 출력한다:
+{{"severity_ko": "심각|주의|정보", "cause": "가장 가능성 높은 원인 한두 문장",
+  "impact": "사용자·데이터에 미치는 영향 한 문장",
+  "checks": ["먼저 확인할 명령 또는 화면 (최대 3개)"],
+  "actions": ["조치 (최대 3개)"]}}
+
+[경보]
+{alert}
+
+[지표 스냅샷]
+{metrics}
+"""
+
+
+async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
+    s = get_settings()
+    if not (s.gemini_api_key and s.ai_model):
+        return None
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "text": PROMPT.format(
+                            alert=alert_text,
+                            metrics="\n".join(f"- {k}: {v}" for k, v in metrics.items()),
+                        )
+                    }
+                ]
+            }
+        ],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.post(
+                API.format(model=s.ai_model),
+                params={"key": s.gemini_api_key},
+                json=body,
+                timeout=30,
+            )
+            r.raise_for_status()
+            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        data = json.loads(text)
+        return data if isinstance(data, dict) and "cause" in data else None
+    except Exception:  # noqa: BLE001 — AI 실패는 경보 전달을 막지 않는다
+        return None

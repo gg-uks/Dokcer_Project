@@ -1,0 +1,20 @@
+# Harbor 설치 설정 (harbor-offline-installer-v2.11.x 의 harbor.yml 에서 바꾸는 부분만)
+hostname: registry.gamenuri.store
+http:
+  port: 80                    # 443 으로 리다이렉트
+https:
+  port: 443
+  certificate: /etc/devops/certs/registry/fullchain.pem
+  private_key: /etc/devops/certs/registry/privkey.pem
+harbor_admin_password: <설치 후 바로 변경>
+database:
+  password: <임의 값>
+data_volume: /DATA/harbor
+trivy:
+  ignore_unfixed: true        # 고칠 버전이 없는 취약점은 차단 기준에서 뺀다
+  skip_update: false
+jobservice:
+  max_job_workers: 4
+log:
+  level: info
+  local: { rotate_count: 7, rotate_size: 100M, location: /var/log/harbor }

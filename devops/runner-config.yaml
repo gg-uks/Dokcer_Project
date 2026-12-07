@@ -1,0 +1,10 @@
+log: { level: info }
+runner:
+  capacity: 2                 # 동시에 도는 job 수 (VM 사양에 맞춤)
+  timeout: 1h
+container:
+  network: host
+  privileged: false
+  valid_volumes: ["/var/run/docker.sock"]
+  options: "-v /var/run/docker.sock:/var/run/docker.sock --add-host=registry.gamenuri.store:10.0.2.20"
+cache: { enabled: true }

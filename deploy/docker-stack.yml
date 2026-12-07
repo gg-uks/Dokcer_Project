@@ -1,0 +1,820 @@
+# =====================================================================
+#  겜누리 (game-nuri) — Docker Swarm 스택
+#
+#  배포   : deploy/deploy.sh <git-sha>        (manager 에서 · CI 가 호출)
+#  설계   : deploy/README.md · deploy/network/README.md
+#
+#  노드 (deploy/network/hosts)                 라벨 (deploy/setup-swarm.sh)        배치 원칙: deploy/README.md 3장
+#    PC1 zone=a  app1  10.0.1.11  MANAGER   stateless kafka=4(투표)
+#                app2  10.0.1.12  worker    stateless kafka=3 mongo=se2 collector
+#    PC2 zone=b  data1 10.0.2.11  worker    tier=data kafka=1 mariadb=pr mongo=pr valkey   ← 쓰기 원본 DB: 매니저 아님
+#                data2 10.0.2.12  MANAGER   stateless tier=data kafka=2 mariadb=re mongo=se1
+#                ops   10.0.2.13  MANAGER   stateless tier=ops  kafka=5(투표) es
+#  과반(매니저 2 · Kafka 투표 3 · Mongo 2)은 모두 PC2 → PC1 이 꺼져도 클러스터 · DB 유지, 무상태는 PC2 로 재배치
+#  swarm 밖: gw1(HAProxy·bastion) gw2(bastion) backup(NFS) devops(Gitea·Harbor·CI runner)
+#
+#  서비스 이름은 docs/network.md 의 호스트 이름과 같다 (mariadb-pr · mongodb-pr · kafka1 · elk …)
+#  → 코드와 pipeline/connect/*.json 을 바꾸지 않고 그대로 동작한다.
+#
+#  비밀 값은 전부 docker secret. 우리 이미지는 deploy/docker/secrets-env.sh 가
+#  /run/secrets/<대문자이름> 을 같은 이름의 환경 변수로 올린다 (shared Settings 가 그대로 읽음).
+# =====================================================================
+version: "3.9"
+
+# ------------------------------------------------------------------ 공통 조각
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5", tag: "{{.Name}}" }
+
+x-common-env: &common-env
+  ENV: vm
+  LOG_LEVEL: INFO
+  TZ: UTC                                      # 저장·전송은 항상 UTC (CLAUDE.md 6장)
+
+x-float: &float                                # 무상태 서비스가 갈 수 있는 노드 (고정하지 않음)
+  constraints: [node.labels.stateless == true]  # app1 · app2 · data2 · ops  (data1 = DB 전용)
+  preferences: [{ spread: node.labels.zone }]   # PC 마다 1개씩 → 한쪽 PC 가 죽어도 남은 PC 에서 계속
+  max_replicas_per_node: 1
+
+x-stateless: &stateless                        # frontend · *-svc
+  replicas: 2
+  placement: *float
+  update_config: { parallelism: 1, delay: 15s, order: start-first, failure_action: rollback, monitor: 30s }
+  rollback_config: { parallelism: 1, order: stop-first }
+  restart_policy: { condition: any, delay: 5s, window: 30s }
+
+x-pinned: &pinned                              # 데이터 볼륨이 있는 서비스: 노드 고정 · 1개
+  replicas: 1
+  update_config: { order: stop-first, failure_action: rollback }
+  restart_policy: { condition: any, delay: 10s }
+
+x-job: &job                                    # swarm-cronjob 이 실행하는 1회성 작업
+  replicas: 0
+  restart_policy: { condition: none }
+
+x-kafka-env: &kafka-env                        # infra/kafka 와 같은 구성: 브로커 3 + 투표자 5
+  CLUSTER_ID: ${KAFKA_CLUSTER_ID:?deploy/.env 의 KAFKA_CLUSTER_ID 필요}
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka1:9093,2@kafka2:9093,3@kafka3:9093,4@kafka4:9093,5@kafka5:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+
+x-kafka-broker-env: &kafka-broker-env
+  <<: *kafka-env
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+
+x-kafka-controller-env: &kafka-controller-env
+  <<: *kafka-env
+  KAFKA_PROCESS_ROLES: controller
+  KAFKA_LISTENERS: CONTROLLER://:9093
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+
+x-collector: &collector                        # collector 공통 (infra/collector/run-collector.sh 대응)
+  image: ${REGISTRY}/gamenuri/collector:${TAG}
+  networks: [kafka-net, db-net]                # db-net: review-summary 가 ES 를 읽음
+  environment:
+    <<: *common-env
+    KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
+    ES_URL: http://elk:9200
+    ES_USER: elastic
+    AI_MODEL: ${AI_MODEL}
+    TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID}
+  secrets:
+    - { source: itad_key, target: ITAD_KEY }
+    - { source: twitch_client_secret, target: TWITCH_CLIENT_SECRET }
+    - { source: steam_key, target: STEAM_KEY }
+    - { source: gemini_api_key, target: GEMINI_API_KEY }
+    - { source: es_elastic_password, target: ES_PASSWORD }
+  volumes: [collector-state:/state]
+  logging: *logging
+
+services:
+  # =================================================================
+  #  진입점  (gw1 HAProxy → 노드 아무 곳 :80 → ingress → frontend)
+  # =================================================================
+  frontend:
+    image: ${REGISTRY}/gamenuri/frontend:${TAG}
+    ports: [{ target: 80, published: 80, protocol: tcp, mode: ingress }]
+    networks: [front-net, back-net]
+    configs: [{ source: nginx_conf, target: /etc/nginx/conf.d/default.conf }]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    logging: *logging
+    deploy:
+      <<: *stateless
+      resources: { reservations: { memory: 64M }, limits: { memory: 128M } }
+
+  # -----------------------------------------------------------------
+  #  API — 도메인별 마이크로서비스 5개 (같은 backend 이미지 · SERVICE_DOMAINS 로 라우터만 다르게)
+  #  frontend nginx 가 URL 경로로 나눠 보낸다 (config/nginx/default.conf 의 map).
+  #  DB/캐시는 공유(Shared DB) — 테이블 소유는 도메인별로 나뉘어 있다 (README 9장).
+  # -----------------------------------------------------------------
+  user-svc: &api                               # 로그인 · 내 정보 · 찜 · 알림 · 추천  (/api/auth · /api/me)
+    image: ${REGISTRY}/gamenuri/backend:${TAG}
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    stop_grace_period: 15s                     # 종료 시 clickstream 을 Kafka 로 마저 보낸다
+    networks: [back-net, db-net, mon-net]
+    environment: &api-env
+      <<: *common-env
+      SERVICE_DOMAINS: user                    # backend/app/main.py ROUTERS_BY_DOMAIN
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}    # 로컬(http://IP) 테스트만 false
+      SERVER_NAME: "{{.Node.Hostname}}"        # /api/health · clickstream served_by
+      MARIADB_HOST: mariadb-pr
+      MARIADB_READ_HOST: mariadb-re
+      MARIADB_PORT: 3306
+      MARIADB_DB: gamenuri
+      MARIADB_USER: gamenuri_app
+      KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
+      ES_URL: http://elk:9200
+      ES_USER: elastic
+      SEARCH_BACKEND: ${SEARCH_BACKEND:-db}
+      PROMETHEUS_URL: http://prometheus:9090
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_REDIRECT_URI: ${PUBLIC_BASE_URL}/api/auth/google/callback
+      AI_MODEL: ${AI_MODEL}
+      AUTH_FAKE_USER: "false"
+    secrets:
+      - { source: mariadb_app_password, target: MARIADB_PASSWORD }
+      - { source: valkey_url, target: VALKEY_URL }
+      - { source: es_elastic_password, target: ES_PASSWORD }
+      - { source: session_secret, target: SESSION_SECRET }
+      - { source: jwt_secret, target: JWT_SECRET }
+      - { source: google_client_secret, target: GOOGLE_CLIENT_SECRET }
+      - { source: gemini_api_key, target: GEMINI_API_KEY }
+      - { source: steam_key, target: STEAM_KEY }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+    deploy:
+      <<: *stateless
+      resources: { reservations: { cpus: '0.1', memory: 160M }, limits: { memory: 512M } }
+
+  game-svc:                                  # 게임 목록 · 상세 · 장르/태그 · 동접 · 사양 판정(AI) · /api/health
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICE_DOMAINS: game
+
+  price-svc:                                 # 가격 · 이력 · 최저가 · 할인 · 환율 · 구매 타이밍/예측
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICE_DOMAINS: price
+
+  review-svc:                                # 리뷰 · AI 리뷰 요약
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICE_DOMAINS: review
+
+  event-svc:                                 # 클릭스트림(→Kafka) · 실시간 검색어 · API 사용 순위
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICE_DOMAINS: event
+    networks: [back-net, db-net, kafka-net, mon-net]   # clickstream → Kafka
+
+  # =================================================================
+  #  수집 · 정제 · 적재  (kafka-net)
+  # =================================================================
+  kafka1: &kafka-broker                        # data1 · 브로커 + 투표자
+    image: ${HUB}/apache/kafka:3.8.0
+    hostname: kafka1
+    networks: [kafka-net]
+    environment:
+      <<: *kafka-broker-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka1:9092
+    volumes: [kafka1-data:/var/lib/kafka/data]
+    stop_grace_period: 60s
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.kafka == 1] }
+      resources: { reservations: { memory: 1200M }, limits: { memory: 1600M } }
+
+  kafka2:
+    <<: *kafka-broker                          # data2
+    hostname: kafka2
+    environment:
+      <<: *kafka-broker-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka2:9092
+    volumes: [kafka2-data:/var/lib/kafka/data]
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.kafka == 2] }
+      resources: { reservations: { memory: 1200M }, limits: { memory: 1600M } }
+
+  kafka3:
+    <<: *kafka-broker                          # app2
+    hostname: kafka3
+    environment:
+      <<: *kafka-broker-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka3:9092
+    volumes: [kafka3-data:/var/lib/kafka/data]
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.kafka == 3] }
+      resources: { reservations: { memory: 1200M }, limits: { memory: 1600M } }
+
+  kafka4: &kafka-controller                    # app1 · 투표자만
+    image: ${HUB}/apache/kafka:3.8.0
+    hostname: kafka4
+    networks: [kafka-net]
+    environment:
+      <<: *kafka-controller-env
+      KAFKA_NODE_ID: 4
+    volumes: [kafka4-data:/var/lib/kafka/data]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.kafka == 4] }
+      resources: { reservations: { memory: 320M }, limits: { memory: 512M } }
+
+  kafka5:
+    <<: *kafka-controller                      # ops · 투표자만
+    hostname: kafka5
+    environment:
+      <<: *kafka-controller-env
+      KAFKA_NODE_ID: 5
+    volumes: [kafka5-data:/var/lib/kafka/data]
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.kafka == 5] }
+      resources: { reservations: { memory: 320M }, limits: { memory: 512M } }
+
+  refiner:                                     # pipeline/refiner: raw.* → refined.*
+    image: ${REGISTRY}/gamenuri/refiner:${TAG}
+    command: ["python", "-m", "refiner.main"]
+    networks: [kafka-net]
+    environment:
+      <<: *common-env
+      KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
+    logging: *logging
+    deploy:
+      replicas: 2                              # 같은 consumer group → 파티션 나눠 처리
+      placement: *float
+      restart_policy: { condition: any, delay: 10s }
+      resources: { reservations: { memory: 128M }, limits: { memory: 384M } }
+
+  kafka-connect:                               # DB 에 가격·게임 데이터를 쓰는 유일한 경로
+    image: ${REGISTRY}/gamenuri/kafka-connect:${TAG}
+    hostname: kafka-connect
+    networks: [kafka-net, db-net]
+    environment:
+      CONNECT_ADVERTISED_HOST: kafka-connect
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement: { constraints: [node.labels.stateless == true], preferences: [{ spread: node.labels.zone }] }
+      restart_policy: { condition: any, delay: 10s }
+      resources: { reservations: { memory: 768M }, limits: { memory: 1G } }
+
+  connect-apply:                               # 커넥터 등록 (pipeline/connect/apply.sh) — 필요할 때 scale=1
+    image: ${REGISTRY}/gamenuri/ops-tools:${TAG}
+    command: ["connect-apply"]
+    networks: [kafka-net]
+    environment:
+      KAFKA_CONNECT_URL: http://kafka-connect:8083
+      MARIADB_USER: gamenuri_connect
+      ES_USER: elastic
+    secrets:
+      - { source: mariadb_connect_password, target: MARIADB_PASSWORD }
+      - { source: mongo_uri_connect, target: MONGO_URI }
+      - { source: es_elastic_password, target: ES_PASSWORD }
+    logging: *logging
+    deploy: *job
+
+  # --- 수집기: systemd timer 8개 → swarm-cronjob (스케줄은 KST · infra/collector/systemd/*.timer 와 같음)
+  collector-itad-price:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "itad", "--kind", "price"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=5 0,6,12,18 * * *", "swarm.cronjob.skip-running=true"]
+  collector-itad-history:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "itad", "--kind", "price_history", "--since-days", "14"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 2 * * 0", "swarm.cronjob.skip-running=true"]
+  collector-igdb:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "igdb"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 3 * * *", "swarm.cronjob.skip-running=true"]
+  collector-steam-details:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "app_details"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 4 * * *", "swarm.cronjob.skip-running=true"]
+  collector-steam-players:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "player_count"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=20 * * * *", "swarm.cronjob.skip-running=true"]
+  collector-steam-review-summary:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "review_summary"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=30 4 * * *", "swarm.cronjob.skip-running=true"]
+  collector-steam-reviews:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "review",
+              "--state-file", "/state/steam_reviews.json"]
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 5 * * *", "swarm.cronjob.skip-running=true"]
+  collector-danawa:
+    <<: *collector
+    command: ["python", "-m", "collector.main", "--source", "danawa"]
+    environment:
+      <<: *common-env
+      KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
+      DANAWA_REQUEST_DELAY_SEC: 3
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.collector == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=30 0,6,12,18 * * *", "swarm.cronjob.skip-running=true"]
+
+  backend-alerts:                              # 목표가 알림 메일 (매시 50분 · 1개만 실행 → 중복 메일 없음)
+    image: ${REGISTRY}/gamenuri/backend:${TAG}
+    command: ["python", "-m", "app.jobs.send_alerts"]
+    networks: [back-net, db-net]               # back-net: 외부(SMTP)로 나가는 길 (db-net 은 internal)
+    environment:
+      <<: *common-env
+      SERVER_NAME: backend-alerts
+      MARIADB_HOST: mariadb-pr
+      MARIADB_READ_HOST: mariadb-re
+      MARIADB_DB: gamenuri
+      MARIADB_USER: gamenuri_app
+      SMTP_HOST: smtp.gmail.com
+      SMTP_PORT: 587
+      SMTP_USER: ${SMTP_USER}
+      MAIL_FROM_NAME: 겜누리
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+    secrets:
+      - { source: mariadb_app_password, target: MARIADB_PASSWORD }
+      - { source: smtp_password, target: SMTP_PASSWORD }
+    logging: *logging
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.stateless == true] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=50 * * * *", "swarm.cronjob.skip-running=true"]
+
+  # =================================================================
+  #  저장 · 검색  (db-net · 암호화 · internal)
+  # =================================================================
+  mariadb-pr:                                  # data1 · Primary (쓰기)
+    image: ${HUB}/library/mariadb:10.11
+    hostname: mariadb-pr
+    command: ["--server-id=1", "--log-bin=mariadb-bin", "--binlog-format=ROW",
+              "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+00:00"]
+    networks: [db-net]
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+      MARIADB_DATABASE: gamenuri
+      MARIADB_REPLICATION_USER: repl
+      MARIADB_REPLICATION_PASSWORD_FILE: /run/secrets/mariadb_repl_password
+    secrets: [mariadb_root_password, mariadb_repl_password]
+    volumes: [mariadb-pr-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 60s
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.mariadb == pr] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  mariadb-re:                                  # data2 · Replica (읽기 · 백업 대상)
+    image: ${HUB}/library/mariadb:10.11
+    hostname: mariadb-re
+    command: ["--server-id=2", "--read-only=1", "--log-bin=mariadb-bin", "--relay-log=mariadb-relay-bin", "--binlog-format=ROW",
+              "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+00:00"]
+    networks: [db-net]
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+      MARIADB_MASTER_HOST: mariadb-pr          # 이 값이 있으면 공식 이미지가 Replica 로 초기화
+      MARIADB_REPLICATION_USER: repl
+      MARIADB_REPLICATION_PASSWORD_FILE: /run/secrets/mariadb_repl_password
+    secrets: [mariadb_root_password, mariadb_repl_password]
+    volumes: [mariadb-re-data:/var/lib/mysql]
+    healthcheck:                               # 접속만 본다. 복제 상태는 Prometheus 경보(MariaDBReplicationBroken)가 본다
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    stop_grace_period: 60s
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.mariadb == re] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  mongodb-pr: &mongo                           # data1 · rs0 (처음 Primary)
+    image: ${HUB}/library/mongo:8.0
+    hostname: mongodb-pr
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/run/secrets/mongo_keyfile",
+              "--wiredTigerCacheSizeGB", "0.5"]
+    networks: [db-net]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo_root_password
+    secrets:
+      - mongo_root_password
+      - { source: mongo_keyfile, uid: "999", gid: "999", mode: 0400 }
+    volumes: [mongodb-pr-data:/data/db]
+    stop_grace_period: 60s
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.mongo == pr] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  mongo-se1:
+    <<: *mongo                                 # data2
+    hostname: mongo-se1
+    volumes: [mongo-se1-data:/data/db]
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.mongo == se1] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  mongo-se2:
+    <<: *mongo                                 # app2 (PC1 쪽 사본 → PC2 가 꺼져도 데이터 유지)
+    hostname: mongo-se2
+    volumes: [mongo-se2-data:/data/db]
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.mongo == se2] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  valkey:                                      # data1 · 세션 · 캐시 · 실시간 검색어
+    image: ${HUB}/valkey/valkey:8.1
+    hostname: valkey
+    command: ["sh", "-c", "exec valkey-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass \"$$(cat /run/secrets/valkey_password)\""]
+    networks: [db-net]
+    secrets: [valkey_password]
+    volumes: [valkey-data:/data]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.valkey == true] }
+      resources: { reservations: { memory: 256M }, limits: { memory: 384M } }
+
+  elasticsearch:                               # ops · 별칭 elk (docs/network.md 이름 그대로)
+    image: ${REGISTRY}/gamenuri/elasticsearch:${ES_VERSION}
+    hostname: elk
+    networks:
+      db-net: { aliases: [elk] }
+      mon-net: { aliases: [elk] }
+    environment:
+      cluster.name: gamenuri
+      node.name: elk
+      discovery.type: single-node
+      xpack.security.enabled: "true"           # 로그인 켬 (infra/elk 와 같음)
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      ELASTIC_PASSWORD_FILE: /run/secrets/es_elastic_password
+      ES_JAVA_OPTS: -Xms2g -Xmx2g
+    secrets:                                   # ES 는 비밀번호 파일 권한이 400/600 이어야 시작한다 (기본 444 → 실패)
+      - { source: es_elastic_password, uid: "1000", gid: "0", mode: 0400 }
+    volumes: [es-data:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs -u elastic:$$(cat /run/secrets/es_elastic_password) http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow\\&timeout=5s >/dev/null"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+      start_period: 90s
+    stop_grace_period: 60s
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.es == true] }
+      resources: { reservations: { memory: 2560M }, limits: { memory: 3G } }
+
+  kibana:                                      # ops · gw1 HAProxy 5601(HTTPS) 로만 공개
+    image: ${HUB}/library/kibana:${ES_VERSION}
+    ports: [{ target: 5601, published: 5601, protocol: tcp, mode: ingress }]
+    networks: [db-net]
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elk:9200"]'
+      ELASTICSEARCH_USERNAME: kibana_system
+      SERVER_PUBLICBASEURL: ${KIBANA_PUBLIC_URL}
+      I18N_LOCALE: ko-KR
+    secrets: [es_kibana_password]
+    entrypoint: ["/bin/bash", "-c"]
+    command: ['export ELASTICSEARCH_PASSWORD="$$(cat /run/secrets/es_kibana_password)"; exec /bin/tini -- /usr/local/bin/kibana-docker']
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement: { constraints: [node.labels.tier == ops] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  monstache:                                   # MongoDB → ES (infra/monstache/monstache.toml)
+    image: ${HUB}/rwynn/monstache:6.8.0
+    networks: [db-net]
+    environment:
+      MONSTACHE_ES_USER: elastic
+    secrets: [mongo_uri_monstache, es_elastic_password]
+    configs: [{ source: monstache_toml, target: /config/monstache.toml }]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ['export MONSTACHE_MONGO_URL="$$(cat /run/secrets/mongo_uri_monstache)" MONSTACHE_ES_PASS="$$(cat /run/secrets/es_elastic_password)"; exec /bin/monstache -f /config/monstache.toml']
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement: { constraints: [node.labels.tier == data] }
+      restart_policy: { condition: any, delay: 15s }
+
+  es-users-sync:                               # MariaDB users → ES users (1분마다 · infra/elk/es-users-sync)
+    image: ${REGISTRY}/gamenuri/ops-tools:${TAG}
+    command: ["sh", "-c", "while true; do python3 /usr/local/bin/es-users-sync || true; sleep 60; done"]
+    networks: [db-net]
+    environment:
+      DB_HOST: mariadb-re
+      DB_USER: es_reader
+      ES_URL: http://elk:9200
+      ES_USER: elastic
+    secrets:
+      - { source: mariadb_esreader_password, target: MYSQL_PWD }
+      - { source: es_elastic_password, target: ES_PASSWORD }
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement: { constraints: [node.labels.tier == data] }
+
+  backup:                                      # 매일 03:00 KST · Replica/Secondary 에서 덤프 → backup VM(NFS)
+    image: ${REGISTRY}/gamenuri/ops-tools:${TAG}
+    command: ["backup"]
+    networks: [db-net]
+    environment:
+      MARIADB_READ_HOST: mariadb-re
+      MARIADB_BACKUP_USER: backup
+      RETENTION_DAYS: 7
+    secrets:
+      - { source: mariadb_backup_password, target: MARIADB_PASSWORD }
+      - { source: mongo_uri_backup, target: MONGO_URI }
+    volumes: [backup-store:/BACKUP]
+    logging: *logging
+    deploy:
+      <<: *job
+      placement: { constraints: [node.labels.tier == data] }
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 3 * * *", "swarm.cronjob.skip-running=true"]
+
+  # =================================================================
+  #  모니터링 · AI 모니터링  (mon-net · ops)
+  # =================================================================
+  prometheus:                                  # 별칭 monitoring (*-svc PROMETHEUS_URL 호환)
+    image: ${HUB}/prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+              "--storage.tsdb.retention.time=15d", "--web.enable-lifecycle"]
+    networks:
+      mon-net: { aliases: [monitoring] }
+    configs:
+      - { source: prometheus_yml, target: /etc/prometheus/prometheus.yml }
+      - { source: rules_kafka, target: /etc/prometheus/rules/kafka.rules.yml }
+      - { source: rules_platform, target: /etc/prometheus/rules/platform.rules.yml }
+    volumes: [prometheus-data:/prometheus]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.tier == ops] }
+      resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
+
+  alertmanager:
+    image: ${HUB}/prom/alertmanager:v0.27.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    networks: [mon-net]
+    secrets: [slack_webhook]
+    configs: [{ source: alertmanager_yml, target: /etc/alertmanager/alertmanager.yml }]
+    volumes: [alertmanager-data:/alertmanager]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.tier == ops] }
+
+  ai-monitor:                                  # 경보 + 지표 → Gemini 해석 → Slack (ai-monitor/README.md)
+    image: ${REGISTRY}/gamenuri/ai-monitor:${TAG}
+    command: ["python", "-m", "uvicorn", "ai_monitor.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    networks: [mon-net]
+    environment:
+      <<: *common-env
+      PROMETHEUS_URL: http://prometheus:9090
+      AI_MODEL: ${AI_MODEL}
+      AI_COOLDOWN_MIN: 30
+      DAILY_REPORT_HOUR_KST: 9
+    secrets:
+      - { source: gemini_api_key, target: GEMINI_API_KEY }
+      - { source: slack_webhook, target: SLACK_WEBHOOK_URL }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement: { constraints: [node.labels.tier == ops] }
+      restart_policy: { condition: any, delay: 5s }
+
+  grafana:                                     # gw1 HAProxy 3000(HTTPS) 로만 공개
+    image: ${HUB}/grafana/grafana:11.3.0
+    ports: [{ target: 3000, published: 3000, protocol: tcp, mode: ingress }]
+    networks: [mon-net]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_PUBLIC_URL}
+    secrets: [grafana_admin_password]
+    configs: [{ source: grafana_datasource, target: /etc/grafana/provisioning/datasources/datasource.yml }]
+    volumes: [grafana-data:/var/lib/grafana]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.tier == ops] }
+
+  kafka-exporter:
+    image: ${HUB}/danielqsj/kafka-exporter:v1.8.0
+    command: ["--kafka.server=kafka1:9092", "--kafka.server=kafka2:9092", "--kafka.server=kafka3:9092"]
+    networks: [kafka-net, mon-net]
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+
+  connect-exporter:                            # Connect 작업 상태 (infra/kafka/connect-status-exporter.sh 대체)
+    image: ${REGISTRY}/gamenuri/ops-tools:${TAG}
+    command: ["python3", "/usr/local/bin/connect-exporter"]
+    networks: [kafka-net, mon-net]
+    environment: { KAFKA_CONNECT_URL: http://kafka-connect:8083 }
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+
+  mysqld-exporter-pr: &mysqld-exporter
+    image: ${HUB}/prom/mysqld-exporter:v0.15.1
+    command: ["--config.my-cnf=/run/secrets/mariadb_exporter_cnf", "--mysqld.address=mariadb-pr:3306"]
+    networks: [db-net, mon-net]
+    secrets: [mariadb_exporter_cnf]
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+  mysqld-exporter-re:
+    <<: *mysqld-exporter
+    command: ["--config.my-cnf=/run/secrets/mariadb_exporter_cnf", "--mysqld.address=mariadb-re:3306"]
+
+  mongodb-exporter:
+    image: ${HUB}/percona/mongodb_exporter:0.40.0
+    command: ["--collect-all", "--compatible-mode"]
+    networks: [db-net, mon-net]
+    environment:
+      MONGODB_URI: ${MONGO_EXPORTER_URI}       # clusterMonitor 권한만 있는 계정 (deploy/.env)
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+
+  cadvisor:                                    # 노드마다 1개 (node-exporter · Fluent Bit 은 호스트에 직접 설치)
+    image: ${CADVISOR_IMAGE}
+    command: ["--docker_only=true", "--housekeeping_interval=15s", "--store_container_labels=false",
+              "--whitelisted_container_labels=com.docker.swarm.service.name,com.docker.swarm.node.id"]
+    networks: [mon-net]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    logging: *logging
+    deploy:
+      mode: global
+      resources: { limits: { memory: 256M } }
+
+  swarm-cronjob:                               # 수집기 · 알림 메일 · 백업 스케줄러 (manager 에서만)
+    image: ${HUB}/crazymax/swarm-cronjob:${SWARM_CRONJOB_VERSION}
+    networks: [mon-net]
+    environment: { TZ: Asia/Seoul, LOG_LEVEL: info, LOG_JSON: "false" }
+    volumes: [/var/run/docker.sock:/var/run/docker.sock]
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement: { constraints: [node.role == manager] }
+
+# =================================================================
+#  네트워크 — 주소는 deploy/network/README.md 의 IPAM 표와 같다
+#  (swarm init --default-addr-pool 10.20.0.0/16 · VM 대역 10.0.1/24 · 10.0.2/24 와 겹치지 않음)
+# =================================================================
+networks:
+  front-net:                                   # ingress ↔ frontend
+    driver: overlay
+    driver_opts: { com.docker.network.driver.mtu: "1450" }
+    ipam: { config: [{ subnet: 10.20.10.0/24 }] }
+  back-net:                                    # frontend ↔ *-svc (쿠키 · JWT 가 지나감 → 암호화)
+    driver: overlay
+    driver_opts: { encrypted: "true", com.docker.network.driver.mtu: "1400" }
+    ipam: { config: [{ subnet: 10.20.20.0/24 }] }
+  kafka-net:                                   # 수집 · 정제 · 적재 (처리량 우선 → 평문)
+    driver: overlay
+    driver_opts: { com.docker.network.driver.mtu: "1450" }
+    ipam: { config: [{ subnet: 10.20.30.0/24 }] }
+  db-net:                                      # DB · 검색 (비밀번호가 지나감 → 암호화 · 외부 출구 없음)
+    driver: overlay
+    internal: true
+    driver_opts: { encrypted: "true", com.docker.network.driver.mtu: "1400" }
+    ipam: { config: [{ subnet: 10.20.40.0/24 }] }
+  mon-net:                                     # 지표 수집 · 경보 (Slack · Gemini 로 나가야 함 → internal 아님)
+    driver: overlay
+    driver_opts: { com.docker.network.driver.mtu: "1450" }
+    ipam: { config: [{ subnet: 10.20.50.0/24 }] }
+
+volumes:                                       # local 볼륨 → placement 로 노드 고정 필수
+  kafka1-data: {}
+  kafka2-data: {}
+  kafka3-data: {}
+  kafka4-data: {}
+  kafka5-data: {}
+  mariadb-pr-data: {}
+  mariadb-re-data: {}
+  mongodb-pr-data: {}
+  mongo-se1-data: {}
+  mongo-se2-data: {}
+  valkey-data: {}
+  es-data: {}
+  prometheus-data: {}
+  alertmanager-data: {}
+  grafana-data: {}
+  collector-state: {}
+  backup-store:                                # backup VM 의 NFS 공유 (swarm 밖 · 다른 PC)
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${BACKUP_NFS_ADDR},nfsvers=4.2,rw,soft,timeo=600"
+      device: ":${BACKUP_NFS_PATH}"
+
+secrets:                                       # deploy/setup-swarm.sh 가 만든다 (값은 git·이미지에 없음)
+  mariadb_root_password:     { external: true }
+  mariadb_repl_password:     { external: true }
+  mariadb_app_password:      { external: true }
+  mariadb_connect_password:  { external: true }
+  mariadb_backup_password:   { external: true }
+  mariadb_esreader_password: { external: true }
+  mariadb_exporter_cnf:      { external: true }
+  mongo_root_password:       { external: true }
+  mongo_keyfile:             { external: true }
+  mongo_uri_connect:         { external: true }
+  mongo_uri_monstache:       { external: true }
+  mongo_uri_backup:          { external: true }
+  valkey_password:           { external: true }
+  valkey_url:                { external: true }
+  es_elastic_password:       { external: true }
+  es_kibana_password:        { external: true }
+  session_secret:            { external: true }
+  jwt_secret:                { external: true }
+  google_client_secret:      { external: true }
+  gemini_api_key:            { external: true }
+  smtp_password:             { external: true }
+  itad_key:                  { external: true }
+  twitch_client_secret:      { external: true }
+  steam_key:                 { external: true }
+  slack_webhook:             { external: true }
+  grafana_admin_password:    { external: true }
+
+configs:                                       # 파일을 바꾸면 deploy.sh 가 해시로 새 이름을 붙여 교체
+  nginx_conf:         { name: "gamenuri_nginx_${CFG_NGINX}",       file: ./config/nginx/default.conf }
+  prometheus_yml:     { name: "gamenuri_prom_${CFG_PROM}",         file: ./config/prometheus/prometheus.yml }
+  rules_kafka:        { name: "gamenuri_rkafka_${CFG_RKAFKA}",     file: ./config/prometheus/rules/kafka.rules.yml }
+  rules_platform:     { name: "gamenuri_rplat_${CFG_RPLAT}",       file: ./config/prometheus/rules/platform.rules.yml }
+  alertmanager_yml:   { name: "gamenuri_am_${CFG_AM}",             file: ./config/alertmanager/alertmanager.yml }
+  grafana_datasource: { name: "gamenuri_grafana_ds_${CFG_GDS}",    file: ./config/grafana/datasource.yml }
+  monstache_toml:     { name: "gamenuri_monstache_${CFG_MONSTACHE}", file: ./config/monstache/monstache.toml }

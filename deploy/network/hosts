@@ -1,0 +1,12 @@
+# /etc/hosts — Swarm 구성 (node.sh 가 모든 VM 에 넣는다). 서비스 이름(mariadb-pr 등)은 overlay 안 DNS 가 처리하므로 여기 없음
+# ---- PC1 · zone a · 10.0.1.0/24 ----
+10.0.1.1    gw1          # 게이트웨이 · HAProxy · bastion (192.168.0.222)
+10.0.1.11   app1         # swarm MANAGER
+10.0.1.12   app2         # swarm worker
+10.0.1.20   backup       # swarm 밖 · NFS 백업 저장소
+# ---- PC2 · zone b · 10.0.2.0/24 ----
+10.0.2.1    gw2          # 게이트웨이 · bastion (192.168.0.223)
+10.0.2.11   data1        # swarm worker (쓰기 원본 DB)
+10.0.2.12   data2        # swarm MANAGER
+10.0.2.13   ops          # swarm MANAGER
+10.0.2.20   devops registry.gamenuri.store git.gamenuri.store   # swarm 밖 · Gitea · Harbor · CI runner

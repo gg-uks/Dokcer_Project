@@ -1,126 +1,216 @@
-# 겜누리 (game-nuri)
-게임 가격 비교 · 구매 타이밍 추천 서비스 — 더존 Python Pilot Project 2팀 · 발표 2026-11-30
+# 겜누리 Docker 프로젝트 — Swarm 컨테이너화 · 백엔드 MSA · 사내 관리 · AI 모니터링
 
-PC 스토어(ITAD)·콘솔(다나와) 가격과 IGDB 게임 정보, Steam 사용자 데이터를 모아 **어디서, 언제 사는 게 가장 싼지** 알려 줍니다.
+게임 가격 비교 서비스 **겜누리**(원래는 VM 17대 · systemd로 운영)를 **Docker Swarm** 으로 옮긴 프로젝트입니다.
+서비스 자체 설명은 [`README.game-nuri.md`](README.game-nuri.md) 에 있고, 이 문서는 **컨테이너화에서 바꾼 것**만 다룹니다.
 
-> **이 프로젝트의 주된 목적은 데이터 처리 과정(수집 → 전달 → 정제 → 저장 → 활용)을 배우는 것**입니다.
-> 서비스 기능은 그 과정을 보여 주는 수단이고, 모든 기능은 "데이터가 어디서 와서 어디로 가는지" 설명할 수 있게 만들었습니다.
-
-## 바로가기
-| 보고 싶은 것 | 문서 |
+| 항목 | 내용 |
 |---|---|
-| 팀 공통 지침 (사람·Claude 공통) | [`CLAUDE.md`](CLAUDE.md) |
-| 기능·과제 명세 (기준 문서) | [`docs/features.md`](docs/features.md) |
-| 필수 요구사항 체크리스트 | [`docs/requirements.md`](docs/requirements.md) |
-| 구조·데이터 흐름 | [`docs/architecture.md`](docs/architecture.md), 구조도 [`docs/diagrams/`](docs/diagrams/) |
-| 서버 이름·IP·포트 | [`docs/network.md`](docs/network.md) |
-| 인프라 현황 | [`docs/infra-status.md`](docs/infra-status.md) |
-| 기술 스택 (용도와 이득) | [`docs/tech-stack.md`](docs/tech-stack.md) |
-| 결정 기록 | [`docs/decisions.md`](docs/decisions.md) |
-| 팀 간 약속: API·토픽·메시지·테이블 | [`docs/contracts/`](docs/contracts/) ([`api.md`](docs/contracts/api.md), [`topics.md`](docs/contracts/topics.md), [`erd.sql`](docs/contracts/erd.sql)) |
-| 전체 흐름 테스트 계획 | [`docs/test-plan.md`](docs/test-plan.md) |
-| 서버 구축 워크북 (따라 하기) | [`docs/workbook/김준영/`](docs/workbook/김준영/) (인프라·DB·Backend·백업), [`docs/workbook/이고은/`](docs/workbook/이고은/) (ERD·정제), [`docs/workbook/남현식/`](docs/workbook/남현식/) (Kafka·Connect·ES·모니터링), [`docs/workbook/한예찬/`](docs/workbook/한예찬/) (HAProxy·수집·Frontend·로그인·AI) |
-| 일정·이슈 | Jira `NW2` 프로젝트 |
+| 오케스트레이션 | Docker Swarm · 매니저 3 · 워커 2 (물리 PC 2대) |
+| 스택 | 서비스 45개 · overlay 네트워크 5개 · secret 26개 · config 7개 (`deploy/docker-stack.yml`) |
+| 백엔드 | 모놀리스 FastAPI → **도메인별 마이크로서비스 5개** + nginx API 게이트웨이 |
+| 사내 관리 | Gitea(형상 관리) · Gitea Actions(CI/CD) · Harbor(이미지 저장소 · Trivy 취약점 검사) |
+| 모니터링 | Prometheus · Alertmanager · Grafana · **AI 모니터(ai-monitor)**: 경보를 Gemini로 해석해 Slack 전송 |
+| 검증 | 단일 노드 Swarm(VM)에 전체 스택 배포 · 자동 점검 `smoke-test.sh` |
 
-## 서비스 기능 10개
-| # | 기능 | 한 줄 설명 |
+---
+
+## 1. 전체 구성
+
+```
+                        사용자 (https://gamenuri.store)
+                                    │
+                 gw1 HAProxy ── 192.168.0.222  (TLS 종료 · app1/app2 :80 로 분산)
+                                    │  ingress routing mesh
+ ┌──────────────── PC1 · 10.0.1.0/24 ───────────────┐  ┌──────────────── PC2 · 10.0.2.0/24 ─────────────────────────┐
+ │ app1  MANAGER  frontend · *-svc · refiner ·      │  │ data1 worker   mariadb-pr · mongodb-pr · valkey · kafka1     │
+ │                kafka-connect · kafka4(투표)       │  │ data2 MANAGER  mariadb-re · mongo-se1 · kafka2 · monstache  │
+ │ app2  worker   kafka3 · mongo-se2 · collector ×8 │  │ ops   MANAGER  elasticsearch · kibana · prometheus ·        │
+ │ backup (swarm 밖) NFS 백업                         │  │                grafana · alertmanager · ai-monitor · kafka5 │
+ └──────────────────────────────────────────────────┘  │ devops (swarm 밖) Gitea · Harbor · CI runner                │
+                                                       └─────────────────────────────────────────────────────────────┘
+```
+
+**매니저 배치 원칙** (자세히: [`deploy/README.md`](deploy/README.md) 3장)
+- 매니저 3대 = 1대 장애까지 견딤. **과반(2대)은 PC2** — PC2 가 꺼지면 원본 DB 가 없어 어차피 서비스가 멈추므로, PC1 이 꺼졌을 때 클러스터가 살아남는 쪽을 택함.
+- 원본 DB 노드(data1)는 워커로 두어 DB 부하가 Raft 하트비트를 늦추지 않게 함.
+- 투표가 있는 모든 것을 같은 원칙으로: Kafka 투표자 3:2 · MongoDB 2:1 · Kafka 브로커 2:1 (PC2:PC1).
+- 무상태 서비스는 PC 마다 1개씩 분산(`spread: node.labels.zone`), 상태 서비스는 노드 라벨로 고정.
+
+## 2. 백엔드 MSA (도메인별 서비스 5개)
+
+한 코드베이스 · 한 이미지(`gamenuri/backend`)를 서비스마다 `SERVICE_DOMAINS` 값만 달리해서 띄웁니다 (`backend/app/main.py` 의 `ROUTERS_BY_DOMAIN`). 값이 없으면 예전처럼 모놀리스로 동작합니다.
+
+| 서비스 | 맡는 API | 네트워크 |
 |---|---|---|
-| ① | 가격 비교 | PC 스토어 8곳 + 다나와 콘솔 가격을 한 화면에서 비교 |
-| ② | 구매 타이밍 · 할인 예측 | "지금 살지, 기다릴지" + 다음 할인 예상일·할인율 |
-| ③ | 목표가 알림 · 메일 | 목표가에 도달하면 메일 발송 (Gmail SMTP) |
-| ④ | 플레이 성향 맞춤 추천 | Steam 보유 게임·플레이타임 + 클리어 시간 기반 추천 |
-| ⑤ | 리뷰 확인 · AI 요약 | ES로 키워드 추출 → **키워드만** AI에게 보내 한두 줄 요약 (하루 1회, 미리 계산) |
-| ⑥ | PC 사양 추천 · 경고 | 게임 최소·권장 사양과 내 PC 사양을 AI가 비교 (결과 저장 후 재사용) |
-| ⑦ | 동접자 기반 추천 · 경고 | 접속자 많은 게임 추천, 적은 온라인 게임 경고 |
-| ⑧ | 구글 로그인 | 구글 계정으로 가입·로그인 (도메인 + HTTPS) |
-| ⑨ | 실시간 검색어 | 검색 로그(클릭스트림) 기반 최근 1시간 TOP 10 |
-| ⑩ | API 사용 순위 | Prometheus 계측 → 많이 쓰인 API 순위 |
+| `user-svc` | `/api/auth/*` · `/api/me*` — 로그인 · 찜 · 목표가 알림 · 추천 | back · db · mon |
+| `game-svc` | `/api/games` · 상세 · 장르/태그 · 동접 · 사양 판정(AI) · `/api/health` | back · db · mon |
+| `price-svc` | `/api/games/{id}/(prices·history·lowest·timing·prediction)` · `/api/games/deals` · `/api/exchange-rates` | back · db · mon |
+| `review-svc` | `/api/games/{id}/reviews(/summary)` | back · db · mon |
+| `event-svc` | `/api/events`(→Kafka) · `/api/search/*` · `/api/stats/*` | back · db · **kafka** · mon |
 
-**API는 47개**(메서드+경로 기준. 기능 단위로 묶으면 38개) — 번호와 형식은 [`api.md`](docs/contracts/api.md), 실제 동작은 Backend의 `/docs`(Swagger)에서 확인합니다.
+- **API 게이트웨이**: frontend nginx 의 `map $uri $api_svc` 가 경로로 서비스를 고릅니다 (`deploy/config/nginx/default.conf`). 응답 헤더 `X-Api-Service` 로 확인할 수 있습니다.
+- **일치 보장**: `backend/tests/test_service_domains.py` 가 ① 모든 API 가 정확히 한 도메인에 속하는지 ② nginx 규칙이 그 도메인으로 보내는지 검사합니다.
+- **장애 격리**: `price-svc` 를 죽여도 목록 · 상세 · 로그인은 계속되고, Swarm 이 수 초 안에 다시 띄웁니다.
+- **모니터링**: Prometheus `job="backend"` 에 `service` 라벨 → 서비스별 다운 · 5xx · p95 경보.
 
-## 데이터 흐름 (이 방향을 지킵니다)
+## 3. 네트워크 (overlay 5개 · 대역 `10.20.0.0/16`)
+
+| 네트워크 | 대역 | 옵션 | 누가 붙나 |
+|---|---|---|---|
+| `front-net` | 10.20.10.0/24 | | ingress(HAProxy 가 들어오는 :80) ↔ frontend |
+| `back-net` | 10.20.20.0/24 | **암호화** | frontend ↔ `*-svc` (쿠키 · JWT 가 지나감) |
+| `kafka-net` | 10.20.30.0/24 | | Kafka · Connect · refiner · collector · `event-svc` |
+| `db-net` | 10.20.40.0/24 | **암호화 · internal** | MariaDB · MongoDB · Valkey · ES ↔ 사용하는 서비스 |
+| `mon-net` | 10.20.50.0/24 | | Prometheus · exporter · cAdvisor · ai-monitor |
+
+VM 망(10.0.1/24 · 10.0.2/24)과 겹치지 않게 `--default-addr-pool 10.20.0.0/16`, VXLAN 오버헤드를 고려해 MTU 1450(암호화망 1400). 포트 매트릭스 · 방화벽은 [`deploy/network/README.md`](deploy/network/README.md).
+
+## 4. 사내 관리 · CI/CD
+
 ```
-수집기(collector) ──raw.*──▶ Kafka ──▶ 정제 프로그램(pipeline/refiner) ──refined.*──▶ Kafka
-                                                                         │
-            Kafka Connect(pipeline/connect) ◀────────────────────────────┘
-              ├─ refined.*     → MariaDB        (정제값: 가격·게임·사용자·알림)
-              ├─ raw.*         → MongoDB        (원본 JSON·리뷰)
-              ├─ refined.games · game_aliases → MongoDB ──Monstache──▶ Elasticsearch (검색)
-              ├─ raw.steam(리뷰) → MongoDB reviews ─Monstache─▶ Elasticsearch (키워드 추출)
-              │      └─ (하루 1회) ES 키워드 → AI 요약 → refined.review_summary → MariaDB
-              └─ clickstream   → Elasticsearch  (검색 로그·실시간 검색어·Kibana)
-사용자 → Proxy(HAProxy) → Frontend 1·2 → Backend 1·2 → MariaDB / Elasticsearch / Valkey
-                                          └─ clickstream ──▶ Kafka
+개발자 push → Gitea ─(Actions)→ 테스트(ruff·pytest) → 이미지 빌드 → Trivy 검사 → Harbor push → app1 에서 deploy.sh → 수렴 확인
 ```
-- **수집기는 정제하지 않습니다.** 받은 원본을 그대로 `raw.*`에 보냅니다.
-- **Backend는 DB에 가격·게임 데이터를 쓰지 않습니다.** 그 데이터는 Kafka Connect만 씁니다. Backend는 조회와 사용자·알림 데이터만 씁니다.
-- **Frontend는 DB에 직접 붙지 않습니다.** 항상 자기 짝 Backend(`/api`)를 거칩니다 (FE1→BE1, FE2→BE2).
+- `devops/docker-compose.yml`: Gitea + PostgreSQL + act_runner
+- `devops/harbor/`: Harbor 설정 · 프로젝트/robot 계정 스크립트 (Docker Hub · gcr 프록시 캐시 포함)
+- `.gitea/workflows/deploy.yml`: 위 파이프라인. 실패한 서비스는 `failure_action: rollback`
 
-## 서버 구성
-PC 2대 위에 VirtualBox VM 17대(Rocky Linux 10)를 두고, 컨테이너(Docker)는 쓰지 않습니다. 각 VM에서 venv + systemd 서비스로 실행합니다.
+## 5. AI 모니터링
 
-| PC | VM |
+```
+Prometheus 경보 → Alertmanager → ai-monitor /alerts → Prometheus 에서 관련 지표 조회 → Gemini 가 원인·조치 요약 → Slack
+```
+- 같은 경보는 쿨다운으로 묶고, 매일 상태 리포트를 보냄. Slack 이 없으면 로그로 출력.
+- 코드: [`ai-monitor/`](ai-monitor/) · 경보 규칙: `deploy/config/prometheus/rules/`
+
+## 6. 실행 방법
+
+### 6-1. 처음 받은 사람용 — VM 한 대에 전체 띄우기 (따라 하기)
+
+운영과 같은 스택 · 이미지 · 초기화 스크립트를 **단일 노드 Swarm** 에 올립니다. 아래 순서 그대로 하면 됩니다.
+
+#### ① 준비물
+| 항목 | 값 |
 |---|---|
-| PC-1 | proxy(HAProxy·수집기·NAT), frontend1·2, backend1·2, kafka1~3(브로커·정제·Connect), backup |
-| PC-2 | monitoring(Prometheus·Grafana·NAT), mariadb-pr·re, mongodb-pr·mongo-se1·2, elk(Elasticsearch·Kibana·Monstache), valkey |
+| OS | Ubuntu 22.04 이상 VM (VirtualBox 등). Windows 는 WSL2 Ubuntu 도 가능 |
+| 메모리 | **10GB 이상** (8GB 면 `LITE=1`) · 디스크 여유 30GB · vCPU 4 권장 |
+| 네트워크 | 인터넷 (이미지 · 패키지 받기) + 내 PC 에서 VM 으로 접속되는 IP (예: Host-only `192.168.56.x`) |
+| 시간 | 처음 10~20분 (이미지 빌드), 이후 2~3분 |
 
-호스트 이름·IP는 [`docs/network.md`](docs/network.md)가 기준입니다. 코드에 IP·비밀번호·키를 쓰지 않고 `.env`(환경 변수)에서 읽습니다.
+#### ② Docker 설치 (VM 에서 한 번만)
+```bash
+sudo apt-get update && sudo apt-get install -y git curl unzip openssl python3
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER && newgrp docker          # sudo 없이 docker 쓰기
+echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf && sudo sysctl --system   # Elasticsearch 필수
+docker version && free -h                                 # 확인
+```
 
-## 기술 스택
-| 영역 | 선택 |
-|---|---|
-| 언어 | Python 3.12 (모든 Python 서비스), ruff(린트·포맷, 줄 길이 100), pytest |
-| 수집 | requests, BeautifulSoup4(다나와), confluent-kafka |
-| 정제 | confluent-kafka, pydantic v2 |
-| 메시지·적재 | Kafka 3.8(KRaft, 브로커 3 + 투표 5), Kafka Connect, Monstache |
-| 저장 | MariaDB 10.11(Primary→Replica), MongoDB 8.0(복제 셋 3대), Elasticsearch 8.19(nori), Valkey 8.1 |
-| Backend | FastAPI, SQLAlchemy 2 + PyMySQL, redis-py, elasticsearch-py, Authlib(구글 로그인) |
-| Frontend | React 18 + Vite 5, nginx가 빌드 결과를 서빙 |
-| 운영 | HAProxy(HTTPS), Prometheus + Grafana, Locust(부하 테스트), Gmail SMTP, Gemini 등 AI API |
+#### ③ 코드 받기
+```bash
+git clone https://github.com/gg-uks/Dokcer_Project.git
+cd Dokcer_Project
+```
 
-## 폴더
-| 폴더 | 내용 | 담당 |
+#### ④ API 키 준비 (선택 — 없어도 스택은 다 뜸)
+레포에는 키가 없습니다. 각자 발급해서 템플릿에 채웁니다. 비워 둔 키는 그 기능만 꺼집니다.
+```bash
+cp deploy/local/keys.env.example deploy/local/keys.env    # keys.env 는 .gitignore 대상 → 커밋 안 됨
+nano deploy/local/keys.env                                # 값 채우기 (따옴표 없이 KEY=값)
+```
+| 키 | 쓰는 곳 | 발급처 |
 |---|---|---|
-| [`collector/`](collector/) | ITAD·IGDB·Steam API 수집, 다나와 크롤링, Kafka Producer | 한예찬 |
-| [`pipeline/`](pipeline/) | `refiner/` raw→refined 정제 · `connect/` Kafka Connect Sink 설정 | 이고은 · 남현식 |
-| [`backend/`](backend/) | FastAPI API 서버 | 김준영 |
-| [`frontend/`](frontend/) | 웹 화면 + nginx 설정 | 한예찬 |
-| [`analysis/`](analysis/) | Jupyter 분석, 구매 타이밍 기준 | 전원 (분석별) |
-| [`infra/`](infra/) | VM·네트워크·DB·모니터링·백업 설정과 스크립트, 구축 워크북 | 김준영 (kafka·elk·monitoring은 남현식) |
-| [`shared/`](shared/) | 공통 Python 패키지 (설정, 메시지 모델, 로깅). **변경은 별도 PR·전원 리뷰** | 전원 |
-| [`scripts/`](scripts/) | 데이터 흐름 검증, API 점검, 부하 테스트(Locust) | 김준영 |
-| [`docs/`](docs/) | 설계 문서, 결정 기록, 팀 간 약속(`contracts/`, **변경은 별도 PR·전원 리뷰**) | 전원 |
+| `ITAD_KEY` | PC 스토어 가격 수집 | isthereanydeal.com → Apps |
+| `TWITCH_CLIENT_ID` · `TWITCH_CLIENT_SECRET` | 게임 정보 (IGDB) | dev.twitch.tv → Console → Applications |
+| `STEAM_KEY` | 동접 · 리뷰 | steamcommunity.com/dev/apikey |
+| `GEMINI_API_KEY` · `AI_MODEL` | AI 리뷰 요약 · 사양 판정 · AI 모니터 | aistudio.google.com → API key |
+| `GOOGLE_CLIENT_SECRET` (선택) | 구글 로그인 (HTTPS 도메인에서만 동작) | Google Cloud Console → OAuth 클라이언트 |
+| `SMTP_PASSWORD` (선택) | 목표가 알림 메일 | Gmail → 2단계 인증 → 앱 비밀번호 |
 
-## 시작하기 (로컬 개발)
-각자 PC에서는 코드만 venv로 실행하고, Kafka·DB는 VM에 붙습니다. VM 없이 확인할 때는 mock 데이터와 pytest를 씁니다.
+키는 **Docker secret** 으로만 들어가 컨테이너 안 `/run/secrets/` 로 전달됩니다 (레포 · 이미지 · 로그에 남지 않음).
+
+#### ⑤ 실행
 ```bash
-git clone <repo-url> && cd game-nuri
-cp .env.example .env          # 값을 채운다. .env는 절대 커밋하지 않는다
-python -m venv .venv && source .venv/bin/activate     # Windows(PowerShell): .venv\Scripts\Activate.ps1
-pip install -e shared
-pip install -r <내 파트>/requirements.txt             # 예: backend, collector, pipeline/refiner
-pre-commit install            # 커밋 전에 ruff를 자동 실행
-```
-VM에 붙을 때는 `.env`의 호스트 이름만 VM 쪽으로 바꿉니다. 코드는 바꾸지 않습니다.
+# 키를 채웠다면 — 배포 + 키 등록 + 게임 30개 바로 수집까지 한 번에
+./deploy/local/use-keys.sh deploy/local/keys.env
 
-### 테스트와 검사
+# 키 없이 띄워만 보려면
+./deploy/local/local-up.sh            # 메모리 8GB 면: LITE=1 ./deploy/local/local-up.sh
+```
+스크립트가 하는 일: 단일 노드 swarm 생성 → 이미지 8개 빌드 → secret 생성(DB 비밀번호는 무작위, `deploy/.secrets/` 에 저장) → 스택 배포 → DB 기동 대기 → 초기화(`post-deploy.sh`: Mongo 복제 셋 · DB 계정/테이블 · ES 인덱스 · Kafka 토픽 · 커넥터) → 자동 점검.
+마지막 줄이 `결과: PASS n · FAIL 0` 이면 성공입니다.
+
+#### ⑥ 접속 (내 PC 브라우저)
+| 화면 | 주소 | 로그인 |
+|---|---|---|
+| 서비스 | `http://<VM IP>/` | — |
+| Grafana (모니터링) | `http://<VM IP>:3000` | `admin` / `cat deploy/.secrets/grafana_admin_password` |
+| Kibana (클릭 기록) | `http://<VM IP>:5601` | `elastic` / `cat deploy/.secrets/es_elastic_password` |
+
+VM IP 는 `ip -4 addr` 로 확인합니다. 화면이 예전 그대로면 **Ctrl+F5**.
+
+#### ⑦ 잘 돌고 있는지 보기
 ```bash
-ruff check . && ruff format --check .       # 전체 린트·포맷 (CI와 같은 검사)
-cd backend && pytest                        # 파트 폴더에서 실행: backend, collector, pipeline, shared, scripts
+docker stack services gamenuri                                        # 전체 상태 (REPLICAS 가 1/1)
+./deploy/local/smoke-test.sh 2>&1 | grep -E "FAIL|결과"               # 자동 점검 다시
+curl -sI http://localhost/api/games/1/prices | grep -i x-api-service  # → price-svc (MSA 라우팅)
+docker service logs -f --since 5m gamenuri_game-svc                   # 서비스 로그
+./deploy/local/collect-now.sh                                         # 수집 지금 한 번 더 (키 필요)
 ```
-2026-11-28 기준 통과: backend 490 · collector 216 · pipeline 140 · scripts 7 · shared 6.
+Grafana → Explore → Prometheus 에서 `up{job="backend"}` (서비스 5개 생존), `sum by (service) (rate(http_requests_total{job="backend"}[1m]))` (서비스별 요청 수).
 
-### Backend 실행
+#### ⑧ 끄기 · 다시 켜기
 ```bash
-cd backend && uvicorn app.main:app --reload --port 8000
-# 확인: http://localhost:8000/api/health , 명세: http://localhost:8000/docs
+./deploy/local/local-down.sh            # 스택만 내림 (DB 데이터 · 이미지 · secret 유지)
+./deploy/local/local-up.sh              # 다시 올림 (키는 이전 값 유지)
+docker swarm leave --force && docker volume prune -af   # 완전 초기화 (데이터까지 삭제)
 ```
-게임 검색은 환경 변수 `SEARCH_BACKEND`로 방식을 고릅니다: `db`(기본, MariaDB만) 또는 `es`(Elasticsearch를 더함, ES가 안 되면 자동으로 MariaDB로 대체).
 
-## Git 규칙 (요약)
-- `main`은 보호합니다. 직접 push하지 않고 PR + 1명 이상 리뷰 후 Squash merge합니다.
-- 브랜치: `<파트>/<NW2-이슈번호>-<짧은설명>` (파트: infra, collector, pipeline, backend, frontend, analysis, docs, shared)
-- 커밋: `[파트] 무엇을 했는지 (NW2-번호)`
-- PR 하나에는 한 파트만 담고, `docs/contracts/`·`shared/` 변경은 따로 올립니다. PR 본문은 `.github/pull_request_template.md`를 따릅니다.
-- 매일 작업 시작 전 `git pull --rebase origin main`.
-- 자세한 규칙과 이름 규칙(시간 UTC, 금액 원화 정수, 기준 게임 ID = IGDB ID)은 [`CLAUDE.md`](CLAUDE.md)를 봅니다.
+#### ⑨ 자주 겪는 문제
+| 증상 | 조치 |
+|---|---|
+| `elasticsearch` 재시작 반복 · `max virtual memory areas` | ②의 `vm.max_map_count` 설정 후 `docker service update --force gamenuri_elasticsearch` |
+| 서비스가 `0/1` · `insufficient resources` / OOM | VM 메모리 늘리기, 또는 `LITE=1` |
+| `network ... not found` 로 배포 실패 | 방금 내린 네트워크가 지워지는 중 → 30초 뒤 `./deploy/local/local-up.sh` 다시 |
+| 목록은 나오는데 새 데이터가 안 보임 | 읽기는 Replica 에서 함 → `docker exec $(docker ps -qf name=gamenuri_mariadb-re) mariadb -uroot -p"$(cat deploy/.secrets/mariadb_root_password)" -e 'SHOW REPLICA STATUS\G' \| grep Running` 이 Yes/Yes 인지 |
+| 수집기 FAIL (`collector-*` 0/1) | 키가 비었거나 틀림 → `docker service logs gamenuri_collector-igdb` |
+| 로그인이 바로 풀림 | http://IP 에서는 구글 로그인이 안 됨 (HTTPS 도메인 필요). 나머지 기능은 정상 |
+
+더 자세한 내용: [`deploy/local/README.md`](deploy/local/README.md)
+
+### 6-2. 운영 (PC 2대 · VM 7대)
+[`deploy/network/README.md`](deploy/network/README.md) (게이트웨이 · 노드 준비 · swarm 구성) → [`deploy/README.md`](deploy/README.md) 6장 (`setup-swarm.sh` → `deploy.sh` → `post-deploy.sh`).
+
+## 7. 디렉터리
+
+| 경로 | 내용 |
+|---|---|
+| `deploy/docker-stack.yml` | 운영 스택 (서비스 · 네트워크 · secret · config · 배치 규칙) |
+| `deploy/docker/` | Dockerfile (python 서비스 공용 · frontend · kafka-connect · ES+nori · ops-tools) · 엔트리포인트 스크립트 |
+| `deploy/config/` | nginx(API 게이트웨이) · Prometheus · 경보 규칙 · Alertmanager · Grafana · Monstache |
+| `deploy/network/` | 호스트 · 게이트웨이 방화벽 · 노드 준비 · swarm 부트스트랩 · HAProxy |
+| `deploy/local/` | 한 대용 스택 생성(`make-local.py`) · 올리기/내리기 · 자동 점검 · 수집 즉시 실행 |
+| `devops/` | Gitea · act_runner · Harbor |
+| `.gitea/workflows/` | CI/CD 파이프라인 |
+| `ai-monitor/` | AI 모니터 (FastAPI · Gemini · Slack) |
+| `backend/app/main.py` | 도메인별 라우터 선택 (`SERVICE_DOMAINS`) |
+| 그 외 | 원래 겜누리 코드 (`collector/` · `pipeline/` · `backend/` · `frontend/` · `infra/` · `docs/`) |
+
+## 8. 원래 코드에서 바꾼 것
+
+| 파일 | 바꾼 내용 |
+|---|---|
+| `backend/app/main.py` | `create_app(domains)` · `ROUTERS_BY_DOMAIN` — 도메인별로 라우터만 골라 붙임 (기본은 전부) |
+| `backend/app/core/config.py` | `SERVICE_DOMAINS`, `COOKIE_SECURE` 설정 추가 |
+| `backend/app/services/auth.py` | 로그인 쿠키 `Secure` 를 설정값으로 (http 로 테스트하는 로컬만 false) |
+| `backend/tests/test_service_domains.py` | 도메인 분리 · nginx 라우팅 일치 테스트 (신규) |
+| `frontend/src/api/client.js` | `crypto.randomUUID` 가 없는 http 접속에서도 동작하도록 대체 구현 (상세 화면 멈춤 수정) |
+| `pyproject.toml` | ai-monitor 테스트 경로 추가 |
+
+## 9. 검증 결과 (단일 노드 Swarm VM)
+
+- 스택 45개 서비스 배포, 자동 점검 **PASS 57 / FAIL 2** → 두 건 원인 수정(ES 수집 파이프라인 이름 · 점검 방법)
+- 데이터 흐름 확인: 수집기 → Kafka → refiner → Connect → MariaDB(Primary → Replica 복제) → API → 화면
+- 백엔드 테스트 500개 · ruff 통과, nginx 설정 문법(`nginx -t`) · 경로 라우팅, Prometheus 설정/규칙(`promtool`) 검사 통과
+
+---
+원본 프로젝트: 겜누리 (더존 Python Pilot Project 2팀) — [`README.game-nuri.md`](README.game-nuri.md)

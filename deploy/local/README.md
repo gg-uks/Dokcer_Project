@@ -14,8 +14,8 @@
 ## 실행
 ```bash
 cd game-nuri
-./deploy/local/local-up.sh              # 전체 41개 서비스
-LITE=1 ./deploy/local/local-up.sh       # Kibana · Grafana · DB exporter · cAdvisor 빼고 35개
+./deploy/local/local-up.sh              # 전체 45개 서비스
+LITE=1 ./deploy/local/local-up.sh       # Kibana · Grafana · DB exporter · cAdvisor 빼고 39개
 ```
 실제 키를 넣으면 수집기 · AI 도 진짜로 돈다 (안 넣으면 가짜 값 → 그 기능만 실패):
 ```bash
@@ -49,13 +49,15 @@ docker kill $(docker ps -qf name=gamenuri_kafka2)       # 브로커 1대 장애 
 ## 데이터 넣기 (화면에 게임 · 가격이 보이게)
 처음 띄우면 DB 가 비어 있다. 수집기는 스케줄(KST 03:00 등)에만 돌고, 실제 API 키가 있어야 데이터를 받는다.
 
-**1) 실제 키로 다시 올리기** — 키는 팀 서버의 `/etc/game-nuri/collector.env` · `backend.env` 와 같은 값 (커밋 금지)
+**1) 키 넣기** — 키는 각자 발급한다. 레포에는 키가 없다 (이름과 발급처만 `keys.env.example` 에 있음)
 ```bash
-./deploy/local/local-down.sh                                   # 스택만 내림 (DB 데이터 · 이미지 유지)
-docker secret rm itad_key twitch_client_secret steam_key gemini_api_key
-ITAD_KEY=... TWITCH_CLIENT_ID=... TWITCH_CLIENT_SECRET=... STEAM_KEY=... \
-GEMINI_API_KEY=... AI_MODEL=... ./deploy/local/local-up.sh     # 이미지는 캐시 → 몇 분
+cp deploy/local/keys.env.example deploy/local/keys.env   # keys.env 는 .gitignore → 커밋 안 됨
+nano deploy/local/keys.env                               # 발급처를 보고 값 채우기 (빈 키는 그 기능만 꺼짐)
+./deploy/local/use-keys.sh deploy/local/keys.env         # 스택 내림 → 키를 Docker secret 으로 → 다시 올림 → 바로 수집
+rm deploy/local/keys.env                                 # (선택) 키는 이미 secret 안에 있다
 ```
+키 이름 · 발급처 표는 레포 첫 화면 README 6-1. 키 값은 화면 · 로그에 찍히지 않는다.
+
 **2) 지금 바로 수집 (게임 30개)**
 ```bash
 ./deploy/local/collect-now.sh            # igdb → itad 가격 → steam 상세 · 동접 · 리뷰 · 리뷰요약

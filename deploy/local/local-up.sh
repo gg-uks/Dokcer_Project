@@ -70,11 +70,17 @@ put steam_key            "${STEAM_KEY:-local-dummy}"
 put slack_webhook        "${SLACK_WEBHOOK:-http://127.0.0.1:9/slack-disabled}"   # 없으면 ai-monitor 는 로그로만 출력
 
 step "4. 배포"
-# 다시 배포할 때 키 변수를 안 넘기면, 지금 떠 있는 서비스의 값을 그대로 쓴다 (use-keys.sh 로 넣은 값이 지워지지 않게)
+# 비밀이 아닌 키 설정(TWITCH_CLIENT_ID · AI_MODEL)은 .secrets/ 에 기억해 둔다
+# → 변수를 안 넘기고 다시 올려도(local-down 뒤 포함) use-keys.sh 로 넣은 값이 유지된다
 cur_env() { docker service inspect "gamenuri_$1" --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' 2>/dev/null \
             | sed -n "s/^$2=//p" | head -1; }
-: "${TWITCH_CLIENT_ID:=$(cur_env collector-igdb TWITCH_CLIENT_ID)}"
-: "${AI_MODEL:=$(cur_env game-svc AI_MODEL)}"; : "${AI_MODEL:=$(cur_env backend AI_MODEL)}"   # backend = MSA 이전 이름
+[[ -n "${TWITCH_CLIENT_ID:-}" || -s $V/twitch_client_id ]] || TWITCH_CLIENT_ID=$(cur_env collector-igdb TWITCH_CLIENT_ID)   # 이 기능 이전에 넣은 값
+[[ -n "${AI_MODEL:-}" || -s $V/ai_model ]] || AI_MODEL=$(cur_env game-svc AI_MODEL)
+[[ "${TWITCH_CLIENT_ID:-}" == local ]] && TWITCH_CLIENT_ID=
+for k in TWITCH_CLIENT_ID AI_MODEL; do
+  f=$V/$(echo "$k" | tr 'A-Z' 'a-z')
+  if [[ -n "${!k:-}" ]]; then printf '%s' "${!k}" > "$f"; elif [[ -s "$f" ]]; then export "$k=$(cat "$f")"; fi
+done
 [[ -s $V/kafka_cluster_id ]] || docker run --rm apache/kafka:3.8.0 /opt/kafka/bin/kafka-storage.sh random-uuid > $V/kafka_cluster_id
 h() { sha256sum "$1" | cut -c1-10; }
 export REGISTRY=$REG HUB=docker.io TAG ES_VERSION KAFKA_CLUSTER_ID=$(g kafka_cluster_id) \

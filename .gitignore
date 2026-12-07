@@ -47,3 +47,4 @@ CLAUDE.local.md
 # 로컬 스택이 만든 비밀번호 (deploy/local)
 .secrets/
 *.zip
+*.env

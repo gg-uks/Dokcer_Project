@@ -4,6 +4,19 @@
 기존 서비스 카탈로그를 그대로 사용하고 `render.py`가 배포 대상별 설정을 생성한다.
 새 주소/노드 설계는 `../../docs/container-network-security.md` 참고.
 
+## Single · Swarm 동시 운영 — 주소가 겹치지 않게
+| 구분 | Single (Compose · node0) | Swarm (9대) |
+|---|---|---|
+| 입구 (강의실 LAN) | **192.168.0.244** (gw-b 보조 주소) | **192.168.0.243** (gw-b) |
+| VM 주소 | 192.168.56.138 | 192.168.56.11 · .22 · .31 · .41 (PC-A) / .139 · .140 · .149 · .159 · .160 (PC-B) |
+| 컨테이너 망 | bridge 172.20.0~5.0/24 (node0 안에서만) | overlay 10.11.0~5.0/24 · ingress 10.11.254.0/24 · docker_gwbridge 172.18.0.0/16 |
+| 프로젝트 / 스택 이름 | `gamenuri-compose` | `gamenuri` |
+| Prometheus 대상 | node0 만 | Swarm 노드 + gw · devops · backup |
+| 백업 저장 위치 (backup VM) | `/BACKUP/single/` (제안) | `/BACKUP/swarm/` (제안) |
+- node0 은 Swarm 에 join 하지 않는다 (두 환경의 DB · Kafka · ES 는 서로 독립).
+- 호스트 cron 은 node0 · mgr1 에 따로 있다 → 수집기는 **한쪽만** 켠다 (외부 API 호출 한도 · 중복 수집 방지).
+- 구글 로그인 리디렉션 주소는 두 입구 모두 등록 (`https://192.168.0.243/...` · `https://192.168.0.244/...` 또는 도메인 2개).
+
 ## 공통 준비
 - Ubuntu 24.04 VM, Docker Engine iptables backend, Compose v2, Python venv, openssl.
 - 물리망/VM/NIC 주소 및 정적 라우팅은 팀 승인 후 구성. 기존 Rocky Linux용 node.sh/gateway.sh를 새 주소에 그대로 실행하지 않는다.
@@ -17,7 +30,7 @@ python deploy/targets/render.py swarm
 python -m unittest discover -s deploy/targets -p 'test_*.py'
 ```
 
-## Compose (node0: 10.4.2.10)
+## Compose (node0: 192.168.56.138 · 입구 https://192.168.0.244)
 ```sh
 # deploy/.env.example을 deploy/.env.compose로 복사하고 이미지/외부 주소를 채움.
 # 로컬 빌드라면 REGISTRY=local, HUB=docker.io, TAG=dev.
@@ -35,14 +48,14 @@ sudo COMPOSE=1 ./deploy/post-deploy.sh
 - 운영 초기화 성공 이후에만 생성된 cron을 root 또는 승인된 Docker 운영 계정의 crontab에 등록 (Compose 비밀 경로는 root 전용). 수집기 및 백업은 `run-job.sh compose <service>`로 수동 검증.
 
 ## Swarm (Manager 3 / Worker 6)
-- 새 설치에서만 `docker swarm init --advertise-addr 10.4.2.11 --default-addr-pool 10.11.0.0/16 --default-addr-pool-mask-length 24` (ingress 주소가 서비스망과 겹치지 않도록 서비스 배포 전 확인/재생성: 10.11.254.0/24).
+- 새 설치에서만 `docker swarm init --advertise-addr 192.168.56.139 --default-addr-pool 10.11.0.0/16 --default-addr-pool-mask-length 24` (ingress 주소가 서비스망과 겹치지 않도록 서비스 배포 전 확인/재생성: 10.11.254.0/24).
 - Manager: mgr1, mgr2, mgr3. Worker: app1/app2/data1/data2/data3/mon1. 노드 hostname 일치 필요.
 - manager는 drain, app1/app2에 role=app, 각각 zone=b/a 라벨 설정. 나머지는 hostname 배치 고정. 새 클러스터에서 `TARGET_V2=1 ./deploy/setup-swarm.sh` 실행 (manager drain 및 app 라벨 설정, secrets 생성). 기존 방식으로 실행하면 구 토폴로지 라벨을 사용하므로 주의.
 - Swarm secrets 26개는 위 TARGET_V2 모드로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
 - data3에서 /srv/gamenuri/backup 생성 및 .backup-store 표식, 디스크 마운트 확인. 호스트 rsync는 별도 제한된 SSH 계정으로 backup VM에 전송. NFS 사용하지 않음.
 - 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
 - `TARGET_V2=1 ./deploy/deploy.sh <git-sha>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
-- HAProxy는 targets/haproxy.cfg 후보 사용 (Compose이면 default_backend를 web_compose로 변경). 기존 gateway 설정 자동 수정하지 않음.
+- HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
 - manager drain으로 cAdvisor는 worker에서만 실행; manager node-exporter는 호스트에서 제공.
 
 ## 전환 금지 조건

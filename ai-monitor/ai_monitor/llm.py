@@ -4,6 +4,7 @@ import json
 
 import httpx
 
+from ai_monitor import actions
 from ai_monitor.config import get_settings
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -22,7 +23,12 @@ PROMPT = """너는 겜누리(게임 가격 비교 서비스)의 운영 도우미
 {{"severity_ko": "심각|주의|정보", "cause": "가장 가능성 높은 원인 한두 문장",
   "impact": "사용자·데이터에 미치는 영향 한 문장",
   "checks": ["먼저 확인할 명령 또는 화면 (최대 3개)"],
-  "actions": ["조치 (최대 3개)"]}}
+  "actions": ["조치 (최대 3개)"],
+  "remediations": [{{"action": "아래 [실행 가능한 조치] 이름", "target": "대상"}}]}}
+
+[실행 가능한 조치] (사람이 Slack 에서 체크하고 실행한다.
+꼭 필요할 때만 최대 2개, 목록 밖은 쓰지 않는다. 없으면 빈 배열)
+{catalog}
 
 [경보]
 {alert}
@@ -44,6 +50,7 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
                         "text": PROMPT.format(
                             environment=s.ai_environment,
                             services=s.ai_services,
+                            catalog=actions.catalog_text(),
                             alert=alert_text,
                             metrics="\n".join(f"- {k}: {v}" for k, v in metrics.items()),
                         )

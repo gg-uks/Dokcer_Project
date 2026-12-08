@@ -71,6 +71,13 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         data = json.loads(text)
-        return data if isinstance(data, dict) and "cause" in data else None
-    except Exception:  # noqa: BLE001 — AI 실패는 경보 전달을 막지 않는다
+        if isinstance(data, dict) and "cause" in data:
+            return data
+        print(f"[llm] 응답 형식이 다름: {text[:200]}")
+        return None
+    except httpx.HTTPStatusError as e:  # 429(한도) · 400(모델 이름) 등 — 키 값은 찍지 않는다
+        print(f"[llm] 호출 실패 {e.response.status_code}: {e.response.text[:200]}")
+        return None
+    except Exception as e:  # noqa: BLE001 — AI 실패는 경보 전달을 막지 않는다
+        print(f"[llm] 호출 실패 {type(e).__name__}: {str(e)[:200]}")
         return None

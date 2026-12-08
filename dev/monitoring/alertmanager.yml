@@ -1,0 +1,16 @@
+# 개발용 Alertmanager — 운영과 같은 흐름 (모든 경보 → ai-monitor /alerts)
+# 운영의 slack-direct(ai-monitor 장애 시 직행)는 개발에서는 뺐다 (Slack 은 ai-monitor 가 SLACK_WEBHOOK_URL 로 보냄)
+global:
+  resolve_timeout: 5m
+route:
+  receiver: ai-monitor
+  group_by: [alertname, severity]
+  group_wait: 10s                              # 개발은 빨리 보이게 (운영 30s)
+  group_interval: 1m
+  repeat_interval: 4h
+receivers:
+  - name: ai-monitor
+    webhook_configs:
+      - url: http://ai-monitor:8000/alerts
+        send_resolved: true
+        max_alerts: 20

@@ -11,6 +11,7 @@
 #    --profile search    : elasticsearch(+nori) · kibana · es-init
 #    --profile pipeline  : mongo · kafka · refiner · kafka-connect (+ 초기화 job)
 #    --profile msa       : 백엔드를 운영처럼 도메인 서비스 5개로 따로 (api 대신)
+#    --profile monitoring: prometheus · alertmanager · ai-monitor(AI 모니터링) · grafana
 #
 #  접속: http://localhost:8080 (화면 + /api) · Vite 직접 http://localhost:5173 · DB localhost:3306
 #  stack(dev/docker-stack.yml)과 동시에 띄워도 된다: 포트 · 망 대역 · 볼륨이 모두 다름
@@ -294,6 +295,58 @@ services:
     profiles: [tools]
     restart: "no"
 
+  # ───────────────────────── --profile monitoring (지표 · 경보 · AI 모니터)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=3d", "--web.enable-lifecycle"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../deploy/config/prometheus/rules:/etc/prometheus/rules:ro   # 운영과 같은 경보 규칙
+      - prometheus-data:/prometheus
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    networks:
+      dev: { aliases: [monitoring] }
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes: ["./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["${ALERTMANAGER_PORT:-9093}:9093"]
+    networks: [dev]
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  ai-monitor:                                   # ai-monitor/ 코드를 마운트 → 저장하면 자동 재시작
+    build: { context: .., dockerfile: deploy/docker/python-service.Dockerfile, args: { SERVICE: ai-monitor } }
+    image: gamenuri-dev/ai-monitor:dev
+    command: ["python", "-m", "uvicorn", "ai_monitor.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--reload", "--reload-dir", "/app/ai-monitor", "--reload-dir", "/app/shared"]
+    env_file: [.env]                            # GEMINI_API_KEY · AI_MODEL · SLACK_WEBHOOK_URL (비면 로그로만)
+    environment:
+      ENV: local
+      TZ: UTC
+      PYTHONPATH: /app/shared
+      PROMETHEUS_URL: http://prometheus:9090
+    volumes: ["../ai-monitor:/app/ai-monitor", "../shared:/app/shared"]
+    ports: ["${AI_MONITOR_PORT:-8001}:8000"]    # http://localhost:8001/docs · /health
+    networks: [dev]
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_dev}
+    volumes:
+      - ../deploy/config/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    networks: [dev]
+    profiles: [monitoring]
+    restart: unless-stopped
+
 networks:
   dev:                                          # stack(10.21.x overlay)과 안 겹치는 고정 대역
     name: gamenuri-dev
@@ -305,4 +358,6 @@ volumes:
   mongo-data: {}
   kafka-data: {}
   collector-state: {}
+  prometheus-data: {}
+  grafana-data: {}
   frontend-node-modules: {}

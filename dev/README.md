@@ -37,6 +37,7 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env logs -f mariadb    
 | `search` | Elasticsearch(nori) · Kibana(:5601) · 인덱스 초기화 | `.env` 에서 `SEARCH_BACKEND=es` 로 바꾸면 검색이 ES 로 |
 | `pipeline` | MongoDB(rs0) · Kafka(1대) · refiner · Kafka Connect · 커넥터 등록 | 수집 → 정제 → DB 흐름 개발 |
 | `msa` | 백엔드 도메인 서비스 5개를 따로 (`--scale api=0` 과 같이) | 운영과 같은 MSA 확인 |
+| `monitoring` | Prometheus(:9090) · Alertmanager(:9093) · **ai-monitor**(:8001) · Grafana(:3000) | 아래 "AI 모니터링 개발" |
 | `tools` | collector (1회 실행용) | 아래 "수집" |
 
 ```bash
@@ -95,6 +96,26 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile tools run
   python -m collector.main --source igdb --limit 30
 ```
 
+## AI 모니터링 개발 (`ai-monitor/`)
+```bash
+# dev/.env 에 GEMINI_API_KEY · AI_MODEL (없으면 AI 없이 지표만) · SLACK_WEBHOOK_URL (없으면 로그로만)
+docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitoring up -d --build
+./dev/scripts/fire-alert.sh                 # 가짜 경보 → Alertmanager → ai-monitor (운영과 같은 길)
+DIRECT=1 ./dev/scripts/fire-alert.sh        # ai-monitor /alerts 에 바로 (tests/sample-alert.json)
+docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitoring logs -f ai-monitor
+```
+| 확인 | 주소 |
+|---|---|
+| 경보 규칙 · 상태 | http://localhost:9090/alerts (규칙 = `deploy/config/prometheus/rules/` 운영 그대로) |
+| 받은 경보 | http://localhost:9093 |
+| ai-monitor 상태 · 문서 | http://localhost:8001/health · /docs |
+| 대시보드 | http://localhost:3000 (admin / `admin_dev`) |
+
+- `ai-monitor/ai_monitor/*.py` 를 저장하면 자동 재시작 → `fire-alert.sh` 로 바로 확인
+- 진짜 경보 만들기: `docker compose ... stop api` → 1분 뒤 `BackendServiceDown` → AI 해석 → 다시 `start api` 하면 resolved
+- 개발에서는 백엔드가 1개라 `BackendDegraded`(2개 미만)가 늘 울린다 (정상 · 시험용으로 써도 됨)
+- 같은 경보는 30분(`AI_COOLDOWN_MIN`) 안에 AI 를 다시 부르지 않는다 → 반복 시험은 `NAME=다른이름` 으로
+
 ## 운영과 다른 점 (개발 편의)
 | 항목 | 운영 | 개발 |
 |---|---|---|
@@ -104,7 +125,8 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile tools run
 | ES | 로그인 · TLS | 로그인 없음 |
 | 백엔드 | 도메인 서비스 5개 × 2 | 1개가 5개 이름을 다 받음 (`msa` profile 로 운영처럼) |
 | 비밀번호 | Docker secret | `dev/.env` (개발 전용 값) |
-| 모니터링 · 백업 · AI 모니터 | 있음 | 없음 → `deploy/local/` 에서 확인 |
+| 모니터링 · AI 모니터 | node-exporter · cAdvisor · exporter 포함 | `--profile monitoring` (백엔드 · ai-monitor 만 수집) |
+| 백업 | 매일 03:00 | 없음 (덤프 복원만) |
 
 ## 문제 해결
 | 증상 | 조치 |

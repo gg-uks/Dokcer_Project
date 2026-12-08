@@ -304,8 +304,34 @@ services:
       - ../deploy/config/prometheus/rules:/etc/prometheus/rules:ro   # 운영과 같은 경보 규칙
       - prometheus-data:/prometheus
     ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]   # 호스트망의 node-exporter(9101)를 긁으려고
     networks:
       dev: { aliases: [monitoring] }
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  node-exporter:                                # VM 자체의 CPU · 메모리 · 디스크 · 네트워크 (운영: 호스트에 직접 설치)
+    image: prom/node-exporter:v1.8.2
+    command: ["--path.rootfs=/host", "--web.listen-address=:9101",
+              "--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)"]
+    network_mode: host                          # 호스트 NIC 그대로 보려고. 운영 node_exporter(9100)와 겹치지 않게 9101
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  cadvisor:                                     # 컨테이너별 메모리 · CPU · OOM (운영 stack 의 cadvisor 와 같은 지표)
+    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.49.1}
+    command: ["--docker_only=true", "--housekeeping_interval=15s"]
+    privileged: true
+    devices: ["/dev/kmsg"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks: [dev]
     profiles: [monitoring]
     restart: unless-stopped
 
@@ -343,6 +369,13 @@ services:
       ACTION_COMPOSE_PROJECT: gamenuri-dev
       ACTION_SERVICES: api,user-svc,game-svc,price-svc,review-svc,event-svc,frontend,gateway,refiner,kafka-connect,collector
       KAFKA_CONNECT_URL: http://kafka-connect:8083
+      ACTION_LOCAL_NODE: dev-vm                 # node-exporter instance 라벨 (디스크 정리 대상)
+      # 종합 점검: 요청 경로 (gateway → 백엔드 /api/health → DB · Valkey · ES)
+      PATH_FRONT_URL: http://gateway/nginx-health
+      PATH_BACKENDS: ${PATH_BACKENDS:-api}
+      PATH_KAFKA_BROKERS: "1"                   # dev Kafka 는 1대
+      PATH_SKIP: ${PATH_SKIP:-es}               # 기본 프로필엔 ES 가 없다. --profile search 면 .env 에 PATH_SKIP= (빈 값)
+      STATUS_REPORT_MIN: ${STATUS_REPORT_MIN:-0}
     # 컨테이너 재시작에 Docker API 가 필요하다. 앱 계정(app)이 소켓을 쓰도록 소켓의 그룹을 붙인다
     #   DOCKER_GID 확인: stat -c %g /var/run/docker.sock
     group_add: ["${DOCKER_GID:-988}"]
@@ -360,7 +393,7 @@ services:
     volumes:
       - ../deploy/config/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
       - grafana-data:/var/lib/grafana
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    ports: ["${GRAFANA_PORT:-3001}:3000"]   # 3000 은 같은 VM 의 운영 stack grafana 가 씀
     networks: [dev]
     profiles: [monitoring]
     restart: unless-stopped

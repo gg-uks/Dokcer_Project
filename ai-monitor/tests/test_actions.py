@@ -53,12 +53,14 @@ def test_compose_restart_filters_by_project(monkeypatch: pytest.MonkeyPatch) -> 
     seen: dict = {}
 
     class C:
+        status = "exited"
+
         def restart(self, timeout: int) -> None:
             seen["restarted"] = True
 
     class Containers:
-        def list(self, filters: dict) -> list:
-            seen["filters"] = filters
+        def list(self, all: bool, filters: dict) -> list:  # noqa: A002
+            seen["all"], seen["filters"] = all, filters
             return [C()]
 
     class D:
@@ -66,14 +68,14 @@ def test_compose_restart_filters_by_project(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(actions, "_docker", lambda: D())
     out = asyncio.run(actions.execute(Proposal("restart", "api"), "U1"))
-    assert seen["restarted"] and "1개 재시작" in out
+    assert seen["restarted"] and seen["all"] and "꺼져 있던 1개 시작" in out
     assert "com.docker.compose.project=gamenuri-dev" in seen["filters"]["label"]
 
 
 def test_blocks_and_selection_roundtrip() -> None:
     blocks = slack_ui.build_blocks("본문", [Proposal("restart", "api")])
     assert blocks[1]["accessory"]["type"] == "checkboxes"
-    assert [e["action_id"] for e in blocks[2]["elements"]] == ["run", "dismiss"]
+    assert [e["action_id"] for e in blocks[2]["elements"]] == ["run", "dismiss", "recheck"]
     body = {
         "state": {"values": {"pick": {"pick": {"selected_options": [{"value": "restart:api"}]}}}}
     }
@@ -114,4 +116,4 @@ def test_resolved_goes_to_first_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(slack_ui, "_app", App())
     asyncio.run(slack_ui.post_alert("경보", [], "fp1"))
     asyncio.run(slack_ui.post_alert("해결", [], "fp1", resolved=True))
-    assert "thread_ts" not in calls[0] and calls[1]["thread_ts"] == "t1"
+    assert calls[0].get("thread_ts") is None and calls[1]["thread_ts"] == "t1"

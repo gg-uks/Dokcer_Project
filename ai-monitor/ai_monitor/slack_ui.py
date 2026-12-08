@@ -31,18 +31,24 @@ def allowed_users() -> set[str]:
     return {u.strip() for u in get_settings().slack_action_users.split(",") if u.strip()}
 
 
-def build_blocks(text: str, proposals: list[Proposal]) -> list[dict]:
-    blocks: list[dict] = [{"type": "section", "text": {"type": "mrkdwn", "text": text[:2900]}}]
+def action_blocks(proposals: list[Proposal]) -> list[dict]:
+    """조치 체크박스 + [선택한 조치 실행] [무시] [🔄 다시 점검]. 조치가 없으면 [다시 점검]만."""
+    recheck = {
+        "type": "button",
+        "action_id": "recheck",
+        "text": {"type": "plain_text", "text": "🔄 다시 점검"},
+        "value": "recheck",
+    }
     if not proposals:
-        return blocks
+        return [{"type": "actions", "block_id": "run", "elements": [recheck]}]
     options = [
         {"text": {"type": "plain_text", "text": p.label[:75]}, "value": p.value} for p in proposals
     ]
-    blocks += [
+    return [
         {
             "type": "section",
             "block_id": "pick",
-            "text": {"type": "mrkdwn", "text": "*실행할 조치를 고르세요*"},
+            "text": {"type": "mrkdwn", "text": "*조치 선택* — 체크한 뒤 [선택한 조치 실행]"},
             "accessory": {"type": "checkboxes", "action_id": "pick", "options": options},
         },
         {
@@ -68,10 +74,16 @@ def build_blocks(text: str, proposals: list[Proposal]) -> list[dict]:
                     "text": {"type": "plain_text", "text": "무시"},
                     "value": "dismiss",
                 },
+                recheck,
             ],
         },
     ]
-    return blocks
+
+
+def build_blocks(text: str, proposals: list[Proposal]) -> list[dict]:
+    """본문이 글자뿐일 때 (해결 알림 등)."""
+    body = [{"type": "section", "text": {"type": "mrkdwn", "text": text[:2900]}}]
+    return body + (action_blocks(proposals) if proposals else [])
 
 
 def selected(body: dict) -> list[str]:
@@ -81,13 +93,22 @@ def selected(body: dict) -> list[str]:
 
 
 def closed_blocks(body: dict, note: str) -> list[dict]:
-    """원래 본문만 남기고 체크박스 · 버튼을 지운 뒤 누가 무엇을 했는지 적는다."""
-    first = body.get("message", {}).get("blocks", [])[:1]
-    return [*first, {"type": "context", "elements": [{"type": "mrkdwn", "text": note}]}]
+    """본문은 그대로 두고 체크박스 · 버튼만 지운 뒤 누가 무엇을 했는지 적는다."""
+    keep = [
+        b
+        for b in body.get("message", {}).get("blocks", [])
+        if b.get("block_id") not in ("pick", "run")
+    ]
+    return [*keep, {"type": "context", "elements": [{"type": "mrkdwn", "text": note}]}]
 
 
 async def post_alert(
-    text: str, proposals: list[Proposal], fingerprint: str = "", resolved: bool = False
+    text: str,
+    proposals: list[Proposal],
+    fingerprint: str = "",
+    resolved: bool = False,
+    blocks: list[dict] | None = None,
+    thread_ts: str | None = None,
 ) -> bool:
     """firing 은 새 메시지, 같은 경보의 resolved 는 처음 메시지의 스레드 답글(채널에도 표시)."""
     if _app is None:
@@ -100,10 +121,12 @@ async def post_alert(
                 channel=channel, thread_ts=first_ts, reply_broadcast=True, text=text[:3000]
             )
             return bool(r.get("ok"))
+        full = (blocks or build_blocks(text, []))[:45] + action_blocks(proposals)
         r = await _app.client.chat_postMessage(
             channel=channel,
             text=text[:3000],  # 알림 미리보기 · 블록을 못 그리는 곳용
-            blocks=build_blocks(text, proposals),
+            blocks=full,
+            thread_ts=thread_ts,
         )
         if r.get("ok") and fingerprint:
             _threads[fingerprint] = r["ts"]
@@ -163,6 +186,20 @@ def _register(app) -> None:  # noqa: ANN001
             text=body["message"].get("text", ""),
             blocks=closed_blocks(body, f"✔ <@{user}> 실행함: {names} (결과는 스레드)"),
         )
+
+    @app.action("recheck")
+    async def on_recheck(ack, body) -> None:  # noqa: ANN001 — 누구나 가능 (읽기만)
+        await ack()
+        from ai_monitor.main import post_status  # 순환 import 방지
+
+        await post_status(thread_ts=body["message"]["ts"])
+
+    @app.command("/gamenuri-status")
+    async def on_status_cmd(ack) -> None:  # noqa: ANN001 — Slack 앱에 명령을 등록했을 때만 동작
+        await ack("점검 중입니다…")
+        from ai_monitor.main import post_status
+
+        await post_status()
 
     @app.action("dismiss")
     async def on_dismiss(ack, body, client) -> None:  # noqa: ANN001

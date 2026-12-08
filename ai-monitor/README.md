@@ -67,3 +67,57 @@ Slack 앱(Gamenuri Alert) 설정 순서 — https://api.slack.com/apps
 
 `ACTION_MODE=swarm` 은 Docker 소켓이 필요해서 ai-monitor 를 **manager 노드**에 두고
 `/var/run/docker.sock` 을 마운트해야 한다. 운영 stack(`deploy/docker-stack.yml`)은 아직 `off` 그대로다.
+
+## 종합 점검 — "지금 괜찮은가"를 사람이 읽게 (`diagnose.py` · `report.py`)
+
+경보가 오면, 그리고 [🔄 다시 점검] · `STATUS_REPORT_MIN` · `/status/report` 때마다 전체를 점검해서
+**결론 → 판단 → 4대 리소스 → 경로 → 추천 조치** 순서로 Slack 에 보낸다.
+
+```
+🟢 겜누리 정상 작동 중                         🔴 경보 BackendSlow · 이상 감지 — 메모리, 디스크
+판단: 모든 항목이 기준 안에 있습니다           판단: 1. 메모리 부족: 최대 93% (data2). 가장 많이 쓰는 컨테이너 elasticsearch 2.1GB
+                                                     2. 디스크 부족: 최대 86% (data1) · 24시간 안에 가득 찰 추세
+CPU 🟢 | 메모리 🟢 | 디스크 🟢 | 네트워크 🟢  AI 해석 · 영향 · 권장 조치
+요청 경로 🟢 프론트 → 🟢 백엔드 → 🟢 MariaDB…  ☐ elasticsearch 재시작  ☐ dev-vm 디스크 정리  [실행] [무시] [🔄 다시 점검]
+```
+
+| 항목 | 보는 것 | 출처 | 기준 (🟡 / 🔴) |
+|---|---|---|---|
+| CPU | 노드별 사용률 (5분) | node_exporter | 75% / 90% |
+| 메모리 | 노드별 사용률 (MemAvailable 기준) | node_exporter | 80% / 90% |
+| 디스크 | `/` · `/var/lib/docker` · `/BACKUP*` 사용률 + 24시간 뒤 가득 찰 추세 | node_exporter | 80% / 90% |
+| 네트워크 | NIC 오류 · 드롭(초당), 처리량 | node_exporter | 오류 > 0.1/초 / > 10/초 |
+| 컨테이너 | 메모리 · CPU 상위 3개, 30분 안 OOM | cadvisor | OOM 있으면 🟡 |
+| 요청 경로 | 프론트 nginx → 백엔드 `/api/health` → MariaDB 쓰기·읽기 · Valkey · ES | HTTP 직접 | 응답 없음 🔴 |
+| 데이터 경로 | Kafka 브로커 수 → consumer 밀림 → Connect 실패 작업 | kafka · connect exporter | 1만 건 / 10만 건 |
+
+문제별 추천 조치 (모두 사람이 체크해야 실행):
+- 메모리 → 가장 많이 쓰는 서비스 재시작 · CPU → 개수 +1(swarm) 또는 재시작
+- 디스크 → **디스크 정리** (dangling 이미지 · 빌드 캐시만. ai-monitor 가 도는 노드 `ACTION_LOCAL_NODE` 만)
+- 프론트 · 백엔드 무응답 → 그 서비스 재시작 · Consumer 밀림 / Connect 실패 → refiner · 커넥터 재시작
+- DB · Valkey · ES 연결 실패 · 네트워크 오류 → 버튼 없음, 먼저 확인할 명령만 보여 준다
+
+| 환경 변수 | 설명 |
+|---|---|
+| `STATUS_REPORT_MIN` | 이 간격(분)마다 상태 보고. 0 = 끔 |
+| `PATH_FRONT_URL` | 프론트 확인 주소. 운영은 ai-monitor 가 front-net 에 없어서 비워 둔다 |
+| `PATH_BACKENDS` · `PATH_BACKEND_PORT` | `/api/health` 를 부를 백엔드 (mon-net 으로 닿는다) |
+| `PATH_KAFKA_BROKERS` | 정상 브로커 수 (운영 3) |
+| `ACTION_LOCAL_NODE` | ai-monitor 가 도는 노드의 node_exporter instance 이름 |
+
+Slack 에서 바로 부르기: 앱 설정 **Slash Commands** 에 `/gamenuri-status` 를 만들면 (Socket Mode 라 URL 불필요)
+채널에서 `/gamenuri-status` 로 종합 점검을 받는다. AI 는 이상이 있을 때만 부른다 (정상이면 숫자만).
+
+## 자동 감시 (`watch.py`) — 사람이 안 눌러도 이상이 생기면 바로 알림
+
+```
+매 WATCH_INTERVAL_SEC(60초) 종합 점검
+  정상 ─────────────────────────────────── (조용히)
+  이상이 WATCH_CONFIRM(2)번 연속 ─────────▶ 🔴/🟡 알림 + 조치 체크박스      (약 1~2분 안)
+  새 항목 추가 · 🟡→🔴 악화 ──────────────▶ 다시 알림
+  같은 이상 계속 ────── WATCH_REMIND_MIN(30분)마다 '아직 이상' 알림
+  정상으로 돌아옴 ─────────────────────────▶ 처음 알림 스레드에 ✅ 정상 복구
+```
+- Prometheus 경보 규칙(Alertmanager)은 그대로 따로 돈다. 규칙이 없는 항목(디스크 24시간 예측 · 요청 경로 등)도 감시가 잡는다.
+- AI 는 알림을 보낼 때만, 같은 이상 조합은 `AI_COOLDOWN_MIN` 안에 한 번만 부른다.
+- 정상일 때 주기 보고도 받고 싶으면 `STATUS_REPORT_MIN` (예: 60 → 1시간마다 🟢 정상 작동 중).

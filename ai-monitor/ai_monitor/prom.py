@@ -48,9 +48,9 @@ def _fmt(result: list[dict]) -> str:
     return "; ".join(parts)
 
 
-async def snapshot(extra: dict[str, str] | None = None) -> dict[str, str]:
-    """{설명: 값} — 실패한 질의는 '조회 실패'로 남긴다."""
-    queries = {**BASE_QUERIES, **(extra or {})}
+async def snapshot(extra: dict[str, str] | None = None, base: bool = True) -> dict[str, str]:
+    """{설명: 값} — 실패한 질의는 '조회 실패'로 남긴다. base=False 면 extra 만."""
+    queries = {**(BASE_QUERIES if base else {}), **(extra or {})}
     out: dict[str, str] = {}
     async with httpx.AsyncClient() as client:
         for name, q in queries.items():

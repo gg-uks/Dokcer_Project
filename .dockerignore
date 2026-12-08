@@ -1,0 +1,15 @@
+.git
+**/.git
+**/.env
+**/.env.*
+**/.secrets
+**/.secrets-compose
+**/secrets
+**/*.pem
+**/*.key
+**/*.env
+**/__pycache__
+**/.venv
+**/node_modules
+**/.pytest_cache
+**/.ruff_cache

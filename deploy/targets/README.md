@@ -28,17 +28,17 @@ sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy
 sudo COMPOSE=1 ./deploy/post-deploy.sh
 ```
 
-비밀 생성: `sudo python3 deploy/targets/prepare-compose-secrets.py` (PyYAML 불필요). `deploy/.secrets-compose/` 아래에 기존 `deploy/setup-swarm.sh`가 정의하는 같은 이름의 비밀 파일 26개와 초기화 계정 비밀번호를 준비한다. Compose는 Swarm secret과 달리 호스트 파일 bind mount이므로 호스트 디스크 암호화 및 파일 ACL이 필요하다. 일반 secret은 컨테이너의 비root 사용자도 읽을 수 있게 모드 0444, 상위 디렉터리는 0700. Mongo keyfile 복제본 `mongo_keyfile_restricted`은 UID:GID 999:999 / 0400, ES 비밀번호 복제본 `es_elastic_password_restricted`은 1000:0 / 0400. 원본 `mongo_keyfile` 및 ES 원본은 초기화 및 다른 서비스에 필요. 사용자 namespace remap 환경은 UID 매핑 검증 필요. `prepare-compose-secrets.py` 참고. 비밀을 CLI/로그에 출력하지 않는다.
+비밀 생성: `sudo python3 deploy/targets/prepare-compose-secrets.py` (PyYAML 불필요). `deploy/.secrets-compose/` 아래에 기존 `deploy/setup-swarm.sh`가 정의하는 같은 이름의 비밀 파일 26개와 초기화 계정 비밀번호를 준비한다. Compose는 Swarm secret과 달리 호스트 파일 bind mount이므로 호스트 디스크 암호화 및 파일 ACL이 필요하다. 일반 secret은 컨테이너의 비root 사용자도 읽을 수 있게 모드 0444, 상위 디렉터리는 0700. Mongo keyfile 복제본 `mongo_keyfile_restricted`은 UID:GID 999:999 / 0400, ES 비밀번호 복제본 `es_elastic_password_restricted`은 1000:0 / 0400. 원본 `mongo_keyfile` 및 ES 원본은 초기화 및 다른 서비스에 필요. 사용자 namespace remap 환경은 UID 매핑 검증 필요. `prepare-compose-secrets.py` 참고. 비밀을 CLI/로그에 출력하지 않는다. 기존 post-deploy.sh 및 exporter 환경변수의 자격증명 노출 가능성은 후속 개선 대상.
 - frontend 2개는 8081/8082; HAProxy만 접근 허용. Grafana/Kibana는 루프백 포트 + SSH 터널.
 - 기존 Compose 프로젝트와 이름이 겹치지 않게 별도 project name/volume 사용.
 - backup-store 볼륨에 .backup-store 표식 생성 후 백업 실행 및 별도 서버로 전송.
-- 운영 초기화 성공 이후에만 생성된 cron을 지정 호스트에 등록. 수집기 및 백업은 `run-job.sh compose <service>`로 수동 검증.
+- 운영 초기화 성공 이후에만 생성된 cron을 root 또는 승인된 Docker 운영 계정의 crontab에 등록 (Compose 비밀 경로는 root 전용). 수집기 및 백업은 `run-job.sh compose <service>`로 수동 검증.
 
 ## Swarm (Manager 3 / Worker 6)
 - 새 설치에서만 `docker swarm init --advertise-addr 10.4.2.11 --default-addr-pool 10.11.0.0/16 --default-addr-pool-mask-length 24` (ingress 주소가 서비스망과 겹치지 않도록 서비스 배포 전 확인/재생성: 10.11.254.0/24).
 - Manager: mgr1, mgr2, mgr3. Worker: app1/app2/data1/data2/data3/mon1. 노드 hostname 일치 필요.
-- manager는 drain, app1/app2에 role=app, 각각 zone=b/a 라벨 설정. 나머지는 hostname 배치 고정. 기존 setup-swarm.sh의 label 단계는 이 토폴로지에 사용하지 않는다.
-- Swarm secrets 26개는 기존 setup-swarm.sh의 secret 생성 절차로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
+- manager는 drain, app1/app2에 role=app, 각각 zone=b/a 라벨 설정. 나머지는 hostname 배치 고정. 새 클러스터에서 `TARGET_V2=1 ./deploy/setup-swarm.sh` 실행 (manager drain 및 app 라벨 설정, secrets 생성). 기존 방식으로 실행하면 구 토폴로지 라벨을 사용하므로 주의.
+- Swarm secrets 26개는 위 TARGET_V2 모드로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
 - data3에서 /srv/gamenuri/backup 생성 및 .backup-store 표식, 디스크 마운트 확인. 호스트 rsync는 별도 제한된 SSH 계정으로 backup VM에 전송. NFS 사용하지 않음.
 - 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
 - `TARGET_V2=1 ./deploy/deploy.sh <git-sha>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.

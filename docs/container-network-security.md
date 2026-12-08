@@ -91,3 +91,5 @@ Shared back/db/mon networks are coarse-grained, not per-port ACL. A multi-homed 
 | Performance | iperf3 underlay/bridge/overlay/ESP; k6 RPS/p95/errors at same load; Kafka lag and DB replica lag |
 
 Baseline evidence: capture docker compose config --quiet, docker stack config, docker network inspect, ip route, iptables-save, ss -lntup, k6 and iperf3 outputs without secrets. Do not claim tests passed before actual VM execution. Docker Compose and Swarm have distinct secret, restart, scheduler and update semantics. Existing main code remains usable; this branch is a candidate.
+
+CI runner에는 배포 대상 manager의 검증된 SSH host key를 known_hosts에 미리 등록한다. 기존 CI는 기존 토폴로지 배포 경로를 유지하며 v2 자동 배포는 검증 및 팀 승인 후 전환한다. Docker build context에서 .secrets 및 .secrets-compose를 제외한다.

@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 mode="${1:?compose|swarm}"
 job="${2:?service}"
 case "$job" in collector-*|backend-alerts|backup|connect-apply) ;; *) exit 2;; esac
-exec 9>"/tmp/gamenuri-job-$job.lock"
+install -d -m 0700 /run/lock/gamenuri
+exec 9>"/run/lock/gamenuri/$job.lock"
 flock -n 9 || exit 0
 case "$mode" in
   compose) docker compose --project-name gamenuri-compose --env-file ../.env.compose -f compose.generated.yml run --rm --no-deps "$job" ;;

@@ -4,6 +4,7 @@
 #  전제: deploy/network/swarm-bootstrap.sh 로 swarm 구성 완료
 # =====================================================================
 set -euo pipefail
+umask 077
 cd "$(dirname "$0")"
 REGISTRY="${REGISTRY:-registry.gamenuri.store}"
 VAULT=./.secrets                       # 생성한 비밀번호 사본 (post-deploy.sh 가 계정 만들 때 씀) — 커밋 금지
@@ -11,11 +12,17 @@ mkdir -p "$VAULT" && chmod 700 "$VAULT"
 
 echo "▶ 1. 노드 라벨 (배치 원칙: README 3장)"
 label() { local n=$1; shift; docker node update $(printf -- '--label-add %s ' "$@") "$n" >/dev/null; echo "   $n  $*"; }
+if [[ "${TARGET_V2:-0}" == 1 ]]; then
+  for node in mgr1 mgr2 mgr3; do docker node update --availability drain "$node" >/dev/null; done
+  label app1 zone=b role=app
+  label app2 zone=a role=app
+else
 label app1  zone=a stateless=true                 kafka=4
 label app2  zone=a stateless=true                 kafka=3 mongo=se2 collector=true
 label data1 zone=b             tier=data          kafka=1 mariadb=pr mongo=pr valkey=true
 label data2 zone=b stateless=true tier=data       kafka=2 mariadb=re mongo=se1
 label ops   zone=b stateless=true tier=ops        kafka=5 es=true
+fi
 
 echo "▶ 2. docker secret"
 rand() { openssl rand -hex 16; }

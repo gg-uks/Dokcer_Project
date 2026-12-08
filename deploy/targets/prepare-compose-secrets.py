@@ -2,6 +2,7 @@
 """Generate local Compose secrets without contacting a Swarm manager.
 Run as root on the dedicated lab VM; existing values are never silently rotated.
 """
+import base64
 import os
 import secrets
 from pathlib import Path
@@ -43,7 +44,7 @@ def main():
     ROOT.chmod(0o700)
     for name in PASSWORDS:
         put(name, secrets.token_hex(24))
-    put("mongo_keyfile", secrets.token_urlsafe(512), 0o400)
+    put("mongo_keyfile", base64.b64encode(secrets.token_bytes(512)).decode('ascii'), 0o400)
     put("mongo_keyfile_restricted", get("mongo_keyfile"), 0o400, (999, 999))
     put("es_elastic_password_restricted", get("es_elastic_password"), 0o400, (1000, 0))
     members = "mongodb-pr:27017,mongo-se1:27017,mongo-se2:27017"

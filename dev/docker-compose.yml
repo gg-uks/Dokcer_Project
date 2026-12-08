@@ -329,6 +329,15 @@ services:
       TZ: UTC
       PYTHONPATH: /app/shared
       PROMETHEUS_URL: http://prometheus:9090
+      # AI 가 개발 환경에 맞는 확인 명령을 쓰도록 (운영 기본값은 Swarm 스택 gamenuri)
+      AI_ENVIRONMENT: >-
+        개발용 docker compose 프로젝트 gamenuri-dev (VM 1대). 확인 명령 형식:
+        docker compose -f dev/docker-compose.yml --env-file dev/.env logs <서비스>,
+        docker compose -f dev/docker-compose.yml --env-file dev/.env ps
+      AI_SERVICES: >-
+        mariadb,valkey,api,user-svc,game-svc,price-svc,review-svc,event-svc,frontend,gateway,
+        elasticsearch,kibana,mongo,kafka,refiner,kafka-connect,collector,
+        prometheus,alertmanager,ai-monitor,grafana
     volumes: ["../ai-monitor:/app/ai-monitor", "../shared:/app/shared"]
     ports: ["${AI_MONITOR_PORT:-8001}:8000"]    # http://localhost:8001/docs · /health
     networks: [dev]

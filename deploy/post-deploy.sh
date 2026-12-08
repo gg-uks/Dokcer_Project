@@ -8,9 +8,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 V=./.secrets; R=..    # R = 레포 루트
+DB_HOST_PATTERN="10.20.%"
+if [[ "${COMPOSE:-0}" == 1 ]]; then V=./.secrets-compose; DB_HOST_PATTERN="172.20.3.%"; fi
+if [[ "${TARGET_V2:-0}" == 1 ]]; then DB_HOST_PATTERN="10.11.3.%"; fi
 x() {                  # x <서비스> <명령...>  : 그 서비스 task 가 있는 노드에서 docker exec
   local svc="gamenuri_$1"; shift
   local node cid
+  if [[ "${COMPOSE:-0}" == 1 ]]; then
+    cid=$(docker compose -p gamenuri-compose --env-file .env.compose -f targets/compose.generated.yml ps -q "${svc#gamenuri_}" | head -1)
+    [[ -n "$cid" ]] || return 1
+    docker exec -i "$cid" "$@"; return
+  fi
   if [[ "${LOCAL:-0}" == 1 ]]; then      # 로컬 테스트(노드 1대): ssh 없이 바로
     cid=$(docker ps -qf "label=com.docker.swarm.service.name=$svc" | head -1)
     [[ -n "$cid" ]] || { echo "✗ $svc 실행 중 아님" >&2; return 1; }
@@ -50,16 +58,16 @@ sed -e 's/^CREATE TABLE /CREATE TABLE IF NOT EXISTS /' -e 's/^INSERT INTO /INSER
 echo "   = 테이블 $(x mariadb-pr mariadb -uroot -p"$(g mariadb_root_password)" -Nse \
   "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='gamenuri'")개 (없는 것만 생성 · docs/contracts/erd.sql)"
 x mariadb-pr mariadb -uroot -p"$(g mariadb_root_password)" <<SQL
-CREATE USER IF NOT EXISTS 'gamenuri_app'@'10.20.%'     IDENTIFIED BY '$(g mariadb_app_password)';
-CREATE USER IF NOT EXISTS 'gamenuri_connect'@'10.20.%' IDENTIFIED BY '$(g mariadb_connect_password)';
-CREATE USER IF NOT EXISTS 'backup'@'10.20.%'           IDENTIFIED BY '$(g mariadb_backup_password)';
-CREATE USER IF NOT EXISTS 'es_reader'@'10.20.%'        IDENTIFIED BY '$(g mariadb_esreader_password)';
-CREATE USER IF NOT EXISTS 'exporter'@'10.20.%'         IDENTIFIED BY '$(g mariadb_exporter_password)' WITH MAX_USER_CONNECTIONS 3;
-GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_app'@'10.20.%';
-GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_connect'@'10.20.%';
-GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON gamenuri.* TO 'backup'@'10.20.%';
-GRANT SELECT (user_id, nickname, email) ON gamenuri.users TO 'es_reader'@'10.20.%';
-GRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO 'exporter'@'10.20.%';
+CREATE USER IF NOT EXISTS 'gamenuri_app'@'$DB_HOST_PATTERN'     IDENTIFIED BY '$(g mariadb_app_password)';
+CREATE USER IF NOT EXISTS 'gamenuri_connect'@'$DB_HOST_PATTERN' IDENTIFIED BY '$(g mariadb_connect_password)';
+CREATE USER IF NOT EXISTS 'backup'@'$DB_HOST_PATTERN'           IDENTIFIED BY '$(g mariadb_backup_password)';
+CREATE USER IF NOT EXISTS 'es_reader'@'$DB_HOST_PATTERN'        IDENTIFIED BY '$(g mariadb_esreader_password)';
+CREATE USER IF NOT EXISTS 'exporter'@'$DB_HOST_PATTERN'         IDENTIFIED BY '$(g mariadb_exporter_password)' WITH MAX_USER_CONNECTIONS 3;
+GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_app'@'$DB_HOST_PATTERN';
+GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_connect'@'$DB_HOST_PATTERN';
+GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON gamenuri.* TO 'backup'@'$DB_HOST_PATTERN';
+GRANT SELECT (user_id, nickname, email) ON gamenuri.users TO 'es_reader'@'$DB_HOST_PATTERN';
+GRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO 'exporter'@'$DB_HOST_PATTERN';
 SQL
 
 echo "▶ 3. Elasticsearch (infra/elk/README.md 순서: 인덱스 → enrich 정책 → 파이프라인)"
@@ -83,7 +91,13 @@ echo "▶ 4. Kafka 토픽 (infra/kafka/create-topics.sh 그대로 · kafka1 컨�
 x kafka1 bash -c 'export PATH=$PATH:/opt/kafka/bin; bash -s' < "$R/infra/kafka/create-topics.sh"
 
 echo "▶ 5. Connect 커넥터 등록 (connect-apply 1회 실행)"
-docker service scale gamenuri_connect-apply=1 >/dev/null
-sleep 60; docker service logs --raw gamenuri_connect-apply | tail -30
-docker service scale gamenuri_connect-apply=0 >/dev/null
+if [[ "${COMPOSE:-0}" == 1 ]]; then
+  ./targets/run-job.sh compose connect-apply
+elif [[ "${TARGET_V2:-0}" == 1 ]]; then
+  ./targets/run-job.sh swarm connect-apply
+else
+  docker service scale gamenuri_connect-apply=1 >/dev/null
+  sleep 60; docker service logs --raw gamenuri_connect-apply | tail -30
+  docker service scale gamenuri_connect-apply=0 >/dev/null
+fi
 echo "✔ 완료. 확인: docker stack services gamenuri / Grafana / Kibana"

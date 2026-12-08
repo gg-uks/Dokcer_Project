@@ -12,7 +12,11 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install ruff pytest
       - run: ruff check .
-      - run: ruff format --check .
+      - run: ruff format --check --diff .
+      - name: Network target configuration tests
+        run: |
+          pip install -r deploy/targets/requirements.txt
+          python -m unittest discover -s deploy/targets -p 'test_*.py'
       - name: shared 설치 후 테스트
         run: |
           pip install -e shared

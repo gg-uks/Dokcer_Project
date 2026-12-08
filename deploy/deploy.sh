@@ -13,7 +13,13 @@ export CFG_NGINX=$(h config/nginx/default.conf) CFG_PROM=$(h config/prometheus/p
        CFG_AM=$(h config/alertmanager/alertmanager.yml) CFG_GDS=$(h config/grafana/datasource.yml) \
        CFG_MONSTACHE=$(h config/monstache/monstache.toml)
 
-docker stack deploy -c docker-stack.yml --with-registry-auth --prune --resolve-image always gamenuri
+STACK=docker-stack.yml
+if [[ "${TARGET_V2:-0}" == 1 ]]; then
+  python3 targets/render.py swarm
+  STACK=targets/swarm.generated.yml
+  export CFG_PROM=$(h targets/prometheus-swarm.generated.yml)
+fi
+docker stack deploy -c "$STACK" --with-registry-auth --prune --resolve-image always gamenuri
 sleep 5
 docker stack services gamenuri --format 'table {{.Name}}\t{{.Mode}}\t{{.Replicas}}\t{{.Image}}'
 # 쓰지 않게 된 옛 config 정리 (사용 중인 것은 docker 가 지우지 않는다)

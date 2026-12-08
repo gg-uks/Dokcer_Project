@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Render candidate Compose or Swarm deployment from the existing service catalog."""
+
+import argparse
+import copy
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / "targets"
+DOMAIN = ("user", "game", "price", "review", "event")
+NAMES = ("front", "back", "kafka", "db", "mon", "egress")
+NODES = {
+    "mgr1": "10.4.2.11",
+    "mgr2": "10.4.2.12",
+    "mgr3": "10.4.1.11",
+    "app1": "10.4.2.21",
+    "app2": "10.4.1.22",
+    "data1": "10.4.2.31",
+    "data2": "10.4.2.32",
+    "data3": "10.4.1.31",
+    "mon1": "10.4.1.41",
+    "devops": "10.4.1.10",
+    "backup": "10.4.1.20",
+    "gw-a": "10.4.1.254",
+    "gw-b": "10.4.2.254",
+}
+PIN = {
+    "kafka1": "data1",
+    "kafka2": "data2",
+    "kafka3": "data3",
+    "kafka4": "app1",
+    "kafka5": "app2",
+    "mariadb-pr": "data1",
+    "mariadb-re": "data3",
+    "mongodb-pr": "data1",
+    "mongo-se1": "data2",
+    "mongo-se2": "data3",
+    "valkey": "data1",
+    "elasticsearch": "data2",
+    "monstache": "data2",
+    "es-users-sync": "data2",
+    "backup": "data3",
+    "kafka-exporter": "data2",
+    "connect-exporter": "data2",
+    "mysqld-exporter-pr": "data1",
+    "mysqld-exporter-re": "data3",
+    "mongodb-exporter": "data2",
+    "kibana": "mon1",
+    "prometheus": "mon1",
+    "grafana": "mon1",
+    "alertmanager": "mon1",
+    "ai-monitor": "mon1",
+}
+EGRESS = {
+    "user-svc",
+    "game-svc",
+    "price-svc",
+    "review-svc",
+    "backend-alerts",
+    "ai-monitor",
+    "alertmanager",
+    "prometheus",
+}
+
+
+def add_net(service, name):
+    networks = service.setdefault("networks", [])
+    if name not in networks:
+        if isinstance(networks, dict):
+            networks[name] = {}
+        else:
+            networks.append(name)
+
+
+def render(mode):
+    raw = yaml.safe_load((ROOT / "docker-stack.yml").read_text())
+    # YAML aliases share objects; copy each service independently before mutation.
+    services = {name: copy.deepcopy(svc) for name, svc in raw["services"].items()}
+    out = {
+        key: copy.deepcopy(value)
+        for key, value in raw.items()
+        if not key.startswith("x-") and key != "services"
+    }
+    out["services"] = services
+    services.pop("swarm-cronjob")
+    compose = mode == "compose"
+    jobs = {}
+    for name, svc in services.items():
+        dep = svc.setdefault("deploy", {})
+        labels = dep.pop("labels", [])
+        for label in labels:
+            if label.startswith("swarm.cronjob.schedule="):
+                jobs[name] = label.split("=", 1)[1]
+        if name in EGRESS or name.startswith("collector-"):
+            add_net(svc, "egress-net")
+        # Keep the current application dependencies until per-domain code audit.
+        if name.endswith("-svc"):
+            command = svc.get("command", [])
+            if "--forwarded-allow-ips" in command:
+                command[command.index("--forwarded-allow-ips") + 1] = (
+                    "172.20.1.0/24" if compose else "10.11.1.0/24"
+                )
+        svc.pop("ports", None)
+        if (
+            name.endswith("-svc")
+            or name in {"refiner", "ai-monitor"}
+            or name.startswith("collector-")
+        ):
+            svc["cap_drop"] = ["ALL"]
+            if compose:
+                svc["security_opt"] = ["no-new-privileges:true"]
+        if compose:
+            svc.pop("deploy", None)
+            limits = dep.get("resources", {}).get("limits", {})
+            if "memory" in limits:
+                svc["mem_limit"] = limits["memory"]
+            if "cpus" in limits:
+                svc["cpus"] = limits["cpus"]
+            if dep.get("replicas", 1) == 0:
+                svc["profiles"] = ["jobs"]
+                svc["restart"] = "no"
+            else:
+                svc["restart"] = "unless-stopped"
+            env = svc.get("environment", {})
+            if "SERVER_NAME" in env:
+                env["SERVER_NAME"] = name
+            if "KAFKA_HEAP_OPTS" in env:
+                controller = env.get("KAFKA_PROCESS_ROLES") == "controller"
+                env["KAFKA_HEAP_OPTS"] = "-Xms128m -Xmx192m" if controller else "-Xms384m -Xmx384m"
+                svc["mem_limit"] = "384m" if controller else "1g"
+            if name == "elasticsearch":
+                env["ES_JAVA_OPTS"] = "-Xms768m -Xmx768m"
+                svc["mem_limit"] = "2g"
+            if name == "cadvisor":
+                svc["volumes"] = [v for v in svc["volumes"] if not v.startswith("/dev/disk")]
+            # Compose file-backed secrets ignore uid/gid/mode; use separately
+            # provisioned host files with the actual numeric owner/mode.
+            for secret in svc.get("secrets", []):
+                if isinstance(secret, dict) and "uid" in secret:
+                    source = secret["source"]
+                    secret.setdefault("target", source)
+                    secret["source"] = source + "_restricted"
+                    for key in ("uid", "gid", "mode"):
+                        secret.pop(key, None)
+        else:
+            if name in PIN:
+                dep["placement"] = {"constraints": ["node.hostname == " + PIN[name]]}
+            elif name == "cadvisor":
+                dep["placement"] = {"constraints": ["node.role == worker"]}
+            else:
+                dep["placement"] = {"constraints": ["node.labels.role == app"]}
+                if dep.get("replicas", 1) > 1:
+                    dep["placement"]["max_replicas_per_node"] = 1
+                    dep["placement"]["preferences"] = [{"spread": "node.labels.zone"}]
+                    # With two eligible nodes and max one task each, start-first
+                    # cannot reliably schedule an extra task.
+                    dep.setdefault("update_config", {})["order"] = "stop-first"
+
+    for idx, name in enumerate(NAMES):
+        key = name + "-net"
+        subnet = f"172.20.{idx}.0/24" if compose else f"10.11.{idx}.0/24"
+        gateway = subnet.replace(".0/24", ".1")
+        net = {
+            "driver": "bridge" if compose else "overlay",
+            "ipam": {"config": [{"subnet": subnet, "gateway": gateway}]},
+        }
+        if name in {"back", "kafka", "db", "mon"}:
+            net["internal"] = True
+        if not compose:
+            encrypted = name in {"back", "kafka", "db", "mon"}
+            net["driver_opts"] = {"com.docker.network.driver.mtu": "1400" if encrypted else "1450"}
+            if encrypted:
+                net["driver_opts"]["encrypted"] = "true"
+        out["networks"][key] = net
+    # Front is the sole application publish; operator UIs are private.
+    if compose:
+        services["frontend"]["ports"] = ["10.4.2.10:8081:80"]
+        services["frontend2"] = copy.deepcopy(services["frontend"])
+        services["frontend2"]["ports"] = ["10.4.2.10:8082:80"]
+        services["grafana"]["ports"] = ["127.0.0.1:3000:3000"]
+        services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
+        out.pop("version", None)
+        out["secrets"] = {name: {"file": "../.secrets-compose/" + name} for name in out["secrets"]}
+        for name in ("mongo_keyfile", "es_elastic_password"):
+            out["secrets"][name + "_restricted"] = {
+                "file": "../.secrets-compose/" + name + "_restricted"
+            }
+        for config in out["configs"].values():
+            config.pop("name", None)
+        out["volumes"]["backup-store"] = {}
+    else:
+        services["frontend"]["ports"] = [
+            {"target": 80, "published": 8080, "protocol": "tcp", "mode": "host"}
+        ]
+        # Only mon1 can publish operator UIs; firewall limits their source.
+        for name, port in (("grafana", 3000), ("kibana", 5601)):
+            services[name]["ports"] = [
+                {"target": port, "published": port, "protocol": "tcp", "mode": "host"}
+            ]
+        out["volumes"]["backup-store"] = {
+            "driver": "local",
+            "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},
+        }
+    for config in out["configs"].values():
+        config["file"] = "../" + config["file"].removeprefix("./")
+    # Prometheus targets must match the target topology; DNS tasks.* only for Swarm.
+    prom = yaml.safe_load((ROOT / "config/prometheus/prometheus.yml").read_text())
+    for job in prom["scrape_configs"]:
+        if job["job_name"] == "node":
+            hosts = {"node0": "10.4.2.10"} if compose else NODES
+            job["static_configs"] = [
+                {"targets": [ip + ":9100"], "labels": {"instance": name}}
+                for name, ip in hosts.items()
+            ]
+        if compose and job["job_name"] == "cadvisor":
+            job.pop("dns_sd_configs", None)
+            job["static_configs"] = [{"targets": ["cadvisor:8080"]}]
+        if compose and job["job_name"] == "backend":
+            job.pop("dns_sd_configs", None)
+            job.pop("relabel_configs", None)
+            job["static_configs"] = [
+                {"targets": [d + "-svc:8000"], "labels": {"service": d}} for d in DOMAIN
+            ]
+    prom_file = TARGET / ("prometheus-" + mode + ".generated.yml")
+    out["configs"]["prometheus_yml"]["file"] = "./" + prom_file.name
+    return out, prom, jobs
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["compose", "swarm"])
+    args = parser.parse_args()
+    out, prom, jobs = render(args.mode)
+    path = TARGET / (args.mode + ".generated.yml")
+    path.write_text(yaml.safe_dump(out, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    (TARGET / ("prometheus-" + args.mode + ".generated.yml")).write_text(
+        yaml.safe_dump(prom, sort_keys=False)
+    )
+    cron = [
+        "# Install in the designated host's crontab only after initialization.",
+        "# Set host timezone to Asia/Seoul; use a single scheduler host.",
+    ]
+    for name, spec in jobs.items():
+        cron.append(
+            spec + " /opt/game-nuri/repo/deploy/targets/run-job.sh " + args.mode + " " + name
+        )
+    (TARGET / (args.mode + ".generated.cron")).write_text("\n".join(cron) + "\n")
+    print(path, len(out["services"]), "services")
+
+
+if __name__ == "__main__":
+    main()

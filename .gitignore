@@ -48,3 +48,6 @@ CLAUDE.local.md
 .secrets/
 *.zip
 *.env
+
+# Compose host-backed secrets (never commit)
+.secrets-compose/

@@ -182,9 +182,7 @@ def render(mode):
         services["grafana"]["ports"] = ["127.0.0.1:3000:3000"]
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
         out.pop("version", None)
-        out["secrets"] = {
-            name: {"file": "../.secrets-compose/" + name} for name in out["secrets"]
-        }
+        out["secrets"] = {name: {"file": "../.secrets-compose/" + name} for name in out["secrets"]}
         for name in ("mongo_keyfile", "es_elastic_password"):
             out["secrets"][name + "_restricted"] = {
                 "file": "../.secrets-compose/" + name + "_restricted"

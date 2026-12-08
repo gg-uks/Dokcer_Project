@@ -73,7 +73,7 @@ def test_compose_restart_filters_by_project(monkeypatch: pytest.MonkeyPatch) -> 
 def test_blocks_and_selection_roundtrip() -> None:
     blocks = slack_ui.build_blocks("본문", [Proposal("restart", "api")])
     assert blocks[1]["accessory"]["type"] == "checkboxes"
-    assert [e["action_id"] for e in blocks[2]["elements"]] == ["run", "dismiss"]
+    assert [e["action_id"] for e in blocks[2]["elements"]] == ["run", "dismiss", "recheck"]
     body = {
         "state": {"values": {"pick": {"pick": {"selected_options": [{"value": "restart:api"}]}}}}
     }
@@ -114,4 +114,4 @@ def test_resolved_goes_to_first_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(slack_ui, "_app", App())
     asyncio.run(slack_ui.post_alert("경보", [], "fp1"))
     asyncio.run(slack_ui.post_alert("해결", [], "fp1", resolved=True))
-    assert "thread_ts" not in calls[0] and calls[1]["thread_ts"] == "t1"
+    assert calls[0].get("thread_ts") is None and calls[1]["thread_ts"] == "t1"

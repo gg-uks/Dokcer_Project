@@ -6,6 +6,7 @@ AI 는 아래 목록 중에서 (조치, 대상)을 고르기만 하고, 실행 �
   ACTION_MODE=off      조치 기능 끔 (기본값 — 운영 stack 은 그대로)
   ACTION_MODE=compose  개발 compose: 같은 프로젝트의 컨테이너만 재시작
   ACTION_MODE=swarm    운영 Swarm: 서비스 강제 재배포 · 개수 +1 (manager 노드에서만 동작)
+디스크 정리는 dangling 이미지 · 빌드 캐시만 지운다 (쓰는 이미지 · 볼륨 · 데이터는 그대로).
 삭제 · 초기화 · DB 재시작 같은 위험한 조치는 넣지 않는다 (CLAUDE.md 규칙 6).
 """
 
@@ -25,6 +26,7 @@ CATALOG: dict[str, str] = {
     "restart": "재시작",
     "scale_up": "개수 1개 늘리기",
     "connect_restart": "Kafka Connect 실패 작업 재시작",
+    "disk_cleanup": "디스크 정리 (안 쓰는 이미지 조각 · 빌드 캐시만)",
 }
 CONNECTOR_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 stats = {"actions_run": 0, "actions_fail": 0, "actions_denied": 0}
@@ -61,9 +63,10 @@ def available() -> list[str]:
     """지금 모드에서 쓸 수 있는 조치."""
     mode = get_settings().action_mode
     if mode == "swarm":
-        return ["restart", "scale_up", "connect_restart"]
+        return ["restart", "scale_up", "connect_restart", "disk_cleanup"]
     if mode == "compose":
-        return ["restart", "connect_restart"]  # compose 는 개수 조절을 API 로 못 한다
+        # compose 는 개수 조절을 API 로 못 한다
+        return ["restart", "connect_restart", "disk_cleanup"]
     return []
 
 
@@ -85,6 +88,9 @@ def validate(p: Proposal) -> bool:
         return False
     if p.action == "connect_restart":
         return bool(CONNECTOR_RE.match(p.target))
+    if p.action == "disk_cleanup":
+        # Docker 소켓이 닿는 노드(ai-monitor 가 도는 노드)만 정리할 수 있다
+        return p.target == get_settings().action_local_node
     return p.target in services()
 
 
@@ -193,6 +199,18 @@ def _swarm_scale_up(svc: str) -> str:
     return f"{svc}: {now}개 → {now + 1}개"
 
 
+def _disk_cleanup(node: str) -> str:
+    """이름 없는 이미지 조각(dangling)과 빌드 캐시만 지운다.
+
+    쓰는 이미지 · 볼륨 · 컨테이너는 건드리지 않는다.
+    """
+    client = _docker()
+    images = client.images.prune(filters={"dangling": True})
+    builds = client.api.prune_builds()
+    freed = (images.get("SpaceReclaimed") or 0) + (builds.get("SpaceReclaimed") or 0)
+    return f"{node}: 이미지 조각 · 빌드 캐시 정리 → {freed / 1e9:.2f}GB 확보"
+
+
 async def _connect_restart(connector: str) -> str:
     url = f"{get_settings().kafka_connect_url}/connectors/{connector}/restart"
     async with httpx.AsyncClient() as client:
@@ -214,6 +232,8 @@ async def execute(p: Proposal, user: str) -> str:
     try:
         if p.action == "connect_restart":
             result = await _connect_restart(p.target)
+        elif p.action == "disk_cleanup":
+            result = await asyncio.to_thread(_disk_cleanup, p.target)
         elif p.action == "restart":
             fn = _swarm_restart if mode == "swarm" else _compose_restart
             result = await asyncio.to_thread(fn, p.target)

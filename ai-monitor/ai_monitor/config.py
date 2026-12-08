@@ -28,15 +28,17 @@ class MonitorSettings(Settings):
     slack_bot_token: str = ""  # xoxb-  (권한: chat:write)
     slack_app_token: str = ""  # xapp-  (권한: connections:write)
     slack_channel: str = ""  # 경보를 올릴 채널 ID (C0…)
-    slack_action_users: str = (
-        ""  # [실행] 을 누를 수 있는 Slack 멤버 ID (U0…, 쉼표). 비면 아무도 못 누름
-    )
+    # [실행] 을 누를 수 있는 Slack 멤버 ID (U0…, 쉼표). 비면 아무도 못 누름
+    slack_action_users: str = ""
 
     # ── Slack 버튼으로 실행할 조치 (ai_monitor/actions.py) ──
     action_mode: str = "off"  # off | compose | swarm
     action_stack: str = "gamenuri"  # swarm: 서비스 이름 = <stack>_<서비스>
     action_compose_project: str = "gamenuri-dev"  # compose: 이 프로젝트 컨테이너만
     action_scale_max: int = 4  # scale_up 상한
+    # ai-monitor 가 도는 노드 이름 (node_exporter instance 라벨). 디스크 정리는 이 노드만 가능
+    action_local_node: str = "ops"
+
     # 재시작 · 개수 조절을 허용할 서비스 (DB · Kafka 브로커는 넣지 않는다)
     action_services: str = (
         "frontend,user-svc,game-svc,price-svc,review-svc,event-svc,refiner,kafka-connect,"
@@ -44,6 +46,16 @@ class MonitorSettings(Settings):
         "collector-steam-details,collector-steam-players,collector-steam-review-summary,"
         "collector-steam-reviews,collector-danawa"
     )
+
+    # ── 종합 점검 (ai_monitor/diagnose.py) ──
+    path_front_url: str = ""  # 프론트 nginx 확인 주소 (예: http://gateway/nginx-health). 비면 생략
+    # 각 백엔드의 /api/health 를 불러 DB · Valkey · ES 연결까지 본다
+    path_backends: str = "user-svc,game-svc,price-svc,review-svc,event-svc"
+    path_backend_port: int = 8000
+    path_kafka_brokers: int = 3  # 정상 브로커 수
+    # 이 간격(분)마다 '정상 작동 중' 상태 보고 (0 이면 끔)
+    # 이상이 있으면 간격과 상관없이 Prometheus 경보로 온다
+    status_report_min: int = 0
 
     # 같은 경보(fingerprint)는 이 시간 안에 AI 를 다시 부르지 않는다
     # (CLAUDE.md AI 원칙: 요청마다 부르지 않기)

@@ -133,28 +133,71 @@ async def _ai_once(key: str, prompt: str, metrics: dict[str, str]) -> dict | Non
     return ai
 
 
+def group_alerts(alerts: list[dict]) -> list[list[dict]]:
+    """한 번에 온 경보를 (경보 이름, 상태)별로 묶는다.
+
+    예: BackendServiceDown 이 서비스 5개에서 동시에 오면 메시지 5개가 아니라 1개.
+    """
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for a in alerts:
+        key = (a.get("labels", {}).get("alertname", ""), a.get("status", ""))
+        groups.setdefault(key, []).append(a)
+    return list(groups.values())
+
+
+def _targets(group: list[dict]) -> str:
+    keys = ("service", "name", "connector", "consumergroup", "instance")
+    found = [a.get("labels", {}).get(k) for a in group for k in keys if a.get("labels", {}).get(k)]
+    return ", ".join(dict.fromkeys(found))
+
+
+async def handle_resolved(group: list[dict]) -> None:
+    """해결 알림: 처음 경보 스레드마다 한 번, 스레드를 모르는 것들은 한 줄로 모아서."""
+    name = group[0].get("labels", {}).get("alertname")
+    by_thread: dict[str | None, list[dict]] = {}
+    for a in group:
+        by_thread.setdefault(slack_ui.thread_of(a.get("fingerprint", "")), []).append(a)
+    for _, alerts in by_thread.items():
+        who = _targets(alerts)
+        text = f"✅ *[해결됨] {name}*" + (f" — {who}" if who else "")
+        if len(alerts) == 1:
+            text += f" · {alerts[0].get('annotations', {}).get('summary', '')}"
+        await send(text, [], alerts[0].get("fingerprint", ""), resolved=True)
+        for a in alerts[1:]:  # 같은 스레드를 쓰던 나머지 기록도 지운다
+            slack_ui.forget(a.get("fingerprint", ""))
+
+
 async def handle_alert(a: dict) -> None:
-    _stats["alerts"] += 1
-    lb, an = a.get("labels", {}), a.get("annotations", {})
-    fp = a.get("fingerprint", "")
-    if a.get("status") == "resolved":
-        text = f"✅ *[해결됨] {lb.get('alertname')}* — {an.get('summary', '')}"
-        await send(text, [], fp, resolved=True)
+    await handle_group([a])
+
+
+async def handle_group(group: list[dict]) -> None:
+    _stats["alerts"] += len(group)
+    if group[0].get("status") == "resolved":
+        await handle_resolved(group)
         return
+    a = group[0]
+    lb = a.get("labels", {})
+    fps = [g.get("fingerprint", "") for g in group]
     # 경보가 오면 전체를 한 번 점검해서 '어디가 문제인지'를 같이 보여 준다
     d = await diagnose.run()
     extra = await prom.snapshot(prom.queries_for_alert(lb), base=False)
-    ai = await _ai_once(fp or lb.get("alertname", ""), alert_text(a), d.as_metrics() | extra)
-    proposals = _merge(actions.propose(lb, ai), d.proposals)
-    icon = "🚨" if lb.get("severity") == "critical" else "⚠️"
-    title = f"{icon} 경보 {lb.get('alertname')} · {d.headline}"
+    text_in = "\n\n".join(alert_text(g) for g in group[:5])
+    ai = await _ai_once(fps[0] or lb.get("alertname", ""), text_in, d.as_metrics() | extra)
+    proposals = _merge(*(actions.propose(g.get("labels", {}), ai) for g in group), d.proposals)
+    icon = "🚨" if any(g.get("labels", {}).get("severity") == "critical" for g in group) else "⚠️"
+    many = f" ×{len(group)}" if len(group) > 1 else ""
+    title = f"{icon} 경보 {lb.get('alertname')}{many} · {d.headline}"
     section = alert_section(a)
+    if len(group) > 1:
+        section += f"\n*대상 {len(group)}개* {_targets(group)}"
     await send(
         report.text(d, title, section, ai),
         proposals,
-        fp,
+        fps[0],
         blocks=report.blocks(d, title, section, ai),
     )
+    slack_ui.link_threads(fps[0], fps[1:])
 
 
 async def post_status(thread_ts: str | None = None, prefix: str = "겜누리") -> diagnose.Diagnosis:
@@ -243,8 +286,8 @@ async def alerts(req: Request) -> dict:
         payload = await req.json()
     except ValueError as e:  # 빈 본문 · 깨진 JSON → 400 (500 이 아니라)
         raise HTTPException(status_code=400, detail="Alertmanager webhook JSON 이 아님") from e
-    for a in payload.get("alerts", []):
-        asyncio.create_task(handle_alert(a))  # Alertmanager 에는 바로 200 (재전송 폭주 방지)
+    for group in group_alerts(payload.get("alerts", [])):
+        asyncio.create_task(handle_group(group))  # Alertmanager 에는 바로 200 (재전송 폭주 방지)
     return {"received": len(payload.get("alerts", []))}
 
 

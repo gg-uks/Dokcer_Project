@@ -115,10 +115,14 @@ async def post_alert(
         return False
     channel = get_settings().slack_channel
     try:
-        first_ts = _threads.pop(fingerprint, None) if resolved else None
-        if first_ts:
+        if resolved:
+            # 처음 경보 스레드에 답글. 스레드를 모르면(ai-monitor 재시작 등) 버튼 없는 글 한 줄로
+            first_ts = _threads.pop(fingerprint, None)
             r = await _app.client.chat_postMessage(
-                channel=channel, thread_ts=first_ts, reply_broadcast=True, text=text[:3000]
+                channel=channel,
+                thread_ts=first_ts,
+                reply_broadcast=bool(first_ts),
+                text=text[:3000],
             )
             return bool(r.get("ok"))
         full = (blocks or build_blocks(text, []))[:45] + action_blocks(proposals)
@@ -136,6 +140,21 @@ async def post_alert(
     except Exception as e:  # noqa: BLE001 — 실패하면 부르는 쪽이 웹훅으로 다시 보낸다
         print(f"[slack_ui] 전송 실패 {type(e).__name__}: {e}")
         return False
+
+
+def thread_of(fingerprint: str) -> str | None:
+    return _threads.get(fingerprint)
+
+
+def forget(fingerprint: str) -> None:
+    _threads.pop(fingerprint, None)
+
+
+def link_threads(first: str, others: list[str]) -> None:
+    """같은 메시지로 묶어 보낸 경보들이 같은 스레드를 쓰게 한다."""
+    if ts := _threads.get(first):
+        for fp in others:
+            _threads[fp] = ts
 
 
 def _register(app) -> None:  # noqa: ANN001

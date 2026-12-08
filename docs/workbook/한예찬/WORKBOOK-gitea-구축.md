@@ -1,9 +1,9 @@
 # 겜누리 Gitea 구축 워크북 (devops VM, 2026-12-08 최종 상태 기준)
 
-12/8 저녁에 devops VM에 Gitea를 올린 과정을, **처음부터 그대로 따라 하면 같은 결과가 나오도록** 순서대로 정리했다. 형식은 Harbor 워크북(`harbor/WORKBOOK-harbor-구축.md`)과 같다.
+12/8 저녁에 devops VM에 Gitea를 올린 과정을, **처음부터 그대로 따라 하면 같은 결과가 나오도록** 순서대로 정리했다. 형식은 Harbor 워크북(`WORKBOOK-harbor-구축.md`)과 같다.
 Harbor가 먼저 있는 devops VM(Docker·네트워크 설정 끝) 위에 얹는 것을 전제로 하므로 **VM 네트워크·Docker 설치는 Harbor 워크북 1~3장**을 따른다.
 
-> 출처: `gitea/gitea-설치기록-2026-12-08.md`(실제 실행 기록), `devops/docker-compose.yml`·`devops/README.md`(레포의 원래 설계), 12/8 작업 대화.
+> 출처: `gitea-설치기록-2026-12-08.md`(실제 실행 기록), `devops/docker-compose.yml`·`devops/README.md`(레포의 원래 설계), 12/8 작업 대화.
 > 레포의 원래 설계(`git.gamenuri.store`, Let's Encrypt, named volume)에서 **이름·인증서·볼륨 경로를 바꿨다.** 이유는 0장 "왜 이렇게 했나".
 
 ---

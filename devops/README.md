@@ -17,7 +17,7 @@ swarm 노드 ─pull─▶ Harbor (gamenuri/* · dockerhub/* · gcr/*)   ← 노
 
 ## 설치 순서 (devops VM)
 1. `deploy/network/node.sh devops` (Docker · 방화벽 · 시간)
-2. 인증서: `harbor.gamenuri.internal`, `git.gamenuri.internal` (+ IP 2개)를 SAN 에 넣어 내부 CA 로 서명. Gitea 용은 `/etc/devops/certs/git/`, Harbor 용은 `/opt/harbor/cert/`, CA 는 `/etc/devops/certs/ca.crt`. 팀원 PC · Docker 노드의 신뢰 등록은 `../workbook/push-pull-지침.md`
+2. 인증서: `harbor.gamenuri.internal`, `git.gamenuri.internal` (+ IP 2개)를 SAN 에 넣어 내부 CA 로 서명. Gitea 용은 `/etc/devops/certs/git/`, Harbor 용은 `/opt/harbor/cert/`, CA 는 `/etc/devops/certs/ca.crt`. 팀원 PC · Docker 노드의 신뢰 등록은 `../docs/workbook/한예찬/push-pull-지침.md`
 3. Harbor: 공식 offline installer → `harbor/harbor.yml.example` 값 반영 → `sudo ./install.sh --with-trivy` → `harbor/setup-projects.sh`
 4. Gitea: `cp .env.example .env` (DB 비밀번호) → `docker compose up -d gitea-db gitea` → 관리자 계정 · 팀원 4명 계정
 5. GitHub 저장소를 Gitea 로 가져오기(마이그레이션, 이슈·PR 포함) → `main` 보호 (PR + 1명 리뷰, CLAUDE.md 7장)

@@ -30,9 +30,9 @@
 
 | 그림 | 보는 법 |
 |---|---|
-| [개념 ERD](../../diagrams/erd/겜누리_개념ERD.png) | 엔티티·관계(마름모)·카디널리티. 무엇과 무엇이 이어지는지 |
-| [논리 ERD](../../diagrams/erd/겜누리_논리ERD.png) | 테이블·컬럼·PK/FK. 실선 = 실제 FK(사용자 영역), 파선 = FK 없는 논리 관계(Kafka Connect 테이블), 점선 = 통화 → `exchange_rates` |
-| [물리 ERD](../../diagrams/erd/겜누리_물리ERD.png) | 논리 ERD + 타입·NOT NULL |
+| [개념 ERD](../../../diagrams/erd/겜누리_개념ERD.png) | 엔티티·관계(마름모)·카디널리티. 무엇과 무엇이 이어지는지 |
+| [논리 ERD](../../../diagrams/erd/겜누리_논리ERD.png) | 테이블·컬럼·PK/FK. 실선 = 실제 FK(사용자 영역), 파선 = FK 없는 논리 관계(Kafka Connect 테이블), 점선 = 통화 → `exchange_rates` |
+| [물리 ERD](../../../diagrams/erd/겜누리_물리ERD.png) | 논리 ERD + 타입·NOT NULL |
 
 > <- `currency_original`은 `prices_current`와 `price_history` 둘 다에 있어서, 두 테이블 모두 `exchange_rates`와 점선으로 이어집니다.
 

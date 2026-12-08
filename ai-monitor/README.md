@@ -23,3 +23,37 @@ Prometheus 경보 규칙 ──▶ Alertmanager ──webhook──▶ ai-monito
 
 로컬 실행: `pip install -e ../shared -r requirements.txt && uvicorn ai_monitor.main:app --port 8000`
 시험 경보: `curl -XPOST localhost:8000/alerts -d @tests/sample-alert.json -H 'content-type: application/json'`
+
+## Slack 체크박스로 조치하기 (Socket Mode)
+
+경보 메시지에 **AI 가 추천한 조치를 체크박스로** 붙이고, 사람이 고른 뒤 **[선택한 조치 실행]** 을 누르면 실행한다.
+
+```
+경보 ─▶ ai-monitor ─ AI: 허용 목록 안에서 (조치, 대상) 추천 + 경보 라벨 기본 조치
+                  └▶ Slack: 본문 + ☐ api 재시작  ☐ jdbc-sink-games 실패 작업 재시작 + [실행] [무시]
+사람 체크 → [실행] → 확인 창 → ai-monitor 가 다시 검사 → 실행 → 스레드에 결과 · 버튼 사라짐
+```
+
+- **AI 가 만든 명령은 실행하지 않는다.** `actions.py` 의 조치(`restart` · `scale_up` · `connect_restart`)만,
+  `ACTION_SERVICES` 에 있는 서비스에만 실행한다. DB · Kafka 브로커 · 삭제 · 초기화는 없다.
+- [실행] 은 `SLACK_ACTION_USERS` 에 있는 사람만 누를 수 있다. 실행 기록은 로그 `[action] user=… → 결과` 로 남는다.
+- 공인 주소가 필요 없다 (ai-monitor 가 Slack 으로 먼저 연결). 토큰이 없으면 예전처럼 웹훅으로만 보낸다.
+
+| 환경 변수 | 설명 |
+|---|---|
+| `SLACK_BOT_TOKEN` | `xoxb-…` (OAuth & Permissions → Bot Token, 권한 `chat:write`) |
+| `SLACK_APP_TOKEN` | `xapp-…` (Basic Information → App-Level Tokens, 권한 `connections:write`) |
+| `SLACK_CHANNEL` | 경보 채널 ID `C0…` (채널 이름 클릭 → 맨 아래) |
+| `SLACK_ACTION_USERS` | 실행 가능한 멤버 ID `U0…` 쉼표 구분 (프로필 → ⋮ → 멤버 ID 복사) |
+| `ACTION_MODE` | `off`(기본) · `compose`(개발: 프로젝트 컨테이너 재시작) · `swarm`(운영: 강제 재배포 · +1) |
+| `ACTION_SERVICES` | 조치 허용 서비스 목록 |
+| `ACTION_SCALE_MAX` | `scale_up` 상한 (기본 4) |
+
+Slack 앱(Gamenuri Alert) 설정 순서 — https://api.slack.com/apps
+1. **Socket Mode** → Enable → 토큰 이름 입력 → `xapp-…` 복사 (`SLACK_APP_TOKEN`)
+2. **Interactivity & Shortcuts** → On 인지 확인 (Socket Mode 면 Request URL 불필요)
+3. **OAuth & Permissions** → Bot Token Scopes 에 `chat:write` → **Reinstall to Workspace** → `xoxb-…` 복사
+4. Slack 경보 채널에서 `/invite @Gamenuri Alert`
+
+`ACTION_MODE=swarm` 은 Docker 소켓이 필요해서 ai-monitor 를 **manager 노드**에 두고
+`/var/run/docker.sock` 을 마운트해야 한다. 운영 stack(`deploy/docker-stack.yml`)은 아직 `off` 그대로다.

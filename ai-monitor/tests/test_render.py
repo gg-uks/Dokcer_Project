@@ -36,3 +36,23 @@ def test_alerts_rejects_empty_body() -> None:
 
     r = TestClient(app).post("/alerts", content=b"")
     assert r.status_code == 400
+
+
+def test_render_drops_placeholders_and_empty_metrics() -> None:
+    a = {"status": "firing", "labels": {"alertname": "X", "severity": "warning"}, "annotations": {}}
+    ai = {
+        "cause": "원인",
+        "impact": "영향",
+        "checks": ["확인 필요"],
+        "actions": ["a1", "확인 필요"],
+    }
+    text = render(a, {"Kafka 살아 있는 브로커": "값 없음", "요청": "전체: 3"}, ai)
+    assert "*확인*" not in text and "확인 필요" not in text and "a1" in text
+    assert "Kafka" not in text and "요청=전체: 3" in text
+
+
+def test_request_queries_exclude_scrape_and_health() -> None:
+    from ai_monitor.prom import BASE_QUERIES
+
+    q = BASE_QUERIES["Backend 5분 5xx 비율"]
+    assert "/metrics" in q and "or vector(0)" in q

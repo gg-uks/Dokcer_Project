@@ -8,6 +8,43 @@ from gamenuri_common.config import Settings
 class MonitorSettings(Settings):
     prometheus_url: str = "http://prometheus:9090"
     slack_webhook_url: str = ""
+    # AI 가 '확인할 명령'을 지어내지 않도록 실제 실행 환경과 서비스 이름을 알려 준다
+    ai_environment: str = (
+        "운영 Docker Swarm 스택 gamenuri (서비스 이름 = gamenuri_<서비스>, "
+        "확인 명령 예: docker service ps gamenuri_price-svc, "
+        "docker service logs gamenuri_price-svc)"
+    )
+    ai_services: str = (
+        "frontend,user-svc,game-svc,price-svc,review-svc,event-svc,"
+        "kafka1,kafka2,kafka3,kafka4,kafka5,refiner,kafka-connect,connect-apply,"
+        "collector-itad-price,collector-itad-history,collector-igdb,collector-steam-details,"
+        "collector-steam-players,collector-steam-review-summary,collector-steam-reviews,"
+        "collector-danawa,mariadb-pr,mariadb-re,mongodb-pr,mongo-se1,mongo-se2,valkey,"
+        "elasticsearch,kibana,monstache,es-users-sync,backup,prometheus,alertmanager,"
+        "ai-monitor,grafana,kafka-exporter,connect-exporter,mysqld-exporter-pr,"
+        "mysqld-exporter-re,mongodb-exporter,cadvisor"
+    )
+    # ── Slack 대화형 경보 (Socket Mode · 셋 다 있어야 켜짐, 없으면 웹훅만) ──
+    slack_bot_token: str = ""  # xoxb-  (권한: chat:write)
+    slack_app_token: str = ""  # xapp-  (권한: connections:write)
+    slack_channel: str = ""  # 경보를 올릴 채널 ID (C0…)
+    slack_action_users: str = (
+        ""  # [실행] 을 누를 수 있는 Slack 멤버 ID (U0…, 쉼표). 비면 아무도 못 누름
+    )
+
+    # ── Slack 버튼으로 실행할 조치 (ai_monitor/actions.py) ──
+    action_mode: str = "off"  # off | compose | swarm
+    action_stack: str = "gamenuri"  # swarm: 서비스 이름 = <stack>_<서비스>
+    action_compose_project: str = "gamenuri-dev"  # compose: 이 프로젝트 컨테이너만
+    action_scale_max: int = 4  # scale_up 상한
+    # 재시작 · 개수 조절을 허용할 서비스 (DB · Kafka 브로커는 넣지 않는다)
+    action_services: str = (
+        "frontend,user-svc,game-svc,price-svc,review-svc,event-svc,refiner,kafka-connect,"
+        "monstache,es-users-sync,collector-itad-price,collector-itad-history,collector-igdb,"
+        "collector-steam-details,collector-steam-players,collector-steam-review-summary,"
+        "collector-steam-reviews,collector-danawa"
+    )
+
     # 같은 경보(fingerprint)는 이 시간 안에 AI 를 다시 부르지 않는다
     # (CLAUDE.md AI 원칙: 요청마다 부르지 않기)
     ai_cooldown_min: int = 30

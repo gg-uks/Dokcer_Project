@@ -1,0 +1,30 @@
+# 개발용 Prometheus — 운영 deploy/config/prometheus/prometheus.yml 과 같은 job 이름 · 같은 경보 규칙
+# 다른 점: 대상 수가 적다 (노드 · Kafka · DB exporter 없음 → 그 규칙은 조용히 비어 있음)
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels: { cluster: gamenuri-dev }
+
+rule_files: [/etc/prometheus/rules/*.yml]      # deploy/config/prometheus/rules 를 그대로 마운트
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+
+  - job_name: backend                          # 도메인 서비스 5개 (기본은 api 1개가 5개 이름을 다 받음)
+    static_configs:
+      - { targets: ["user-svc:8000"], labels: { service: user } }
+      - { targets: ["game-svc:8000"], labels: { service: game } }
+      - { targets: ["price-svc:8000"], labels: { service: price } }
+      - { targets: ["review-svc:8000"], labels: { service: review } }
+      - { targets: ["event-svc:8000"], labels: { service: event } }
+
+  - job_name: ai-monitor
+    static_configs: [{ targets: ["ai-monitor:8000"] }]
+
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"] }]

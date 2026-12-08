@@ -1,0 +1,82 @@
+import asyncio
+
+import pytest
+from ai_monitor import actions, slack_ui
+from ai_monitor.actions import Proposal
+from ai_monitor.config import get_settings
+
+
+@pytest.fixture(autouse=True)
+def compose_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    get_settings.cache_clear()
+    monkeypatch.setenv("ACTION_MODE", "compose")
+    monkeypatch.setenv("ACTION_SERVICES", "api,price-svc,refiner")
+    monkeypatch.setenv("SLACK_ACTION_USERS", "U1")
+    yield
+    get_settings.cache_clear()
+
+
+def test_validate_only_allowlisted() -> None:
+    assert actions.validate(Proposal("restart", "api"))
+    assert not actions.validate(Proposal("restart", "mariadb"))  # 목록 밖
+    assert not actions.validate(Proposal("scale_up", "api"))  # compose 에선 없음
+    assert not actions.validate(Proposal("rm -rf", "api"))
+    assert not actions.validate(Proposal("connect_restart", "x; curl evil"))
+
+
+def test_propose_merges_ai_and_labels_and_normalizes() -> None:
+    ai = {
+        "remediations": [
+            {"action": "restart", "target": "gamenuri_price-svc"},
+            {"action": "restart", "target": "mariadb-pr"},  # 거부
+            {"action": "drop_db", "target": "api"},  # 거부
+        ]
+    }
+    got = actions.propose({"service": "price", "connector": "jdbc-sink-games"}, ai)
+    assert got == [Proposal("restart", "price-svc"), Proposal("connect_restart", "jdbc-sink-games")]
+
+
+def test_off_mode_has_no_proposals(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ACTION_MODE", "off")
+    get_settings.cache_clear()
+    assert actions.propose({"service": "api"}, None) == []
+    assert "빈 배열" in actions.catalog_text()
+
+
+def test_execute_rejects_without_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(actions, "_docker", lambda: pytest.fail("실행되면 안 됨"))
+    out = asyncio.run(actions.execute(Proposal("restart", "mariadb"), "U1"))
+    assert "허용되지 않은" in out
+
+
+def test_compose_restart_filters_by_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    class C:
+        def restart(self, timeout: int) -> None:
+            seen["restarted"] = True
+
+    class Containers:
+        def list(self, filters: dict) -> list:
+            seen["filters"] = filters
+            return [C()]
+
+    class D:
+        containers = Containers()
+
+    monkeypatch.setattr(actions, "_docker", lambda: D())
+    out = asyncio.run(actions.execute(Proposal("restart", "api"), "U1"))
+    assert seen["restarted"] and "1개 재시작" in out
+    assert "com.docker.compose.project=gamenuri-dev" in seen["filters"]["label"]
+
+
+def test_blocks_and_selection_roundtrip() -> None:
+    blocks = slack_ui.build_blocks("본문", [Proposal("restart", "api")])
+    assert blocks[1]["accessory"]["type"] == "checkboxes"
+    assert [e["action_id"] for e in blocks[2]["elements"]] == ["run", "dismiss"]
+    body = {
+        "state": {"values": {"pick": {"pick": {"selected_options": [{"value": "restart:api"}]}}}}
+    }
+    assert slack_ui.selected(body) == ["restart:api"]
+    assert slack_ui.build_blocks("본문", []) == blocks[:1]
+    assert slack_ui.allowed_users() == {"U1"}

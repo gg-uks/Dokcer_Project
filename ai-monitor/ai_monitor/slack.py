@@ -13,7 +13,9 @@ async def post(text: str) -> bool:
     try:
         async with httpx.AsyncClient() as client:
             r = await client.post(url, json={"text": text}, timeout=10)
+        if not r.is_success:  # 주소 오류(404 no_service 등)를 조용히 넘기지 않는다
+            print(f"[slack] 전송 실패 {r.status_code} {r.text[:100]}\n{text}")
         return r.is_success
-    except httpx.HTTPError:  # Slack 장애가 ai-monitor 를 멈추지 않게
-        print(text)
+    except httpx.HTTPError as e:  # Slack 장애가 ai-monitor 를 멈추지 않게
+        print(f"[slack] 연결 실패 {type(e).__name__}\n{text}")
         return False

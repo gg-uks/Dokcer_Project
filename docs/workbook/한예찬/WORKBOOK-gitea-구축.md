@@ -346,6 +346,7 @@ curl -sS -o /dev/null -w "%{http_code}\n" https://git.gamenuri.internal:3000/   
 - [ ] runner 등록 토큰: Gitea 조직 `gamenuri` → 설정 → Actions → Runners (조직 단위 권장). 토큰은 `.env`에만 둔다.
 - [ ] `devops/docker-compose.yml`의 runner 설정: `GITEA_INSTANCE_URL=https://git.gamenuri.internal:3000`, `extra_hosts`에 `git.gamenuri.internal`·`harbor.gamenuri.internal`을 `192.168.0.240`으로, **내부 CA와 Harbor 인증서 마운트**.
 - [ ] 저장소(또는 조직) Secrets: `HARBOR_USER`(`robot$gamenuri+ci`), `HARBOR_PASSWORD`, `DEPLOY_SSH_KEY`.
+- [ ] `deploy.yml` 다시 활성화: runner 등록 뒤 Actions 화면 → `deploy.yml` → `···` 메뉴에서 켠다 (12/8, runner가 없어 실행이 대기·실패 표시로 쌓여 비활성화해 둠).
 - [ ] `deploy.yml`의 `if: false` 해제 → PR 잡만 먼저 시험 → main push 잡.
 - [ ] 로봇 계정은 12/28에 만료되므로 그 전에 갱신 일정 확인.
 

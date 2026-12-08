@@ -1,5 +1,6 @@
 """Gemini 호출. 응답은 JSON 으로만 받고, 실패하면 None (부르는 쪽이 AI 없이 보낸다)."""
 
+import asyncio
 import json
 
 import httpx
@@ -62,12 +63,18 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
     }
     try:
         async with httpx.AsyncClient() as client:
-            r = await client.post(
-                API.format(model=s.ai_model),
-                params={"key": s.gemini_api_key},
-                json=body,
-                timeout=30,
-            )
+            # 503(모델 과부하) · 429(한도)는 잠깐 뒤 풀리는 경우가 많아 2번까지 다시 시도
+            for wait in (2, 5, 0):
+                r = await client.post(
+                    API.format(model=s.ai_model),
+                    params={"key": s.gemini_api_key},
+                    json=body,
+                    timeout=30,
+                )
+                if r.status_code not in (429, 503) or not wait:
+                    break
+                print(f"[llm] {r.status_code} → {wait}초 뒤 다시 시도")
+                await asyncio.sleep(wait)
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         data = json.loads(text)

@@ -338,7 +338,16 @@ services:
         mariadb,valkey,api,user-svc,game-svc,price-svc,review-svc,event-svc,frontend,gateway,
         elasticsearch,kibana,mongo,kafka,refiner,kafka-connect,collector,
         prometheus,alertmanager,ai-monitor,grafana
-    volumes: ["../ai-monitor:/app/ai-monitor", "../shared:/app/shared"]
+      # Slack 체크박스로 실행할 조치: 이 compose 프로젝트 컨테이너 재시작 · Connect 실패 작업 재시작
+      ACTION_MODE: ${ACTION_MODE:-compose}
+      ACTION_COMPOSE_PROJECT: gamenuri-dev
+      ACTION_SERVICES: api,user-svc,game-svc,price-svc,review-svc,event-svc,frontend,gateway,refiner,kafka-connect,collector
+      KAFKA_CONNECT_URL: http://kafka-connect:8083
+    # 컨테이너 재시작에 Docker API 가 필요하다. 앱 계정(app)이 소켓을 쓰도록 소켓의 그룹을 붙인다
+    #   DOCKER_GID 확인: stat -c %g /var/run/docker.sock
+    group_add: ["${DOCKER_GID:-988}"]
+    volumes: ["../ai-monitor:/app/ai-monitor", "../shared:/app/shared",
+              "/var/run/docker.sock:/var/run/docker.sock"]
     ports: ["${AI_MONITOR_PORT:-8001}:8000"]    # http://localhost:8001/docs · /health
     networks: [dev]
     profiles: [monitoring]

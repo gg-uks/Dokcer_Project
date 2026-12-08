@@ -228,3 +228,14 @@ def test_recent_requires_login() -> None:
     app.dependency_overrides.clear()  # 가짜 사용자 꺼짐(기본)이라 세션 없이는 401
     r = TestClient(app).get("/api/search/recent")
     assert r.status_code == 401 and r.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_rank_diff_counts_steps_moved() -> None:
+    def bucket(key, n):
+        return {"key": key, "doc_count": n}
+
+    previous = [bucket("a", 5), bucket("b", 4), bucket("c", 3)]
+    current = [bucket("c", 9), bucket("a", 5), bucket("b", 4), bucket("d", 1)]
+    items = search_log.build_trending(current, previous).items
+    got = [(i.query, i.change, i.rank_diff) for i in items]
+    assert got == [("c", "up", 2), ("a", "down", 1), ("b", "down", 1), ("d", "new", 0)]

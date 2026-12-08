@@ -10,6 +10,7 @@ class TrendingItem(BaseModel):
     query: str
     count: int
     change: Literal["up", "down", "same", "new"]  # 바로 앞 구간과 비교한 순위 변화
+    rank_diff: int = 0  # 오르거나 내린 단계 수(항상 0 이상). same·new는 0
 
 
 class TrendingOut(BaseModel):

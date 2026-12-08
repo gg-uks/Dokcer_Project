@@ -16,7 +16,8 @@ cid() {   # 서비스 이름 → 컨테이너 ID
   fi
 }
 
-ls dev/dump/ | grep -viE '^(README\.md|\.gitignore)$' >/dev/null || { echo "✗ dev/dump/ 가 비어 있다 (압축을 풀어 넣기)"; exit 1; }
+find dev/dump -type f \( -iname '*.sql' -o -iname '*.sql.gz' -o -iname '*.archive' -o -iname '*.archive.gz' \) | grep -q . \
+  || { echo "✗ dev/dump/ 아래에 덤프(*.sql · *.sql.gz · *.archive(.gz))가 없다"; exit 1; }
 
 if [[ "$ONLY" != mongo ]]; then
   c=$(cid mariadb); [[ -n "$c" ]] || { echo "✗ mariadb 컨테이너 없음 (먼저 up)"; exit 1; }

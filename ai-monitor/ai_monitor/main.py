@@ -69,9 +69,12 @@ def render(a: dict, metrics: dict[str, str], ai: dict | None) -> str:
     return "\n".join(lines)
 
 
-async def send(text: str, proposals: list[actions.Proposal]) -> None:
-    """대화형(체크박스 · 버튼)이 켜져 있으면 봇으로, 아니거나 실패하면 웹훅으로."""
-    sent = slack_ui.enabled() and await slack_ui.post_alert(text, proposals)
+async def send(
+    text: str, proposals: list[actions.Proposal], fingerprint: str = "", resolved: bool = False
+) -> None:
+    """대화형(체크박스 · 버튼)이 켜져 있으면 봇으로, 아니거나 실패하면 웹훅으로.
+    같은 경보의 해결(resolved) 알림은 처음 경보 메시지의 스레드에 단다."""
+    sent = slack_ui.enabled() and await slack_ui.post_alert(text, proposals, fingerprint, resolved)
     if not sent and not await slack.post(text):
         _stats["slack_fail"] += 1
 
@@ -90,7 +93,7 @@ async def handle_alert(a: dict) -> None:
             _stats["ai_fail"] += 1
     text = render(a, metrics, ai)
     proposals = actions.propose(a.get("labels", {}), ai) if a.get("status") == "firing" else []
-    await send(text, proposals)
+    await send(text, proposals, fp, resolved=a.get("status") == "resolved")
 
 
 async def daily_report_loop() -> None:

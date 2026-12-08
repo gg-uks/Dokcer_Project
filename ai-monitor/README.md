@@ -37,6 +37,16 @@ Prometheus 경보 규칙 ──▶ Alertmanager ──webhook──▶ ai-monito
 - **AI 가 만든 명령은 실행하지 않는다.** `actions.py` 의 조치(`restart` · `scale_up` · `connect_restart`)만,
   `ACTION_SERVICES` 에 있는 서비스에만 실행한다. DB · Kafka 브로커 · 삭제 · 초기화는 없다.
 - [실행] 은 `SLACK_ACTION_USERS` 에 있는 사람만 누를 수 있다. 실행 기록은 로그 `[action] user=… → 결과` 로 남는다.
+- 경보별 기본 버튼 (AI 가 없어도 뜬다, `actions.from_alert`):
+
+  | 경보 | 버튼 |
+  |---|---|
+  | `BackendServiceDown` · `BackendHigh5xx` · `ContainerOOMKilled` | 그 서비스 재시작 |
+  | `BackendDegraded` · `BackendSlow` | 재시작 · 개수 +1 (swarm) |
+  | `KafkaConnectTaskFailed` | 그 커넥터 실패 작업 재시작 |
+  | `KafkaConsumerLagHigh` | `refiner` → refiner 재시작 / `connect-<커넥터>` → 커넥터 · kafka-connect 재시작 |
+  | `KafkaServiceNotActive` | kafka-connect 재시작 (브로커는 버튼 없음) |
+- 같은 경보가 해결(resolved)되면 처음 경보 메시지의 **스레드에 ✅ 답글**을 단다 (채널에도 표시).
 - 공인 주소가 필요 없다 (ai-monitor 가 Slack 으로 먼저 연결). 토큰이 없으면 예전처럼 웹훅으로만 보낸다.
 
 | 환경 변수 | 설명 |

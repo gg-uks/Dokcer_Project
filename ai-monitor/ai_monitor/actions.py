@@ -169,12 +169,15 @@ def _compose_restart(svc: str) -> str:
     s = get_settings()
     labels = [f"com.docker.compose.project={s.action_compose_project}"]
     labels.append(f"com.docker.compose.service={svc}")
-    found = _docker().containers.list(filters={"label": labels})
+    # 꺼진(exited) 컨테이너도 찾아야 '죽어서 응답 없음'을 살릴 수 있다
+    found = _docker().containers.list(all=True, filters={"label": labels})
     if not found:
-        return f"{svc}: 실행 중인 컨테이너가 없음"
+        return f"{svc}: 이 프로젝트에 그 서비스 컨테이너가 없음 (프로필이 꺼져 있을 수 있음)"
+    started = [c for c in found if c.status != "running"]
     for c in found:
-        c.restart(timeout=10)
-    return f"{svc}: 컨테이너 {len(found)}개 재시작"
+        c.restart(timeout=10)  # 꺼진 컨테이너는 시작된다
+    note = f" (꺼져 있던 {len(started)}개 시작)" if started else ""
+    return f"{svc}: 컨테이너 {len(found)}개 재시작{note}"
 
 
 def _swarm_service(svc: str):  # noqa: ANN202

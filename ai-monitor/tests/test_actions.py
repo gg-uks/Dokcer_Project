@@ -53,12 +53,14 @@ def test_compose_restart_filters_by_project(monkeypatch: pytest.MonkeyPatch) -> 
     seen: dict = {}
 
     class C:
+        status = "exited"
+
         def restart(self, timeout: int) -> None:
             seen["restarted"] = True
 
     class Containers:
-        def list(self, filters: dict) -> list:
-            seen["filters"] = filters
+        def list(self, all: bool, filters: dict) -> list:  # noqa: A002
+            seen["all"], seen["filters"] = all, filters
             return [C()]
 
     class D:
@@ -66,7 +68,7 @@ def test_compose_restart_filters_by_project(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(actions, "_docker", lambda: D())
     out = asyncio.run(actions.execute(Proposal("restart", "api"), "U1"))
-    assert seen["restarted"] and "1개 재시작" in out
+    assert seen["restarted"] and seen["all"] and "꺼져 있던 1개 시작" in out
     assert "com.docker.compose.project=gamenuri-dev" in seen["filters"]["label"]
 
 

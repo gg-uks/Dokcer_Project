@@ -1,6 +1,6 @@
 # 인프라 현황 (2026-11-29 갱신, 최초 11/22)
 
-> 11/22 이후 변경은 각 담당의 구축 기록(`infra/*/README.md`, `docs/workbook/김준영/07-작업내역.md`)과 `docs/decisions.md`를 근거로 반영했다.
+> 11/22 이후 변경은 각 담당의 구축 기록(`infra/*/README.md`, `docs/archive/workbook-vm/김준영/07-작업내역.md`)과 `docs/decisions.md`를 근거로 반영했다.
 > 11/29에 backend1·2, mariadb-re, monitoring, backup, proxy는 서버에서 직접 확인했다(워크북 07 "11/29 서버 확인"). 근거가 없는 항목은 **미확인**이다.
 > 실제 VM 출력으로 확인한 값이다. 확인하지 못한 항목은 **미확인**으로 적었다. 비밀번호는 적지 않는다.
 > 호스트 이름·IP·포트는 `docs/network.md`가 기준이다. DB 설치 내용은 `infra/mariadb/`, `infra/mongodb/`.
@@ -24,7 +24,7 @@
 | **수집기** | proxy | 타이머 8종 가동, 게임 1,000개 수집 (`docs/collector-test/first-run-2026-11-23.md`) (한예찬) | 11/23 |
 | **Backend · Frontend** | backend1·2, frontend1·2 | backend1 11/23~24 배포, backend2·frontend2 11/26 배포(`/api/health` 정상, 두 서버 같은 커밋·요청 분산). 알림 메일 타이머는 backend1만 (`infra/backend/README.md`) | 11/24, 11/26 |
 | **게임 검색 ES 연동** | backend1·2 | `SEARCH_BACKEND=es` 스위치와 MariaDB 대체 경로. backend1 11/27, backend2·`#185`(오타·띄어쓰기) 결과 11/29 확인, `ES 실패` 로그 0건 (`docs/es-search.md`) | 11/27, 11/29 |
-| **백업** | backup | 매일 03:00 자동 실행 3일 연속(11/25~27), MariaDB 복구 10.5초·MongoDB 복구 48.8초 시험, 복제 지연 0초 (`docs/workbook/김준영/06-backup.md`) | 11/25~27 |
+| **백업** | backup | 매일 03:00 자동 실행 3일 연속(11/25~27), MariaDB 복구 10.5초·MongoDB 복구 48.8초 시험, 복제 지연 0초 (`docs/archive/workbook-vm/김준영/06-backup.md`) | 11/25~27 |
 | Kibana LAN 접속 | proxy → elk | `https://gamenuri.store:5601`(11/29부터 HTTPS, 11/26에는 http), clickstream에 게임·사용자 이름 붙이기 (`docs/decisions.md`) (남현식) | 11/26, 11/29 |
 | **HTTP → HTTPS** | proxy | 80 → 443 301 리다이렉트 (`infra/haproxy/haproxy.cfg`) | 11/29 |
 | **모니터링** | monitoring | prometheus·grafana-server·alertmanager `active`, Grafana 비로그인 접근 401, 대시보드·Slack 알림 정상(팀장 확인) (남현식) | 11/29 |
@@ -42,7 +42,7 @@
 | 7 | 인증서 수동 갱신 (`--manual`) | 2027-02-18 전 재발급 (`docs/network.md`) |
 | 8 | 내부 VM DNS 값이 문서와 다름 | 통일 결정 |
 | 9 | ~~`backup.sh` 경로가 `/backup`, 실제 디스크는 `/BACKUP`~~ | 해결 11/23: `/BACKUP` 마운트 확인 후 백업 (`infra/backup/backup.sh`) |
-| 10 | 백업이 PC-1의 backup VM 디스크(`/BACKUP`, `sda3`)에만 있고 **두 PC 밖의 사본은 없음**(DB는 PC-2라 DB와는 다른 PC) | 발표 전 보관 방법 결정 (`docs/workbook/김준영/06-backup.md`) |
+| 10 | 백업이 PC-1의 backup VM 디스크(`/BACKUP`, `sda3`)에만 있고 **두 PC 밖의 사본은 없음**(DB는 PC-2라 DB와는 다른 PC) | 발표 전 보관 방법 결정 (`docs/archive/workbook-vm/김준영/06-backup.md`) |
 | 11 | 장애 전환 시간(Frontend·MongoDB PRIMARY) 측정 전 | 리허설에서 측정 |
 
 ## DB 남은 일 (11/28 기준)

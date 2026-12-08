@@ -19,7 +19,7 @@ PC 스토어(ITAD)·콘솔(다나와) 가격과 IGDB 게임 정보, Steam 사용
 | 결정 기록 | [`docs/decisions.md`](docs/decisions.md) |
 | 팀 간 약속: API·토픽·메시지·테이블 | [`docs/contracts/`](docs/contracts/) ([`api.md`](docs/contracts/api.md), [`topics.md`](docs/contracts/topics.md), [`erd.sql`](docs/contracts/erd.sql)) |
 | 전체 흐름 테스트 계획 | [`docs/test-plan.md`](docs/test-plan.md) |
-| 서버 구축 워크북 (따라 하기) | [`docs/workbook/김준영/`](docs/workbook/김준영/) (인프라·DB·Backend·백업), [`docs/workbook/이고은/`](docs/workbook/이고은/) (ERD·정제), [`docs/workbook/남현식/`](docs/workbook/남현식/) (Kafka·Connect·ES·모니터링), [`docs/workbook/한예찬/`](docs/workbook/한예찬/) (HAProxy·수집·Frontend·로그인·AI) |
+| 서버 구축 워크북 (따라 하기) | [`docs/archive/workbook-vm/김준영/`](docs/archive/workbook-vm/김준영/) (인프라·DB·Backend·백업), [`docs/archive/workbook-vm/이고은/`](docs/archive/workbook-vm/이고은/) (ERD·정제), [`docs/archive/workbook-vm/남현식/`](docs/archive/workbook-vm/남현식/) (Kafka·Connect·ES·모니터링), [`docs/archive/workbook-vm/한예찬/`](docs/archive/workbook-vm/한예찬/) (HAProxy·수집·Frontend·로그인·AI) |
 | 일정·이슈 | Jira `NW2` 프로젝트 |
 
 ## 서비스 기능 10개

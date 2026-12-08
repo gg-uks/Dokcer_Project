@@ -191,15 +191,22 @@
   2. **현재가가 역대 최저가의 105% 이하(같은 값 포함)이고 '내려간 가격'이면 `buy_now`** — 할인율과 무관하다. '내려간 가격' = 현재 할인율 ≥ 10% **또는** 역대 최저가가 이력 최고가보다 10% 이상 낮음. (스토어가 할인율을 주지 않는 다나와 행은 `discount_pct`가 비어 있어서 이력으로 판단한다. 가격이 한 번도 변하지 않은 게임은 현재가=최저가=정가이므로 여기에 해당하지 않는다.)
   3. 현재 할인율 ≥ 10이면 `neutral` (2번에 걸리지 않았으므로 현재가는 최저가의 105%보다 높다).
   4. 그 외 `wait`.
-- `reason` 문구는 프런트 목업(`router.js`)과 같다: `buy_now` 현재가=최저가면 "역대 최저가와 같은 가격이에요. 지금 사도 손해가 적어요.", 최저가보다 높지만 105% 이하면 "역대 최저가에 가까운 가격이에요. 지금 사도 손해가 적어요." / `neutral` "할인 중이지만 역대 최저가(N원)보다는 높아요. 급하지 않다면 더 기다려도 좋아요." / `wait` "정가에 가까워요." (다음 할인 예상일이 있으면 " 다음 할인은 YYYY-MM-DD 전후로 예상돼요." 추가). 예시 숫자(40,500 / 38,900)는 규칙(105% 이하)에 맞춘 값이다.
+- `reason` 문구는 프런트 목업(`router.js`)과 같다: `buy_now` 현재가=최저가면 "역대 최저가와 같은 가격이에요. 지금 사도 손해가 적어요.", 최저가보다 높지만 105% 이하면 "역대 최저가에 가까운 가격이에요. 지금 사도 손해가 적어요." / `neutral` "할인 중이지만 역대 최저가(N원)보다는 높아요. 급하지 않다면 더 기다려도 좋아요." / `wait` "정가에 가까워요." (다음 할인 예상 기간이 있으면 " 다음 할인은 YYYY-MM-DD ~ YYYY-MM-DD 사이로 예상돼요." 추가. `start`와 `end`가 같으면 "YYYY-MM-DD 전후로"). 예시 숫자(40,500 / 38,900)는 규칙(105% 이하)에 맞춘 값이다.
 
 `GET /api/games/119133/prediction`
 ```json
-{ "game_id": 119133, "avg_sale_interval_days": 62, "next_sale_expected": "2026-12-21",
-  "expected_discount_pct": 40, "confidence": "medium", "basis": "최근 2년 할인 9회 기준" }
+{ "game_id": 119133,
+  "median_sale_interval_days": 62, "sale_interval_days_range": { "low": 45, "high": 75 },
+  "next_sale_window": { "start": "2026-12-20", "end": "2027-01-19" },
+  "median_discount_pct": 40, "discount_pct_range": { "low": 35, "high": 50 },
+  "confidence": "high", "basis": "최근 2년 할인 9회 기준" }
 ```
-- **이력이 부족하거나 최근 2년 할인이 2회 미만이면** `confidence`는 `"insufficient_data"`이고 `avg_sale_interval_days`, `next_sale_expected`, `expected_discount_pct`는 `null`이다(`basis`에 이유). `confidence`: `high`(할인 8회 이상) | `medium`(4회 이상) | `low` | `insufficient_data`.
-- **예상일이 이미 지났으면** 오늘 + 14일로 계산한다.
+- 할인 간격(할인 시작일 사이의 일수)과 할인율(할인 1회의 최대 할인율)은 **중앙값**과 **범위**(`low`~`high`)로 준다. 값은 정수로 반올림한다.
+- 범위는 **25~75% 구간**(사분위수, 선형 보간)이다. 값이 **3개 미만이면 최소~최대**를 쓴다. `low`와 `high`가 같을 수 있다.
+- `next_sale_window`: 마지막 할인 시작일 + `sale_interval_days_range`의 `low`(`start`) · `high`(`end`).
+  - `start`만 지났으면 `start`는 오늘이다.
+  - `end`까지 지났으면 오늘 ~ 오늘 + 14일이다.
+- **이력이 부족하거나 최근 2년 할인이 2회 미만이면** `confidence`는 `"insufficient_data"`이고 `median_sale_interval_days`, `sale_interval_days_range`, `next_sale_window`, `median_discount_pct`, `discount_pct_range`는 `null`이다(`basis`에 이유). `confidence`: `high`(할인 8회 이상) | `medium`(4회 이상) | `low` | `insufficient_data`.
 
 ### 찜·알림 (모두 ✓)
 `GET /api/me/wishlist` → `{ "items": [카드], "total": 1 }`

@@ -253,7 +253,7 @@
 `GET /api/games/119133/spec-check` → `{ "game_id": 119133, "verdict": "min_ok", "reason": "...", "generated_by": "ai", "cached": true }` (`verdict`: `rec_ok` | `min_ok` | `below_min`)
 
 ### 검색·운영
-`GET /api/search/trending` → `{ "window": "1h", "items": [ { "rank": 1, "query": "엘든 링", "count": 132, "change": "up" } ] }` (`change`: `up` | `down` | `same` | `new`)
+`GET /api/search/trending` → `{ "window": "1h", "items": [ { "rank": 1, "query": "엘든 링", "count": 132, "change": "up", "rank_diff": 2 } ] }` (`change`: `up` | `down` | `same` | `new`. `rank_diff`: 바로 앞 1시간 순위에서 오르거나 내린 단계 수, `same`·`new`는 0)
 `GET /api/search/recent` → `{ "items": ["엘든 링", "하데스"] }`
 `POST /api/events` 본문 `{ "type": "search", "query": "...", "at": "...Z", ... }` → `{ "accepted": true }`. **요청은 `type`/`at`, Kafka 메시지는 `messages/clickstream.json`(`event`/`occurred_at`)으로 변환해 `clickstream` 토픽에 보낸다.** `at`(브라우저 시각)은 받기만 하고 `occurred_at`은 서버 시각(UTC)으로 기록한다. `session_id`(선택)는 브라우저가 만든 익명 UUID이며 로그인 세션 쿠키 값과 무관하다. Kafka가 안 되면 200 `{"accepted": false}`.
 `GET /api/stats/api-ranking?size=10` → `{ "items": [ { "rank": 1, "api": "GET /api/games", "calls": 18240 } ], "status": "ok" }`. Backend가 Prometheus HTTP API(`PROMETHEUS_URL`)에서 `http_requests_total{handler,method}`의 최근 24시간 호출 수(`increase`)를 서버 1·2 합쳐 조회한다(`/api/health`·순위 API 자신은 제외). Prometheus 조회가 실패하면 200 `{ "items": [], "status": "degraded" }`.

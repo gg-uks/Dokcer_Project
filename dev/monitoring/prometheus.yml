@@ -1,5 +1,5 @@
 # 개발용 Prometheus — 운영 deploy/config/prometheus/prometheus.yml 과 같은 job 이름 · 같은 경보 규칙
-# 다른 점: 대상 수가 적다 (노드 · Kafka · DB exporter 없음 → 그 규칙은 조용히 비어 있음)
+# 다른 점: 대상 수가 적다 (노드는 VM 1대, Kafka · DB exporter 없음 → 그 규칙은 조용히 비어 있음)
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -22,6 +22,13 @@ scrape_configs:
       - { targets: ["price-svc:8000"], labels: { service: price } }
       - { targets: ["review-svc:8000"], labels: { service: review } }
       - { targets: ["event-svc:8000"], labels: { service: event } }
+
+  - job_name: node                             # 운영과 같은 job 이름 · role 라벨 (경보 규칙이 씀)
+    static_configs:
+      - { targets: ["host.docker.internal:9101"], labels: { instance: dev-vm, role: swarm } }
+
+  - job_name: cadvisor
+    static_configs: [{ targets: ["cadvisor:8080"] }]
 
   - job_name: ai-monitor
     static_configs: [{ targets: ["ai-monitor:8000"] }]

@@ -1,6 +1,6 @@
 # 한예찬 워크북: HAProxy · 수집 · Frontend · 로그인 · AI (12~17)
 
-팀 구축 워크북(`docs/workbook/김준영/01~07`, 이고은 `docs/workbook/이고은/08~11`)에 **이어서 읽는** 문서입니다.
+팀 구축 워크북(`docs/archive/workbook-vm/김준영/01~07`, 이고은 `docs/archive/workbook-vm/이고은/08~11`)에 **이어서 읽는** 문서입니다.
 "이렇게 구상했고, 이 순서로 하면 그대로 만들 수 있다"를 목표로 했습니다.
 레포의 코드·설정 파일과 기존 기록(`infra/collector/`, `infra/frontend/`, `collector/docs/`, `docs/network.md`)을 근거로 썼고,
 화면 이름이나 패키지 버전은 시간이 지나면 달라질 수 있습니다. 비밀번호·키 값은 어디에도 적지 않습니다.
@@ -16,7 +16,7 @@
 | 17 | [17-AI기능.md](17-AI기능.md) | proxy(⑤), backend1·2(⑥) | ⑤ 리뷰 요약 배치, ⑥ PC 사양 판정 |
 
 > <- 묶은 이유: 13·14는 같은 수집 서버·같은 코드(`collector/`)지만 API 수집과 크롤링은 지켜야 할 규칙이 달라 둘로 나눴습니다.
-> 16(구글 로그인)과 17(AI)은 코드가 Backend 안에서 돌아서 서버 준비는 `docs/workbook/김준영/05-backend.md`가 먼저입니다.
+> 16(구글 로그인)과 17(AI)은 코드가 Backend 안에서 돌아서 서버 준비는 `docs/archive/workbook-vm/김준영/05-backend.md`가 먼저입니다.
 
 ## 읽는 순서와 의존
 ```

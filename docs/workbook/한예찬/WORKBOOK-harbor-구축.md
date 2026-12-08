@@ -6,7 +6,7 @@
 실제로는 "10.4.1.10으로 설치 → 12/8 저녁에 주소 변경 → 인증서 재발급" 순서였지만, 여기서는 **최종 주소를 먼저 잡고 인증서를 한 번만 만드는 순서**로 바꿨다. 결과는 같고, 재발급 단계가 빠진다.
 주소가 다시 바뀌면 [부록 A](#부록-a-주소가-바뀌었을-때-인증서-재발급)를 따른다.
 
-> 출처: `harbor/devops-설치기록-2026-12-08.md`, `harbor/README.md`, `harbor/01~05-*.sh`, `containerization/cicd-build-schedule.md` 12-2절.
+> 출처: `devops-설치기록-2026-12-08.md`, `harbor/README.md`, `harbor/01~05-*.sh`, `containerization/cicd-build-schedule.md` 12-2절.
 > 기록에 명령이 남지 않은 부분(Docker 설치, `harbor.service` 파일 내용, Windows PowerShell 명령)은 기록된 동작과 같게 다시 적었고, 그 자리에 **(재구성)** 이라고 표시했다.
 
 ---

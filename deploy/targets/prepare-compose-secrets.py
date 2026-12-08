@@ -81,7 +81,8 @@ def main():
         put(name, f"mongodb://{account}:{get(pw)}@{members}/?replicaSet=rs0&authSource=admin")
     put("valkey_url", "redis://:" + get("valkey_password") + "@valkey:6379/0")
     put(
-        "mariadb_exporter_cnf", "[client]\nuser=exporter\npassword=" + get("mariadb_exporter_password")
+        "mariadb_exporter_cnf",
+        "[client]\nuser=exporter\npassword=" + get("mariadb_exporter_password"),
     )
     for name in API:
         default = "http://127.0.0.1:9/slack-disabled" if name == "slack_webhook" else "local-dummy"

@@ -36,6 +36,11 @@ def alert_text(a: dict) -> str:
     )
 
 
+def _useful(items: list) -> list[str]:
+    """AI 가 채운 목록에서 빈 값 · '확인 필요' 같은 자리 채우기를 뺀다."""
+    return [str(x) for x in items if str(x).strip() and "확인 필요" not in str(x)][:3]
+
+
 def render(a: dict, metrics: dict[str, str], ai: dict | None) -> str:
     lb, an = a.get("labels", {}), a.get("annotations", {})
     icon = (
@@ -50,13 +55,16 @@ def render(a: dict, metrics: dict[str, str], ai: dict | None) -> str:
             f"*AI 판단* ({ai.get('severity_ko', '')}) {ai.get('cause', '')}",
             f"*영향* {ai.get('impact', '')}",
         ]
-        if ai.get("checks"):
-            lines.append("*확인* " + " / ".join(f"`{c}`" for c in ai["checks"][:3]))
-        if ai.get("actions"):
-            lines.append("*조치* " + " / ".join(ai["actions"][:3]))
+        if checks := _useful(ai.get("checks") or []):
+            lines.append("*확인* " + " / ".join(f"`{c}`" for c in checks))
+        if actions := _useful(ai.get("actions") or []):
+            lines.append("*조치* " + " / ".join(actions))
     else:
         lines.append(f"_AI 해석 없음 (쿨다운·키 없음·호출 실패)_ {an.get('description', '')}")
-    lines.append("*지표* " + " · ".join(f"{k}={v}" for k, v in list(metrics.items())[:6]))
+    # 값이 없는 지표(그 구성요소가 없는 환경 등)는 메시지에서 뺀다 — AI 에는 그대로 보낸다
+    shown = [(k, v) for k, v in metrics.items() if v not in (prom.EMPTY, prom.FAILED)][:6]
+    if shown:
+        lines.append("*지표* " + " · ".join(f"{k}={v}" for k, v in shown))
     return "\n".join(lines)
 
 

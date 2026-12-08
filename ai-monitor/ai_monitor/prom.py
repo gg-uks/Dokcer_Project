@@ -7,16 +7,22 @@ import httpx
 
 from ai_monitor.config import get_settings
 
+# Prometheus 수집(/metrics) · 상태 확인(/health) 요청은 사용자 요청이 아니므로 뺀다
+USER_REQ = 'handler!~"/metrics|/health.*"'
+REQ = f"http_requests_total{{{USER_REQ}}}"
+REQ_5XX = f'http_requests_total{{{USER_REQ},status=~"5.."}}'
+EMPTY = "값 없음"
+FAILED = "조회 실패"
+
 # 경보와 상관없이 늘 함께 보는 클러스터 상태
 BASE_QUERIES: dict[str, str] = {
     "수집 대상 중 내려간 것": "count(up == 0) or vector(0)",
     "Kafka 살아 있는 브로커": "kafka_brokers",
     "Connect 실패 작업 수": "sum(kafka_connect_task_failed) or vector(0)",
     "Consumer 밀린 메시지(최대)": "max(kafka_consumergroup_lag_sum) or vector(0)",
-    "Backend 5분 요청 수": "sum(increase(http_requests_total[5m])) or vector(0)",
-    "Backend 5분 5xx 비율": (
-        'sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))'
-    ),
+    "Backend 5분 사용자 요청 수": f"sum(increase({REQ}[5m])) or vector(0)",
+    # 5xx 가 0건이어도 0 이 나오도록 분자에 or vector(0)
+    "Backend 5분 5xx 비율": (f"(sum(rate({REQ_5XX}[5m])) or vector(0)) / sum(rate({REQ}[5m]))"),
     "Backend p95 지연(초)": (
         "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))"
     ),
@@ -33,7 +39,7 @@ async def instant(client: httpx.AsyncClient, query: str) -> list[dict]:
 
 def _fmt(result: list[dict]) -> str:
     if not result:
-        return "값 없음"
+        return EMPTY
     parts = []
     for s in result[:8]:
         label = ",".join(f"{k}={v}" for k, v in s["metric"].items() if k != "__name__")
@@ -51,7 +57,7 @@ async def snapshot(extra: dict[str, str] | None = None) -> dict[str, str]:
             try:
                 out[name] = _fmt(await instant(client, q))
             except Exception:  # noqa: BLE001
-                out[name] = "조회 실패"
+                out[name] = FAILED
     return out
 
 

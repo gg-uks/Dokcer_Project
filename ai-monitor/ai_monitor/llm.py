@@ -8,8 +8,16 @@ from ai_monitor.config import get_settings
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-PROMPT = """너는 겜누리 서비스(Docker Swarm, 노드 5대: app1 app2 data1 data2 ops)의 운영 도우미다.
-아래 경보와 지표만 보고 판단한다. 모르는 것은 추측하지 말고 "확인 필요"라고 쓴다.
+PROMPT = """너는 겜누리(게임 가격 비교 서비스)의 운영 도우미다.
+[실행 환경] {environment}
+[서비스 이름] {services}
+
+규칙:
+- 아래 경보와 지표만 보고 판단한다. 근거가 없으면 원인에 "확인 필요"라고 쓴다.
+- checks 에는 위 [실행 환경]의 명령 형식과 [서비스 이름]에 있는 이름만 쓴다.
+  목록에 없는 이름을 만들지 않는다.
+- 확실한 확인 방법·조치가 없으면 checks · actions 를 빈 배열로 둔다 ("확인 필요"를 넣지 않는다).
+- "값 없음"은 그 지표를 내는 구성요소가 없거나 해당 사건이 0건이라는 뜻이다. 장애로 단정하지 않는다.
 반드시 다음 JSON 하나만 출력한다:
 {{"severity_ko": "심각|주의|정보", "cause": "가장 가능성 높은 원인 한두 문장",
   "impact": "사용자·데이터에 미치는 영향 한 문장",
@@ -34,6 +42,8 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
                 "parts": [
                     {
                         "text": PROMPT.format(
+                            environment=s.ai_environment,
+                            services=s.ai_services,
                             alert=alert_text,
                             metrics="\n".join(f"- {k}: {v}" for k, v in metrics.items()),
                         )

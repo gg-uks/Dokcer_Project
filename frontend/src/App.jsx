@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Header from './components/Header.jsx';
+import ChatBot from './components/ChatBot.jsx';
 import Home from './pages/Home.jsx';
 import Search from './pages/Search.jsx';
 import GameDetail from './pages/GameDetail.jsx';
@@ -32,6 +33,7 @@ export default function App() {
         겜누리 · 데이터: ITAD, 다나와, IGDB, Steam
         {API_MODE === 'mock' && <> · 현재 <b>목(mock) 데이터</b>로 동작 중</>}
       </footer>
+      <ChatBot />
     </>
   );
 }

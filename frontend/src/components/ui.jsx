@@ -44,6 +44,47 @@ export const Grid = ({ items, extra, oneRow }) => (
   <div className={oneRow ? 'grid grid-one' : 'grid'}>{items.map((g) => <GameCard key={g.game_id} g={g} extra={extra?.(g)} />)}</div>
 );
 
+// 가격 한 줄: 할인율(있으면) + 현재가
+const PriceLine = ({ g }) => (
+  <span>{g.discount_pct > 0 && <em className="off">-{g.discount_pct}%</em>}{won(g.price_krw)}</span>
+);
+
+// 메인의 가로 타일(3칸)
+export const Tiles = ({ items, extra }) => (
+  <div className="tiles">
+    {items.map((g) => (
+      <Link key={g.game_id} to={`/games/${g.game_id}`} className="tile">
+        <div className="tile-art">
+          <div className="tile-bg" style={cover(g)} />
+          <div className="tile-cover" style={cover(g)} />
+        </div>
+        <div className="tile-meta">
+          <div className="tile-icon" style={cover(g)} />
+          <div>
+            <strong className="ellip">{g.name}</strong>
+            <small className="ellip muted">{extra?.(g) || g.platforms.map(platformName).join(', ')}</small>
+            <small><PriceLine g={g} /></small>
+          </div>
+        </div>
+      </Link>
+    ))}
+  </div>
+);
+
+// 메인의 정사각 아이콘 목록(6칸)
+export const Icons = ({ items, extra }) => (
+  <div className="icons">
+    {items.map((g) => (
+      <Link key={g.game_id} to={`/games/${g.game_id}`} className="icon">
+        <div className="icon-art" style={cover(g)} />
+        <strong>{g.name}</strong>
+        <small><PriceLine g={g} /></small>
+        {extra?.(g) && <small>{extra(g)}</small>}
+      </Link>
+    ))}
+  </div>
+);
+
 export const Section = ({ title, sub, right, children }) => (
   <section className="sec">
     <div className="sec-h"><h2>{title}{sub && <small>{sub}</small>}</h2>{right}</div>

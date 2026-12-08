@@ -333,6 +333,9 @@ const routes = [
     return { items: picks.map((g, i) => ({ ...card(g), reason: ['RPG 장르를 많이 플레이했어요', '액션 장르를 많이 플레이했어요', '어드벤처 장르를 많이 플레이했어요', '시뮬레이션 장르를 많이 플레이했어요'][i] })) };
   }],
 
+  // 챗봇
+  ['POST', /^\/api\/chat$/, (m, q, b) => ({ reply: `(목 응답) "${b.message}"라고 물어보셨네요. 챗봇 API가 연결되면 실제 답변이 보여요.` })],
+
   // 검색·운영
   ['GET', /^\/api\/search\/trending$/, () => ({ window: '1h', items: TRENDING })],
   ['GET', /^\/api\/search\/recent$/, () => { need(); return { items: state.recent }; }],

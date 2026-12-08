@@ -273,13 +273,6 @@ services:
     command: ["connect-apply"]
     environment:
       KAFKA_CONNECT_URL: http://kafka-connect:8083
-      ACTION_LOCAL_NODE: dev-vm                 # node-exporter instance 라벨 (디스크 정리 대상)
-      # 종합 점검: 요청 경로 (gateway → 백엔드 /api/health → DB · Valkey · ES)
-      PATH_FRONT_URL: http://gateway/nginx-health
-      PATH_BACKENDS: ${PATH_BACKENDS:-api}
-      PATH_KAFKA_BROKERS: "1"                   # dev Kafka 는 1대
-      PATH_SKIP: ${PATH_SKIP:-es}               # 기본 프로필엔 ES 가 없다. --profile search 면 .env 에 PATH_SKIP= (빈 값)
-      STATUS_REPORT_MIN: ${STATUS_REPORT_MIN:-0}
       MARIADB_USER: ${DB_USER:-gamenuri_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:-gamenuri_dev}
       MONGO_URI: mongodb://mongodb-pr:27017/?replicaSet=rs0
@@ -376,6 +369,13 @@ services:
       ACTION_COMPOSE_PROJECT: gamenuri-dev
       ACTION_SERVICES: api,user-svc,game-svc,price-svc,review-svc,event-svc,frontend,gateway,refiner,kafka-connect,collector
       KAFKA_CONNECT_URL: http://kafka-connect:8083
+      ACTION_LOCAL_NODE: dev-vm                 # node-exporter instance 라벨 (디스크 정리 대상)
+      # 종합 점검: 요청 경로 (gateway → 백엔드 /api/health → DB · Valkey · ES)
+      PATH_FRONT_URL: http://gateway/nginx-health
+      PATH_BACKENDS: ${PATH_BACKENDS:-api}
+      PATH_KAFKA_BROKERS: "1"                   # dev Kafka 는 1대
+      PATH_SKIP: ${PATH_SKIP:-es}               # 기본 프로필엔 ES 가 없다. --profile search 면 .env 에 PATH_SKIP= (빈 값)
+      STATUS_REPORT_MIN: ${STATUS_REPORT_MIN:-0}
     # 컨테이너 재시작에 Docker API 가 필요하다. 앱 계정(app)이 소켓을 쓰도록 소켓의 그룹을 붙인다
     #   DOCKER_GID 확인: stat -c %g /var/run/docker.sock
     group_add: ["${DOCKER_GID:-988}"]

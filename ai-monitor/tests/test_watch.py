@@ -49,3 +49,27 @@ def test_tick_confirms_then_alerts_then_recovers(monkeypatch: pytest.MonkeyPatch
     assert asyncio.run(watch.tick()) == "recovered"
     assert sent[-1][1] is True and "정상 복구" in sent[-1][0]
     assert len(sent) == 2
+
+
+def test_alerts_grouped_into_one_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ai_monitor import slack_ui
+
+    sent: list[tuple] = []
+
+    async def fake_send(text, proposals, fingerprint="", resolved=False, **kw):  # noqa: ANN001, ANN003, ANN202
+        sent.append((text, resolved))
+
+    monkeypatch.setattr(main, "send", fake_send)
+    monkeypatch.setattr(slack_ui, "_threads", {})
+    resolved = [
+        {
+            "status": "resolved",
+            "fingerprint": f"f{s}",
+            "labels": {"alertname": "BackendServiceDown", "service": s},
+        }
+        for s in ("user", "game", "price")
+    ]
+    groups = main.group_alerts(resolved)
+    assert len(groups) == 1
+    asyncio.run(main.handle_group(groups[0]))
+    assert len(sent) == 1 and "user, game, price" in sent[0][0] and sent[0][1] is True

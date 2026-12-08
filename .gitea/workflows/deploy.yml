@@ -1,7 +1,7 @@
 # 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
 #   PR        : 검사(ruff · pytest)만
 #   main push : 검사 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
-# Gitea 저장소 Secrets: HARBOR_USER · HARBOR_TOKEN (robot$ci) · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
+# Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
 name: deploy
 on:
   pull_request:
@@ -9,7 +9,7 @@ on:
     branches: [main]
 
 env:
-  REGISTRY: registry.gamenuri.store
+  REGISTRY: harbor.gamenuri.internal:8443
 
 jobs:
   test:
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Harbor 로그인
-        run: echo "${{ secrets.HARBOR_TOKEN }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
+        run: echo "${{ secrets.HARBOR_PASSWORD }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
       - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
         run: |
           IMG=$REGISTRY/gamenuri/${{ matrix.image }}

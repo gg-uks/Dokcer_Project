@@ -5,6 +5,13 @@ runner:
 container:
   network: host
   privileged: false
-  valid_volumes: ["/var/run/docker.sock"]
-  options: "-v /var/run/docker.sock:/var/run/docker.sock --add-host=registry.gamenuri.store:10.0.2.20"
+  valid_volumes: ["/var/run/docker.sock", "/etc/devops/certs/ca.crt"]
+  # job 컨테이너도 내부 CA 를 신뢰해야 checkout 이 된다 (git → GIT_SSL_CAINFO · node action → NODE_EXTRA_CA_CERTS)
+  options: >-
+    -v /var/run/docker.sock:/var/run/docker.sock
+    -v /etc/devops/certs/ca.crt:/etc/ssl/certs/gamenuri-ca.crt:ro
+    -e GIT_SSL_CAINFO=/etc/ssl/certs/gamenuri-ca.crt
+    -e NODE_EXTRA_CA_CERTS=/etc/ssl/certs/gamenuri-ca.crt
+    --add-host=git.gamenuri.internal:192.168.0.240
+    --add-host=harbor.gamenuri.internal:192.168.0.240
 cache: { enabled: true }

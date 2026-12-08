@@ -1,6 +1,7 @@
 # 결정 기록
 형식: `YYYY-MM-DD | 결정 | 이유`
 
+- 2026-12-08 | Gitea는 `git.gamenuri.internal:3000`, Harbor는 `harbor.gamenuri.internal:8443`, 내부 CA 서명 인증서를 배포. 서비스 도메인 `gamenuri.store`는 유지 | 가비아 DNS 설정 없이 CA 파일 배포로 빨리 구축. 구글 로그인은 공개 도메인이 필요
 - 2026-11-29 | HAProxy가 80번 요청을 443으로 301 리다이렉트 (`http-request redirect scheme https code 301 unless { ssl_fc }`) | 80이 평문으로 서비스되고 있었음. 헬스체크(`/api/health`)는 HAProxy가 frontend를 직접 부르므로 영향 없고, 인증서 갱신은 DNS-01이라 80번을 쓰지 않음
 - 2026-11-29 | Kibana 5601을 같은 인증서로 HTTPS 종단 (`https://gamenuri.store:5601`) | 11/26에 연 5601이 평문 http라 `elastic` 로그인 비밀번호가 LAN에 암호화 없이 지나갔음. 443 경로(`/kibana`)로 합치는 방법은 Kibana 재시작·설정 변경이 필요해 발표 전에는 하지 않음. `host:5601`만 입력하면 브라우저가 http로 시도하므로 `https://`를 붙여야 접속됨
 - 2026-11-29 | 임시 `/etc/sudoers.d/admin`(`admin ALL=(ALL) NOPASSWD:ALL`) 정리 시작: monitoring에서 백업(`/root/sudoers.d-admin.bak`) 후 삭제 | 비상용 `admin` 계정이 비밀번호 없이 root가 되는 것을 막기 위함. 나머지 서버는 현황 확인 후 한 대씩 정리 (`docs/infra-status.md` 미해결 5번)

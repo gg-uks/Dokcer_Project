@@ -110,8 +110,8 @@ docker version && free -h                                 # 확인
 
 #### ③ 코드 받기
 ```bash
-git clone https://github.com/gg-uks/Dokcer_Project.git
-cd Dokcer_Project
+git clone https://git.gamenuri.internal:3000/gamenuri/docker-project.git   # 내부 CA 신뢰 등록 먼저
+cd docker-project
 ```
 
 #### ④ API 키 준비 (선택 — 없어도 스택은 다 뜸)

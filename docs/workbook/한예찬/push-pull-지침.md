@@ -1,6 +1,6 @@
 # 겜누리 Harbor push / pull 지침 (팀원용)
 
-> 2026-12-08 기준. 이름·태그 규칙의 근거는 `containerization/naming-convention.md`, 설치 과정은 `harbor/WORKBOOK-harbor-구축.md`.
+> 2026-12-08 기준. 이름·태그 규칙의 근거는 `containerization/naming-convention.md`, 설치 과정은 `WORKBOOK-harbor-구축.md`.
 > **(제안)** 표시는 아직 팀이 확정하지 않은 내용이다. 확정되면 표시를 지운다.
 
 ## 한 장 요약

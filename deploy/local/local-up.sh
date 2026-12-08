@@ -73,7 +73,7 @@ step "4. 배포"
 # 비밀이 아닌 키 설정(TWITCH_CLIENT_ID · AI_MODEL)은 .secrets/ 에 기억해 둔다
 # → 변수를 안 넘기고 다시 올려도(local-down 뒤 포함) use-keys.sh 로 넣은 값이 유지된다
 cur_env() { docker service inspect "gamenuri_$1" --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' 2>/dev/null \
-            | sed -n "s/^$2=//p" | head -1; }
+            | sed -n "s/^$2=//p" | head -1 || true; }
 [[ -n "${TWITCH_CLIENT_ID:-}" || -s $V/twitch_client_id ]] || TWITCH_CLIENT_ID=$(cur_env collector-igdb TWITCH_CLIENT_ID)   # 이 기능 이전에 넣은 값
 [[ -n "${AI_MODEL:-}" || -s $V/ai_model ]] || AI_MODEL=$(cur_env game-svc AI_MODEL)
 [[ "${TWITCH_CLIENT_ID:-}" == local ]] && TWITCH_CLIENT_ID=

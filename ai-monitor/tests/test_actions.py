@@ -80,3 +80,38 @@ def test_blocks_and_selection_roundtrip() -> None:
     assert slack_ui.selected(body) == ["restart:api"]
     assert slack_ui.build_blocks("본문", []) == blocks[:1]
     assert slack_ui.allowed_users() == {"U1"}
+
+
+def test_from_alert_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ACTION_MODE", "swarm")
+    monkeypatch.setenv("ACTION_SERVICES", "price-svc,refiner,kafka-connect")
+    get_settings.cache_clear()
+    degraded = actions.propose({"alertname": "BackendDegraded", "service": "price"}, None)
+    assert degraded == [Proposal("restart", "price-svc"), Proposal("scale_up", "price-svc")]
+    lag = actions.propose({"alertname": "KafkaConsumerLagHigh", "consumergroup": "refiner"}, None)
+    assert lag == [Proposal("restart", "refiner")]
+    connect = actions.propose(
+        {"alertname": "KafkaConsumerLagHigh", "consumergroup": "connect-jdbc-sink-games"}, None
+    )
+    assert Proposal("connect_restart", "jdbc-sink-games") in connect
+    broker = actions.propose({"alertname": "KafkaServiceNotActive", "name": "kafka1"}, None)
+    assert broker == []  # 브로커는 허용 목록 밖
+
+
+def test_resolved_goes_to_first_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict] = []
+
+    class Client:
+        async def chat_postMessage(self, **kw: object) -> dict:
+            calls.append(kw)
+            return {"ok": True, "ts": f"t{len(calls)}"}
+
+    class App:
+        client = Client()
+
+    monkeypatch.setenv("SLACK_CHANNEL", "C1")
+    get_settings.cache_clear()
+    monkeypatch.setattr(slack_ui, "_app", App())
+    asyncio.run(slack_ui.post_alert("경보", [], "fp1"))
+    asyncio.run(slack_ui.post_alert("해결", [], "fp1", resolved=True))
+    assert "thread_ts" not in calls[0] and calls[1]["thread_ts"] == "t1"

@@ -19,6 +19,7 @@ log = logging.getLogger("ai_monitor.slack_ui")
 _app = None  # slack_bolt AsyncApp
 _handler = None  # AsyncSocketModeHandler
 _done: set[str] = set()  # 이미 처리한 메시지 ts (중복 클릭 방지)
+_threads: dict[str, str] = {}  # 경보 fingerprint → 처음 올린 메시지 ts (해결 알림을 그 스레드에)
 
 
 def enabled() -> bool:
@@ -85,15 +86,29 @@ def closed_blocks(body: dict, note: str) -> list[dict]:
     return [*first, {"type": "context", "elements": [{"type": "mrkdwn", "text": note}]}]
 
 
-async def post_alert(text: str, proposals: list[Proposal]) -> bool:
+async def post_alert(
+    text: str, proposals: list[Proposal], fingerprint: str = "", resolved: bool = False
+) -> bool:
+    """firing 은 새 메시지, 같은 경보의 resolved 는 처음 메시지의 스레드 답글(채널에도 표시)."""
     if _app is None:
         return False
+    channel = get_settings().slack_channel
     try:
+        first_ts = _threads.pop(fingerprint, None) if resolved else None
+        if first_ts:
+            r = await _app.client.chat_postMessage(
+                channel=channel, thread_ts=first_ts, reply_broadcast=True, text=text[:3000]
+            )
+            return bool(r.get("ok"))
         r = await _app.client.chat_postMessage(
-            channel=get_settings().slack_channel,
+            channel=channel,
             text=text[:3000],  # 알림 미리보기 · 블록을 못 그리는 곳용
             blocks=build_blocks(text, proposals),
         )
+        if r.get("ok") and fingerprint:
+            _threads[fingerprint] = r["ts"]
+            if len(_threads) > 500:  # 해결 알림이 안 오는 경보로 계속 쌓이지 않게
+                _threads.pop(next(iter(_threads)))
         return bool(r.get("ok"))
     except Exception as e:  # noqa: BLE001 — 실패하면 부르는 쪽이 웹훅으로 다시 보낸다
         print(f"[slack_ui] 전송 실패 {type(e).__name__}: {e}")

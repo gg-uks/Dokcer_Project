@@ -100,6 +100,37 @@ def catalog_text() -> str:
     return "\n".join(lines)
 
 
+def from_alert(labels: dict[str, str]) -> list[Proposal]:
+    """경보 규칙(deploy/config/prometheus/rules)별 기본 조치.
+
+    규칙 파일은 고치지 않고 라벨만 읽는다.
+    """
+    name = labels.get("alertname", "")
+    out: list[Proposal] = []
+    # 1) 서비스를 가리키는 라벨 → 재시작
+    svc = (
+        labels.get("container_label_com_docker_swarm_service_name")
+        or labels.get("service")  # backend 규칙: service=price → price-svc
+        or labels.get("name")  # KafkaServiceNotActive: name=kafka-connect
+    )
+    if svc:
+        out.append(Proposal("restart", normalize(svc)))
+        # 정상 task 가 모자라거나 느림 → 개수 +1 (swarm 에서만 통과)
+        if name in ("BackendDegraded", "BackendSlow"):
+            out.append(Proposal("scale_up", normalize(svc)))
+    # 2) Connect 작업 실패 → 실패한 작업만 재시작
+    if labels.get("connector"):
+        out.append(Proposal("connect_restart", labels["connector"]))
+    # 3) Consumer 밀림 → 그 그룹을 읽는 쪽 재시작 (connect-* = Kafka Connect, refiner = 정제)
+    group = labels.get("consumergroup", "")
+    if group.startswith("connect-"):
+        out.append(Proposal("connect_restart", group.removeprefix("connect-")))
+        out.append(Proposal("restart", "kafka-connect"))
+    elif group == "refiner":
+        out.append(Proposal("restart", "refiner"))
+    return out
+
+
 def propose(labels: dict[str, str], ai: dict | None) -> list[Proposal]:
     """AI 추천 + 경보 라벨에서 바로 나오는 기본 조치. 검사를 통과한 것만, 최대 5개."""
     out: list[Proposal] = []
@@ -110,12 +141,8 @@ def propose(labels: dict[str, str], ai: dict | None) -> list[Proposal]:
             if action != "connect_restart":
                 target = normalize(target)
             out.append(Proposal(action, target))
-    # AI 가 없어도(키 없음 · 쿨다운 · 실패) 라벨로 최소한의 버튼은 띄운다
-    svc = labels.get("container_label_com_docker_swarm_service_name") or labels.get("service")
-    if svc:
-        out.append(Proposal("restart", normalize(svc)))
-    if labels.get("connector"):
-        out.append(Proposal("connect_restart", labels["connector"]))
+    # AI 가 없어도(키 없음 · 쿨다운 · 실패) 경보 종류 · 라벨로 기본 버튼은 띄운다
+    out += from_alert(labels)
     unique: list[Proposal] = []
     for p in out:
         if validate(p) and p not in unique:

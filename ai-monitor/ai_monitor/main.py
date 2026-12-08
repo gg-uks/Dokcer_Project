@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from ai_monitor import actions, diagnose, llm, prom, report, slack, slack_ui
+from ai_monitor import actions, diagnose, llm, prom, report, slack, slack_ui, watch
 from ai_monitor.config import get_settings
 
 log = logging.getLogger("ai_monitor")
@@ -222,7 +222,11 @@ async def daily_report_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    tasks = [asyncio.create_task(daily_report_loop()), asyncio.create_task(status_loop())]
+    tasks = [
+        asyncio.create_task(daily_report_loop()),
+        asyncio.create_task(status_loop()),
+        asyncio.create_task(watch.loop()),  # 자동 감시: 이상 → 바로 알림, 복구 → ✅
+    ]
     await slack_ui.start()
     yield
     for t in tasks:
@@ -267,10 +271,11 @@ async def health() -> dict:
         "slack": bool(s.slack_webhook_url),
         "slack_interactive": slack_ui.enabled(),
         "action_mode": s.action_mode,
+        "watch_interval_sec": s.watch_interval_sec,
     }
 
 
 @app.get("/metrics", response_class=PlainTextResponse)
 async def metrics() -> str:
-    stats = {**_stats, **actions.stats}
+    stats = {**_stats, **actions.stats, **watch.stats}
     return "".join(f"ai_monitor_{k}_total {v}\n" for k, v in stats.items())

@@ -1,0 +1,105 @@
+"""자동 감시 — WATCH_INTERVAL_SEC 마다 종합 점검을 돌려, 상태가 바뀔 때만 Slack 으로 알린다.
+
+  정상 → 이상      : 🔴/🟡 경보 (판단 · AI 해석 · 조치 체크박스)  ← 바로 알림
+  이상 → 더 나빠짐 : 새 항목이 생기거나 🟡 → 🔴 이면 다시 경보
+  같은 이상 지속   : WATCH_REMIND_MIN 마다 '아직 이상' 알림 (조용히 묻히지 않게)
+  이상 → 정상      : 처음 경보 메시지 스레드에 ✅ 복구 답글
+
+순간적인 튐(재시작 직후 CPU 등)에 울리지 않도록 같은 이상이 WATCH_CONFIRM 번 연속이어야 알린다.
+Prometheus 경보 규칙(Alertmanager → /alerts)과 따로 돈다: 규칙이 없는 항목도 여기서 잡힌다.
+"""
+
+import asyncio
+import time
+
+from ai_monitor import diagnose
+from ai_monitor.config import get_settings
+
+FINGERPRINT = "watch"  # 해결 알림을 처음 경보 스레드에 달 때 쓰는 키
+_state: dict = {"problems": {}, "streak": 0, "pending": {}, "alerted_at": 0.0}
+stats = {"watch_runs": 0, "watch_alerts": 0, "watch_recovered": 0}
+
+
+def problems(d: diagnose.Diagnosis) -> dict[str, str]:
+    """{항목: 상태} — 🟡 · 🔴 인 것만."""
+    items = d.resources + d.request_path + d.data_path
+    out = {i.name: i.status for i in items if i.status in (diagnose.WARN, diagnose.CRIT)}
+    if d.oom:
+        out["OOM"] = diagnose.WARN
+    return out
+
+
+def decide(now: dict[str, str], prev: dict[str, str], last_alert: float, t: float) -> str:
+    """'alert' · 'remind' · 'recovered' · '' (아무것도 안 함)."""
+    s = get_settings()
+    if not now:
+        return "recovered" if prev else ""
+    if not prev:
+        return "alert"
+    worse = any(k not in prev or (v == diagnose.CRIT and prev[k] != v) for k, v in now.items())
+    if worse:
+        return "alert"
+    if s.watch_remind_min > 0 and t - last_alert >= s.watch_remind_min * 60:
+        return "remind"
+    return ""
+
+
+async def tick() -> str:
+    """점검 1번. 무엇을 했는지 돌려준다 (테스트 · 로그용)."""
+    from ai_monitor import report
+    from ai_monitor.main import _ai_once, send  # 순환 import 방지
+
+    stats["watch_runs"] += 1
+    d = await diagnose.run()
+    now = problems(d)
+
+    # 같은 이상이 WATCH_CONFIRM 번 연속일 때만 확정 (정상 복귀는 바로 확정)
+    if now and now == _state["pending"]:
+        _state["streak"] += 1
+    else:
+        _state["pending"], _state["streak"] = now, 1
+    if now and _state["streak"] < get_settings().watch_confirm:
+        return ""
+
+    action = decide(now, _state["problems"], _state["alerted_at"], time.time())
+    if action == "recovered":
+        stats["watch_recovered"] += 1
+        fixed = ", ".join(_state["problems"])
+        title = f"✅ 정상 복구 — {fixed}"
+        await send(
+            f"*{title}*\n" + report.text(d, report.title_for(d)),
+            [],
+            FINGERPRINT,
+            resolved=True,
+        )
+    elif action in ("alert", "remind"):
+        stats["watch_alerts"] += 1
+        ai = await _ai_once(
+            "watch:" + ",".join(sorted(now)), "자동 점검에서 이상이 보인다.", d.as_metrics()
+        )
+        prefix = "겜누리 아직" if action == "remind" else "겜누리"
+        title = report.title_for(d, prefix)
+        await send(
+            report.text(d, title, "", ai),
+            d.proposals,
+            FINGERPRINT,
+            blocks=report.blocks(d, title, "", ai),
+        )
+        _state["alerted_at"] = time.time()
+    _state["problems"] = now
+    return action
+
+
+async def loop() -> None:
+    interval = get_settings().watch_interval_sec
+    if interval <= 0:
+        return
+    await asyncio.sleep(30)  # 시작 직후에는 지표가 덜 쌓여 있다
+    while True:
+        try:
+            action = await tick()
+            if action:
+                print(f"[watch] {action}")
+        except Exception as e:  # noqa: BLE001 — 감시가 ai-monitor 를 멈추지 않게
+            print(f"[watch] 점검 실패 {type(e).__name__}: {e}")
+        await asyncio.sleep(interval)

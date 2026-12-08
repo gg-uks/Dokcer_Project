@@ -55,6 +55,10 @@ class MonitorSettings(Settings):
     # 이 환경에 일부러 없는 의존 서비스 (db_read · valkey · es 중, 쉼표). 점검에서 '제외'로 표시
     path_skip: str = ""
     path_kafka_brokers: int = 3  # 정상 브로커 수
+    # ── 자동 감시 (ai_monitor/watch.py): 이상이 생기면 바로, 복구되면 스레드에 ✅ ──
+    watch_interval_sec: int = 60  # 점검 간격 (0 이면 끔)
+    watch_confirm: int = 2  # 같은 이상이 이 횟수 연속이어야 알림 (순간 튐 무시)
+    watch_remind_min: int = 30  # 이상이 계속되면 이 간격으로 다시 알림 (0 이면 안 함)
     # 이 간격(분)마다 '정상 작동 중' 상태 보고 (0 이면 끔)
     # 이상이 있으면 간격과 상관없이 Prometheus 경보로 온다
     status_report_min: int = 0

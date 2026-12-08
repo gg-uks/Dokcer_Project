@@ -37,7 +37,7 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env logs -f mariadb    
 | `search` | Elasticsearch(nori) · Kibana(:5601) · 인덱스 초기화 | `.env` 에서 `SEARCH_BACKEND=es` 로 바꾸면 검색이 ES 로 |
 | `pipeline` | MongoDB(rs0) · Kafka(1대) · refiner · Kafka Connect · 커넥터 등록 | 수집 → 정제 → DB 흐름 개발 |
 | `msa` | 백엔드 도메인 서비스 5개를 따로 (`--scale api=0` 과 같이) | 운영과 같은 MSA 확인 |
-| `monitoring` | Prometheus(:9090) · Alertmanager(:9093) · **ai-monitor**(:8001) · Grafana(:3000) | 아래 "AI 모니터링 개발" |
+| `monitoring` | Prometheus(:9090) · Alertmanager(:9093) · **ai-monitor**(:8001) · Grafana(:3001) | 아래 "AI 모니터링 개발" |
 | `tools` | collector (1회 실행용) | 아래 "수집" |
 
 ```bash
@@ -109,7 +109,7 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitorin
 | 경보 규칙 · 상태 | http://localhost:9090/alerts (규칙 = `deploy/config/prometheus/rules/` 운영 그대로) |
 | 받은 경보 | http://localhost:9093 |
 | ai-monitor 상태 · 문서 | http://localhost:8001/health · /docs |
-| 대시보드 | http://localhost:3000 (admin / `admin_dev`) |
+| 대시보드 | http://localhost:3001 (admin / `admin_dev`) |
 
 - `ai-monitor/ai_monitor/*.py` 를 저장하면 자동 재시작 → `fire-alert.sh` 로 바로 확인
 - 진짜 경보 만들기: `docker compose ... stop api` → 1분 뒤 `BackendServiceDown` → AI 해석 → 다시 `start api` 하면 resolved

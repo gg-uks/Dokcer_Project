@@ -392,7 +392,7 @@ services:
     volumes:
       - ../deploy/config/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
       - grafana-data:/var/lib/grafana
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    ports: ["${GRAFANA_PORT:-3001}:3000"]   # 3000 은 같은 VM 의 운영 stack grafana 가 씀
     networks: [dev]
     profiles: [monitoring]
     restart: unless-stopped

@@ -12,13 +12,14 @@ PC 이력이 없거나(콘솔 전용 등) 이력 일수가 MIN_HISTORY_DAYS 미�
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from statistics import median, quantiles
 from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import PriceHistory
-from app.schemas.timing import PredictionOut, TimingOut
+from app.schemas.timing import DateWindow, IntRange, PredictionOut, TimingOut
 from app.services import games
 
 # ---------- 임시 규칙 (analysis 확정 후 교체) ----------
@@ -29,7 +30,8 @@ LOW_DIP_MIN_PCT = 10  # 역대 최저가가 이력 최고가보다 이 비율 �
 NEUTRAL_MIN_PCT = 10  # neutral: 이 할인율 이상 (그보다 낮으면 wait)
 MIN_HISTORY_DAYS = 3  # 이력이 이 일수 미만이면 insufficient_data
 WINDOW_DAYS = 730  # 할인 횟수·주기 계산 기간 (최근 2년)
-FALLBACK_NEXT_DAYS = 14  # 예상일이 이미 지났으면 오늘로부터 이만큼 뒤
+FALLBACK_NEXT_DAYS = 14  # 예상 기간이 모두 지났으면 오늘 ~ 이만큼 뒤
+QUARTILE_MIN_VALUES = 3  # 값이 이보다 적으면 25~75% 대신 최소~최대
 CONFIDENCE_HIGH_MIN_SALES = 8
 CONFIDENCE_MEDIUM_MIN_SALES = 4
 
@@ -115,12 +117,36 @@ def _confidence(sales: int) -> Literal["high", "medium", "low"]:
 def _insufficient_prediction(game_id: int, basis: str) -> PredictionOut:
     return PredictionOut(
         game_id=game_id,
-        avg_sale_interval_days=None,
-        next_sale_expected=None,
-        expected_discount_pct=None,
+        median_sale_interval_days=None,
+        sale_interval_days_range=None,
+        next_sale_window=None,
+        median_discount_pct=None,
+        discount_pct_range=None,
         confidence="insufficient_data",
         basis=basis,
     )
+
+
+def _round(value: float) -> int:
+    return int(value + 0.5)  # 0 이상의 값만 쓴다 (round()는 .5를 짝수로 보낸다)
+
+
+def _median_and_range(values: list[int]) -> tuple[int, IntRange]:
+    """중앙값과 범위(25~75% 구간, 값이 적으면 최소~최대)."""
+    if len(values) < QUARTILE_MIN_VALUES:
+        low, high = min(values), max(values)
+    else:
+        low, _, high = quantiles(values, n=4, method="inclusive")
+    return _round(median(values)), IntRange(low=_round(low), high=_round(high))
+
+
+def _next_window(last_start: date, interval: IntRange, today: date) -> DateWindow:
+    start = last_start + timedelta(days=interval.low)
+    end = last_start + timedelta(days=interval.high)
+    if end < today:  # 예상 기간이 모두 지났으면 곧 올 것으로 본다
+        start, end = today, today + timedelta(days=FALLBACK_NEXT_DAYS)
+    start = max(start, today)
+    return DateWindow(start=start.isoformat(), end=end.isoformat())
 
 
 def _predict(game_id: int, days: list[Day], now: datetime) -> PredictionOut:
@@ -132,15 +158,15 @@ def _predict(game_id: int, days: list[Day], now: datetime) -> PredictionOut:
             game_id, "최근 2년 할인이 2회 미만이라 주기를 구할 수 없어요"
         )
     gaps = [(b.start - a.start).days for a, b in zip(events, events[1:], strict=False)]
-    avg = round(sum(gaps) / len(gaps))
-    nxt = events[-1].start + timedelta(days=avg)
-    if nxt < now.date():  # 예상일이 이미 지났으면 곧 올 것으로 본다
-        nxt = (now + timedelta(days=FALLBACK_NEXT_DAYS)).date()
+    interval, interval_range = _median_and_range(gaps)
+    discount, discount_range = _median_and_range([e.max_pct for e in events])
     return PredictionOut(
         game_id=game_id,
-        avg_sale_interval_days=avg,
-        next_sale_expected=nxt.isoformat(),
-        expected_discount_pct=round(sum(e.max_pct for e in events) / len(events)),
+        median_sale_interval_days=interval,
+        sale_interval_days_range=interval_range,
+        next_sale_window=_next_window(events[-1].start, interval_range, now.date()),
+        median_discount_pct=discount,
+        discount_pct_range=discount_range,
         confidence=_confidence(len(events)),
         basis=f"최근 2년 할인 {len(events)}회 기준",
     )
@@ -209,8 +235,14 @@ def get_timing(db: Session, game_id: int, now: datetime | None = None) -> Timing
     else:
         verdict, reason = "wait", "정가에 가까워요."
         predicted = _predict(game_id, days, now)
-        if predicted.next_sale_expected is not None:
-            reason += f" 다음 할인은 {predicted.next_sale_expected} 전후로 예상돼요."
+        window = predicted.next_sale_window
+        if window is not None:
+            when = (
+                f"{window.start} 전후로"
+                if window.start == window.end
+                else f"{window.start} ~ {window.end} 사이로"
+            )
+            reason += f" 다음 할인은 {when} 예상돼요."
 
     return TimingOut(
         game_id=game_id,

@@ -72,7 +72,8 @@ function timing(g) {
   let verdict, reason;
   if (t.discount_pct >= 30 && nearLow) { verdict = 'buy_now'; reason = '역대 최저가에 가까운 가격이에요. 지금 사도 손해가 적어요.'; }
   else if (t.discount_pct >= 10) { verdict = 'neutral'; reason = `할인 중이지만 역대 최저가(${low.price_krw.toLocaleString('ko-KR')}원)보다는 높아요. 급하지 않다면 더 기다려도 좋아요.`; }
-  else { verdict = 'wait'; reason = `정가에 가까워요. 다음 할인은 ${pred.next_sale_expected} 전후로 예상돼요.`; }
+  else { verdict = 'wait'; const w = pred.next_sale_window;
+    reason = '정가에 가까워요.' + (w ? ` 다음 할인은 ${w.start === w.end ? `${w.start} 전후로` : `${w.start} ~ ${w.end} 사이로`} 예상돼요.` : ''); }
   return {
     game_id: g.game_id, verdict, reason, current_krw: t.price_krw, lowest_krw: low.price_krw,
     lowest_date: low.date, vs_lowest_pct: Math.round((t.price_krw / low.price_krw - 1) * 100),
@@ -80,24 +81,39 @@ function timing(g) {
   };
 }
 
+// 중앙값과 범위(25~75%, 값이 3개 미만이면 최소~최대). backend/app/services/timing.py와 같은 규칙.
+function medianAndRange(values) {
+  const v = [...values].sort((a, b) => a - b);
+  const at = (q) => {
+    const i = (v.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+    return v[lo] + (v[hi] - v[lo]) * (i - lo);
+  };
+  const [low, high] = v.length < 3 ? [v[0], v[v.length - 1]] : [at(0.25), at(0.75)];
+  return [Math.round(at(0.5)), { low: Math.round(low), high: Math.round(high) }];
+}
+
 function prediction(g) {
   const ev = saleEvents(g.history);
   if (noPcHistory(g) || ev.length < 2) {
     return {
-      game_id: g.game_id, avg_sale_interval_days: null, next_sale_expected: null, expected_discount_pct: null,
+      game_id: g.game_id, median_sale_interval_days: null, sale_interval_days_range: null, next_sale_window: null,
+      median_discount_pct: null, discount_pct_range: null,
       confidence: 'insufficient_data', basis: '가격 이력이 부족해 예측하기 어려워요.',
     };
   }
   const starts = ev.map((e) => new Date(e.start).getTime());
   const gaps = starts.slice(1).map((s, i) => (s - starts[i]) / 86400000);
-  const avg = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 60;
-  const last = starts[starts.length - 1];
-  let next = new Date(last + avg * 86400000);
-  if (next < NOW) next = new Date(NOW.getTime() + 14 * 86400000);
-  const avgPct = ev.length ? Math.round(ev.reduce((a, e) => a + e.max, 0) / ev.length) : 30;
+  const [interval, intervalRange] = medianAndRange(gaps);
+  const [pct, pctRange] = medianAndRange(ev.map((e) => e.max));
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const last = starts[starts.length - 1], today = day(NOW.getTime());
+  let start = day(last + intervalRange.low * 86400000), end = day(last + intervalRange.high * 86400000);
+  if (end < today) { start = today; end = day(NOW.getTime() + 14 * 86400000); }
+  if (start < today) start = today;
   return {
-    game_id: g.game_id, avg_sale_interval_days: avg, next_sale_expected: next.toISOString().slice(0, 10),
-    expected_discount_pct: avgPct, confidence: ev.length >= 8 ? 'high' : ev.length >= 4 ? 'medium' : 'low',
+    game_id: g.game_id, median_sale_interval_days: interval, sale_interval_days_range: intervalRange,
+    next_sale_window: { start, end }, median_discount_pct: pct, discount_pct_range: pctRange,
+    confidence: ev.length >= 8 ? 'high' : ev.length >= 4 ? 'medium' : 'low',
     basis: `최근 2년 할인 ${ev.length}회 기준`,
   };
 }

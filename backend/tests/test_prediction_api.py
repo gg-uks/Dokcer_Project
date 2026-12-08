@@ -34,6 +34,10 @@ def _sales(*events):
     return rows
 
 
+def _day(from_now):
+    return (NOW + timedelta(days=from_now)).date().isoformat()
+
+
 def _pred(client):
     r = client.get("/api/games/119133/prediction")
     assert r.status_code == 200
@@ -47,9 +51,11 @@ def test_prediction_interval_next_date_and_discount(env) -> None:
     body = _pred(client)
     assert body == {
         "game_id": 119133,
-        "avg_sale_interval_days": 60,
-        "next_sale_expected": (NOW - timedelta(days=30) + timedelta(days=60)).date().isoformat(),
-        "expected_discount_pct": 45,
+        "median_sale_interval_days": 60,
+        "sale_interval_days_range": {"low": 60, "high": 60},
+        "next_sale_window": {"start": _day(30), "end": _day(30)},
+        "median_discount_pct": 45,
+        "discount_pct_range": {"low": 40, "high": 50},
         "confidence": "low",
         "basis": "최근 2년 할인 2회 기준",
     }
@@ -60,8 +66,27 @@ def test_prediction_past_expected_date_falls_back_to_two_weeks(env) -> None:
     with seed(engine) as s:
         s.add_all(_sales((300, 40), (240, 40)))  # 예상일(180일 전)이 이미 지났다
     body = _pred(client)
-    assert body["avg_sale_interval_days"] == 60
-    assert body["next_sale_expected"] == (NOW + timedelta(days=14)).date().isoformat()
+    assert body["median_sale_interval_days"] == 60
+    assert body["next_sale_window"] == {"start": _day(0), "end": _day(14)}
+
+
+def test_prediction_uses_median_and_quartile_range(env) -> None:
+    client, engine, _ = env
+    with seed(engine) as s:  # 간격 30, 40, 50, 200일 → 평균 80, 중앙값 45
+        s.add_all(_sales((330, 20), (300, 30), (260, 40), (210, 50), (10, 90)))
+    body = _pred(client)
+    assert body["median_sale_interval_days"] == 45
+    assert body["sale_interval_days_range"] == {"low": 38, "high": 88}
+    assert body["median_discount_pct"] == 40
+    assert body["discount_pct_range"] == {"low": 30, "high": 50}
+    assert body["next_sale_window"] == {"start": _day(28), "end": _day(78)}
+
+
+def test_prediction_window_start_is_not_in_the_past(env) -> None:
+    client, engine, _ = env
+    with seed(engine) as s:  # 간격 20, 100일 → 20일 뒤(과거) ~ 100일 뒤(미래)
+        s.add_all(_sales((170, 40), (150, 40), (50, 40)))
+    assert _pred(client)["next_sale_window"] == {"start": _day(0), "end": _day(50)}
 
 
 @pytest.mark.parametrize(("count", "confidence"), [(2, "low"), (4, "medium"), (8, "high")])
@@ -84,9 +109,11 @@ def test_prediction_ignores_sales_older_than_2_years(env) -> None:
 def test_prediction_insufficient_cases(env) -> None:
     client, engine, _ = env
     expected_null = {
-        "avg_sale_interval_days": None,
-        "next_sale_expected": None,
-        "expected_discount_pct": None,
+        "median_sale_interval_days": None,
+        "sale_interval_days_range": None,
+        "next_sale_window": None,
+        "median_discount_pct": None,
+        "discount_pct_range": None,
         "confidence": "insufficient_data",
     }
     # 이력 없음

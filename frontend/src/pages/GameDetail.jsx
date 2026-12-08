@@ -229,6 +229,10 @@ function Head({ g, user, wished0 }) {
   );
 }
 
+// 범위 표시: 양끝이 같으면 값 하나만
+const span = (r, unit) => (r.low === r.high ? `${r.low}${unit}` : `${r.low}~${r.high}${unit}`);
+const dateWindow = (w) => (w.start === w.end ? dateKST(w.start) : `${dateKST(w.start)} ~ ${dateKST(w.end)}`);
+
 function Timing({ id }) {
   const t = useAsync(() => api.timing(id), [id]);
   const p = useAsync(() => api.prediction(id), [id]);
@@ -254,10 +258,14 @@ function Timing({ id }) {
             <p className="muted">할인 예측: {d.basis}</p>
           ) : (
             <div className="predict">
-              <span>📅 다음 할인 예상 <b>{dateKST(d.next_sale_expected)}</b></span>
-              <span>예상 할인율 <b>{d.expected_discount_pct}%</b></span>
-              <span>평균 {d.avg_sale_interval_days}일 간격</span>
-              <small className="muted">{d.basis} · 신뢰도 {{ low: '낮음', medium: '보통', high: '높음' }[d.confidence]}</small>
+              <span>📅 다음 할인 예상 <b>{dateWindow(d.next_sale_window)}</b></span>
+              <span>예상 할인율 <b>{span(d.discount_pct_range, '%')}</b> (보통 {d.median_discount_pct}%)</span>
+              <span>할인 간격 {span(d.sale_interval_days_range, '일')} (보통 {d.median_sale_interval_days}일)</span>
+              <small className="muted">
+                {d.confidence === 'low'
+                  ? d.basis.replace(/ 기준$/, '뿐이라 신뢰도 낮음')
+                  : `${d.basis} · 신뢰도 ${d.confidence === 'high' ? '높음' : '보통'}`}
+              </small>
             </div>
           )
         )}

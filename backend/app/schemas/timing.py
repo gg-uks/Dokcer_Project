@@ -17,11 +17,23 @@ class TimingOut(BaseModel):
     sale_count_2y: int | None
 
 
+class IntRange(BaseModel):
+    low: int
+    high: int
+
+
+class DateWindow(BaseModel):
+    start: str  # YYYY-MM-DD (UTC)
+    end: str
+
+
 class PredictionOut(BaseModel):
     game_id: int
     # 이력이 부족하면(confidence = "insufficient_data") 값 필드는 null
-    avg_sale_interval_days: int | None
-    next_sale_expected: str | None  # YYYY-MM-DD (UTC)
-    expected_discount_pct: int | None
+    median_sale_interval_days: int | None
+    sale_interval_days_range: IntRange | None
+    next_sale_window: DateWindow | None
+    median_discount_pct: int | None
+    discount_pct_range: IntRange | None
     confidence: Literal["high", "medium", "low", "insufficient_data"]
     basis: str

@@ -267,6 +267,9 @@ async def _request_path(client: httpx.AsyncClient, d: Diagnosis) -> None:
         ("valkey", "Valkey"),
         ("es", "Elasticsearch"),
     ):
+        if key in {x.strip() for x in s.path_skip.split(",")}:
+            path.append(Item(label, NA, "점검 제외 (이 환경에 없음 · PATH_SKIP)"))
+            continue
         states = [body.get(key) for _, body in alive if body.get(key)]
         if not states:
             path.append(Item(label, NA, "확인 불가 (응답한 백엔드 없음)"))

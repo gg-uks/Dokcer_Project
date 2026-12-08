@@ -100,3 +100,13 @@ def test_backend_down_is_critical(monkeypatch: pytest.MonkeyPatch) -> None:
     d = asyncio.run(diagnose.run())
     backend = next(i for i in d.request_path if i.name == "백엔드")
     assert backend.status == diagnose.CRIT and Proposal("restart", "api") in d.proposals
+
+
+def test_path_skip_marks_es_excluded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH_SKIP", "es")
+    get_settings.cache_clear()
+    monkeypatch.setattr(diagnose.prom, "instant", _fake_prom({}))
+    monkeypatch.setattr(diagnose, "_get", _health(200, HEALTHY | {"es": "down"}))
+    d = asyncio.run(diagnose.run())
+    es = next(i for i in d.request_path if i.name == "Elasticsearch")
+    assert es.status == diagnose.NA and not any("Elasticsearch" in f for f in d.findings)

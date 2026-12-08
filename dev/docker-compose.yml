@@ -278,6 +278,7 @@ services:
       PATH_FRONT_URL: http://gateway/nginx-health
       PATH_BACKENDS: ${PATH_BACKENDS:-api}
       PATH_KAFKA_BROKERS: "1"                   # dev Kafka 는 1대
+      PATH_SKIP: ${PATH_SKIP:-es}               # 기본 프로필엔 ES 가 없다. --profile search 면 .env 에 PATH_SKIP= (빈 값)
       STATUS_REPORT_MIN: ${STATUS_REPORT_MIN:-0}
       MARIADB_USER: ${DB_USER:-gamenuri_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:-gamenuri_dev}

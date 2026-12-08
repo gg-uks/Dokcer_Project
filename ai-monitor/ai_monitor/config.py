@@ -52,6 +52,8 @@ class MonitorSettings(Settings):
     # 각 백엔드의 /api/health 를 불러 DB · Valkey · ES 연결까지 본다
     path_backends: str = "user-svc,game-svc,price-svc,review-svc,event-svc"
     path_backend_port: int = 8000
+    # 이 환경에 일부러 없는 의존 서비스 (db_read · valkey · es 중, 쉼표). 점검에서 '제외'로 표시
+    path_skip: str = ""
     path_kafka_brokers: int = 3  # 정상 브로커 수
     # 이 간격(분)마다 '정상 작동 중' 상태 보고 (0 이면 끔)
     # 이상이 있으면 간격과 상관없이 Prometheus 경보로 온다

@@ -16,5 +16,5 @@ $C -XPUT "$ES/_enrich/policy/users-name" \
 for p in games-name users-name; do
   $C -XPOST "$ES/_enrich/policy/$p/_execute?wait_for_completion=true" >/dev/null
 done
-$C -XPUT "$ES/_ingest/pipeline/clickstream" -d @/infra/elk/clickstream-pipeline.json >/dev/null
+$C -XPUT "$ES/_ingest/pipeline/clickstream-game-name" -d @/infra/elk/clickstream-pipeline.json >/dev/null
 echo "✔ ES 준비 끝 (인덱스 4 · 템플릿 · enrich 2 · 파이프라인)"

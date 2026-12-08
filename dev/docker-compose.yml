@@ -161,7 +161,7 @@ services:
       retries: 30
     networks:
       dev: { aliases: [elk] }
-    profiles: [search]
+    profiles: [search, reviews]
     restart: unless-stopped
 
   es-init:                                      # 인덱스 · 템플릿 · enrich · clickstream 파이프라인 (post-deploy 3단계)
@@ -170,7 +170,7 @@ services:
     volumes: ["./scripts:/scripts:ro", "../infra:/infra:ro"]
     depends_on: { elasticsearch: { condition: service_healthy } }
     networks: [dev]
-    profiles: [search]
+    profiles: [search, reviews]
     restart: "no"
 
   kibana:
@@ -194,7 +194,7 @@ services:
       retries: 30
     networks:
       dev: { aliases: [mongodb-pr] }
-    profiles: [pipeline]
+    profiles: [pipeline, reviews]
     restart: unless-stopped
 
   mongo-init:                                   # rs0(1대) · 인덱스 · (덤프 있으면) mongorestore
@@ -203,8 +203,22 @@ services:
     volumes: ["./scripts:/scripts:ro", "../infra/mongodb:/infra:ro", "./dump:/dump:ro"]
     depends_on: { mongo: { condition: service_healthy } }
     networks: [dev]
-    profiles: [pipeline]
+    profiles: [pipeline, reviews]
     restart: "no"
+
+  # ───────────────────────── --profile reviews (리뷰 목록: MongoDB → ES)
+  monstache:                                    # MongoDB → ES (리뷰 · 게임) · 설정은 운영과 같은 파일
+    image: rwynn/monstache:6.8.0
+    entrypoint: ["/bin/monstache", "-f", "/config/monstache.toml"]
+    environment:
+      MONSTACHE_MONGO_URL: mongodb://mongodb-pr:27017/?replicaSet=rs0
+    volumes: ["../deploy/config/monstache/monstache.toml:/config/monstache.toml:ro"]
+    depends_on:
+      es-init: { condition: service_completed_successfully }
+      mongo-init: { condition: service_completed_successfully }
+    networks: [dev]
+    profiles: [reviews]
+    restart: unless-stopped
 
   kafka:                                        # 브로커 1대 (운영 5대 → 개발 1대 · 이름은 kafka1~3 모두 이걸 가리킴)
     image: apache/kafka:3.8.0

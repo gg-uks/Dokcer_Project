@@ -1,6 +1,6 @@
 // 화면에서 쓰는 선 아이콘. 글자 색(currentColor)과 글자 크기를 따라간다.
 const PATHS = {
-  chat: 'M4 5h16v11H10l-5 4v-4H4z',
+  chat: 'M12 8V4M11 3.5h2M5 8h14v12H5zM2 12v4M22 12v4M9 12v1.5M15 12v1.5M9 17h6',
   close: 'M6 6l12 12M18 6L6 18',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',

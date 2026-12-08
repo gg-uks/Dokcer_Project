@@ -2,7 +2,7 @@
 
 ## 결정 및 제약
 - 기존 Python/React 기능과 DB/파이프라인 보존, 같은 이미지로 Compose 및 Swarm을 비교한다.
-- 신규 설계도 기준 Ubuntu 24.04, PC-A/B, 10.4.x underlay, 6개 서비스망. app2는 물리 장애 분산을 위해 PC-A로 이동 (팀 승인 및 자원 확인 필요).
+- 신규 설계도 기준 Ubuntu 24.04, PC-A/B, 192.168.56.x underlay, 6개 서비스망. app2는 물리 장애 분산을 위해 PC-A로 이동 (팀 승인 및 자원 확인 필요).
 - Manager 3개는 2:1 배치. 물리 PC 2대만으로 양쪽 PC 장애에 모두 견디는 Raft quorum은 불가능. PC-B 장애 시 quorum 상실. HAProxy, MariaDB primary, Valkey 및 ES 단일 인스턴스도 SPOF.
 - CIDR은 제안값; 실제 LAN/VPN 경로 및 VirtualBox NIC 충돌 여부 확인 후 확정. 성능 수치는 아직 미측정.
 
@@ -16,28 +16,30 @@
 | mon | 172.20.4.0/24 | 10.11.4.0/24 | yes | 1400 encrypted |
 | egress | 172.20.5.0/24 | 10.11.5.0/24 | no | 1450 |
 각 서비스망 gateway .1, MTU는 실측 후 확정. ingress는 10.11.254.0/24 예약, host publish 사용. docker0 172.17.0.0/16 및 docker_gwbridge 172.18.0.0/16 후보 (실제 inspect 확인), 자동 로컬 bridge pool은 별도 충돌 없는 대역으로 지정.
-PC-A 10.4.1.0/24 gw .254; PC-B 10.4.2.0/24 gw .254. PC 간 정적 라우팅, 상호 NAT 금지. 외부 공유기 WAN IP 및 next hop 미확정.
+VM 망은 VirtualBox host-only 192.168.56.0/24를 PC별 /25로 나눈다: PC-A 192.168.56.0/25 (gw-a .126, Windows 어댑터 .1), PC-B 192.168.56.128/25 (gw-b .254, Windows 어댑터 .129). 마스크 255.255.255.128, host-only DHCP 끔. PC 간 정적 라우팅(gw-a: 192.168.56.128/25 via 192.168.0.243 · gw-b: 192.168.56.0/25 via 192.168.0.242), 상호 NAT 금지.
+강의실 LAN (4팀 192.168.0.240~249): PC-A Windows .240 · PC-B Windows .241 · gw-a .242 · gw-b .243(Swarm 입구) · .244(Single 입구, gw-b 보조 주소) · .245~.249 예비. 공유기 주소 미확정.
+Single(node0)과 Swarm은 동시에 운영한다: 입구 IP 분리, node0은 Swarm에 join하지 않음.
 | Host | IP | PC | Role |
 |---|---|---|---|
-| node0 | 10.4.2.10 | B | Compose only |
-| mgr1 | 10.4.2.11 | B | manager drain |
-| mgr2 | 10.4.2.12 | B | manager drain |
-| mgr3 | 10.4.1.11 | A | manager drain |
-| app1 | 10.4.2.21 | B | app worker |
-| app2 | 10.4.1.22 | A | app worker |
-| data1 | 10.4.2.31 | B | data worker |
-| data2 | 10.4.2.32 | B | data worker |
-| data3 | 10.4.1.31 | A | data worker |
-| mon1 | 10.4.1.41 | A | monitoring worker |
-| devops | 10.4.1.10 | A | Harbor/Gitea/CI |
-| backup | 10.4.1.20 | A | SSH backup |
+| node0 | 192.168.56.138 | B | Compose only (Swarm과 동시 운영 · 입구 192.168.0.244) |
+| mgr1 | 192.168.56.139 | B | manager drain |
+| mgr2 | 192.168.56.140 | B | manager drain |
+| mgr3 | 192.168.56.11 | A | manager drain |
+| app1 | 192.168.56.149 | B | app worker |
+| app2 | 192.168.56.22 | A | app worker |
+| data1 | 192.168.56.159 | B | data worker |
+| data2 | 192.168.56.160 | B | data worker |
+| data3 | 192.168.56.31 | A | data worker |
+| mon1 | 192.168.56.41 | A | monitoring worker |
+| devops | 192.168.56.10 | A | Harbor/Gitea/CI |
+| backup | 192.168.56.20 | A | SSH backup |
 
 ## Firewall allowlist (new connection, established/related return permitted)
 | Source | Destination | Protocol/port | Purpose |
 |---|---|---|---|
-| user | edge HAProxy | TCP 443; optional 80 redirect | public web |
-| HAProxy exact source IP | node0 | TCP 8081,8082 | Compose |
-| HAProxy exact source IP | app1/app2 | TCP 8080 | Swarm host publish |
+| user | edge HAProxy 192.168.0.243 (Swarm) · 192.168.0.244 (Single) | TCP 443; optional 80 redirect | public web |
+| HAProxy 192.168.56.254 | node0 192.168.56.138 | TCP 8081,8082 | Compose |
+| HAProxy 192.168.56.254 | app1 192.168.56.149 · app2 192.168.56.22 | TCP 8080 | Swarm host publish |
 | admin CIDR | bastion | TCP 22 | management |
 | bastion | selected VM | TCP 22 | SSH |
 | CI runner | manager | TCP 22 | deploy |

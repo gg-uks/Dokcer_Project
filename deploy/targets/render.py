@@ -11,20 +11,24 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "targets"
 DOMAIN = ("user", "game", "price", "review", "event")
 NAMES = ("front", "back", "kafka", "db", "mon", "egress")
+# VM 주소: host-only 192.168.56.0/24 를 PC 별 /25 로 (docs/container-network-security.md)
+#   PC-A 192.168.56.0/25 · PC-B 192.168.56.128/25 (= PC-A 번호 + 128) · gw-a .126 · gw-b .254
+# node0 = Compose(Single) 전용 · Swarm 과 동시 운영 (입구 IP 분리: haproxy.cfg)
+NODE0 = "192.168.56.138"
 NODES = {
-    "mgr1": "10.4.2.11",
-    "mgr2": "10.4.2.12",
-    "mgr3": "10.4.1.11",
-    "app1": "10.4.2.21",
-    "app2": "10.4.1.22",
-    "data1": "10.4.2.31",
-    "data2": "10.4.2.32",
-    "data3": "10.4.1.31",
-    "mon1": "10.4.1.41",
-    "devops": "10.4.1.10",
-    "backup": "10.4.1.20",
-    "gw-a": "10.4.1.254",
-    "gw-b": "10.4.2.254",
+    "mgr1": "192.168.56.139",
+    "mgr2": "192.168.56.140",
+    "mgr3": "192.168.56.11",
+    "app1": "192.168.56.149",
+    "app2": "192.168.56.22",
+    "data1": "192.168.56.159",
+    "data2": "192.168.56.160",
+    "data3": "192.168.56.31",
+    "mon1": "192.168.56.41",
+    "devops": "192.168.56.10",
+    "backup": "192.168.56.20",
+    "gw-a": "192.168.56.126",
+    "gw-b": "192.168.56.254",
 }
 PIN = {
     "kafka1": "data1",
@@ -176,9 +180,9 @@ def render(mode):
         out["networks"][key] = net
     # Front is the sole application publish; operator UIs are private.
     if compose:
-        services["frontend"]["ports"] = ["10.4.2.10:8081:80"]
+        services["frontend"]["ports"] = [NODE0 + ":8081:80"]
         services["frontend2"] = copy.deepcopy(services["frontend"])
-        services["frontend2"]["ports"] = ["10.4.2.10:8082:80"]
+        services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
         services["grafana"]["ports"] = ["127.0.0.1:3000:3000"]
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
         out.pop("version", None)
@@ -209,7 +213,7 @@ def render(mode):
     prom = yaml.safe_load((ROOT / "config/prometheus/prometheus.yml").read_text())
     for job in prom["scrape_configs"]:
         if job["job_name"] == "node":
-            hosts = {"node0": "10.4.2.10"} if compose else NODES
+            hosts = {"node0": NODE0} if compose else NODES
             job["static_configs"] = [
                 {"targets": [ip + ":9100"], "labels": {"instance": name}}
                 for name, ip in hosts.items()

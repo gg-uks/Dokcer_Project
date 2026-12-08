@@ -6,7 +6,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
-REGISTRY="${REGISTRY:-registry.gamenuri.store}"
+REGISTRY="${REGISTRY:-harbor.gamenuri.internal:8443}"
 VAULT=./.secrets                       # 생성한 비밀번호 사본 (post-deploy.sh 가 계정 만들 때 씀) — 커밋 금지
 mkdir -p "$VAULT" && chmod 700 "$VAULT"
 
@@ -75,6 +75,6 @@ if [[ ! -f .env ]]; then
   echo "   .env 생성 (KAFKA_CLUSTER_ID=$CID) — GOOGLE_CLIENT_ID · AI_MODEL 등 빈 값을 채울 것"
 fi
 
-echo "▶ 4. Harbor 로그인 (robot 계정 · 노드가 이미지를 받을 때 --with-registry-auth 로 전달)"
+echo "▶ 4. Harbor 로그인 (robot\$gamenuri+deploy · 노드가 이미지를 받을 때 --with-registry-auth 로 전달)"
 docker login "$REGISTRY"
 echo "✔ 다음: ./deploy.sh <git-sha>  →  ./post-deploy.sh"

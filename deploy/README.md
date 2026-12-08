@@ -95,8 +95,8 @@ VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다
 ```bash
 # 0) 네트워크 · swarm · devops 준비            → network/README.md 5장, ../devops/README.md
 # 1) ES 이미지 (버전이 바뀔 때만)
-docker build -f deploy/docker/elasticsearch.Dockerfile -t registry.gamenuri.store/gamenuri/elasticsearch:8.19.25 .
-docker push registry.gamenuri.store/gamenuri/elasticsearch:8.19.25
+docker build -f deploy/docker/elasticsearch.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.25 .
+docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.25
 # 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/deploy.yml)
 # 3) manager app1 에서
 cd /opt/game-nuri/repo/deploy

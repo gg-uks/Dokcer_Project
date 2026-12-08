@@ -13,7 +13,7 @@
 - Docker Desktop (Windows 는 **WSL2 Ubuntu 터미널**에서 실행 · 레포도 WSL 안에 clone) · 메모리 4GB(기본) ~ 8GB(전부)
 - 처음 1번:
 ```bash
-git clone https://github.com/gg-uks/Dokcer_Project.git && cd Dokcer_Project
+git clone https://git.gamenuri.internal:3000/gamenuri/docker-project.git && cd docker-project   # 내부 CA 신뢰 등록 먼저
 cp dev/.env.example dev/.env          # 키는 비워 둬도 뜬다
 # 덤프 압축을 dev/dump/ 에 풀기 (예: unzip ~/gamenuri-migration.zip -d dev/dump/)
 ```

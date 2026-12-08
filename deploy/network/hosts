@@ -9,4 +9,4 @@
 10.0.2.11   data1        # swarm worker (쓰기 원본 DB)
 10.0.2.12   data2        # swarm MANAGER
 10.0.2.13   ops          # swarm MANAGER
-10.0.2.20   devops registry.gamenuri.store git.gamenuri.store   # swarm 밖 · Gitea · Harbor · CI runner
+192.168.56.10   devops harbor.gamenuri.internal git.gamenuri.internal   # swarm 밖 · Gitea · Harbor · CI runner

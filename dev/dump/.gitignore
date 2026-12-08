@@ -1,0 +1,4 @@
+# 덤프는 Git 에 올리지 않는다 (개인정보 · 용량)
+*
+!.gitignore
+!README.md

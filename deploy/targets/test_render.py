@@ -1,0 +1,34 @@
+import unittest
+
+from render import render
+
+
+class NetworkPolicyTest(unittest.TestCase):
+    def test_modes(self):
+        for mode in ("compose", "swarm"):
+            with self.subTest(mode=mode):
+                spec, prom, jobs = render(mode)
+                services = spec["services"]
+                self.assertNotIn("swarm-cronjob", services)
+                self.assertIn("backup", jobs)
+                self.assertEqual(len(spec["networks"]), 6)
+                self.assertTrue(spec["networks"]["db-net"]["internal"])
+                self.assertNotIn("db-net", services["frontend"]["networks"])
+                self.assertNotIn("ports", services["mariadb-pr"])
+                self.assertNotIn("ports", services["event-svc"])
+                self.assertIn("egress-net", services["ai-monitor"]["networks"])
+                if mode == "compose":
+                    self.assertNotIn("deploy", services["frontend"])
+                    self.assertIn("frontend2", services)
+                    self.assertEqual(services["backup"]["profiles"], ["jobs"])
+                    self.assertEqual(services["mongodb-pr"]["secrets"][1]["source"], "mongo_keyfile_restricted")
+                    self.assertEqual(services["grafana"]["ports"], ["127.0.0.1:3000:3000"])
+                else:
+                    self.assertEqual(services["frontend"]["ports"][0]["mode"], "host")
+                    self.assertEqual(services["frontend"]["deploy"]["update_config"]["order"], "stop-first")
+                    self.assertEqual(spec["networks"]["kafka-net"]["driver_opts"]["encrypted"], "true")
+                    self.assertEqual(services["backup"]["deploy"]["placement"]["constraints"], ["node.hostname == data3"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,49 @@
+# 겜누리: Compose / Swarm 운영 후보 (Network & DevSecOps)
+
+상태: 설계 및 설정 초안. 기존 main 배포 경로는 유지한다. 실제 VM에서 검증 후 전환한다.
+기존 서비스 카탈로그를 그대로 사용하고 `render.py`가 배포 대상별 설정을 생성한다.
+새 주소/노드 설계는 `../../docs/container-network-security.md` 참고.
+
+## 공통 준비
+- Ubuntu 24.04 VM, Docker Engine iptables backend, Compose v2, Python venv, openssl.
+- 물리망/VM/NIC 주소 및 정적 라우팅은 팀 승인 후 구성. 기존 Rocky Linux용 node.sh/gateway.sh를 새 주소에 그대로 실행하지 않는다.
+- 별도 테스트 VM에서 `sudo sysctl -w vm.max_map_count=262144` 설정.
+- 기존 Dockerfile의 이미지 8개를 동일 TAG로 빌드하거나 Harbor에서 pull. 기존 `deploy/local/local-up.sh`의 빌드 목록 참고 (스크립트 전체를 실행하면 Swarm이 생성됨).
+- 생성 파일은 Git에서 제외. `python3 -m venv .venv; . .venv/bin/activate; pip install -r deploy/targets/requirements.txt` 후:
+
+```sh
+python deploy/targets/render.py compose
+python deploy/targets/render.py swarm
+python -m unittest discover -s deploy/targets -p 'test_*.py'
+```
+
+## Compose (node0: 10.4.2.10)
+```sh
+# deploy/.env.example을 deploy/.env.compose로 복사하고 이미지/외부 주소를 채움.
+# 로컬 빌드라면 REGISTRY=local, HUB=docker.io, TAG=dev.
+# KAFKA_CLUSTER_ID, CADVISOR_IMAGE, ES_VERSION, MONGO_EXPORTER_URI 필수.
+# secrets 및 초기화 절차는 아래 참고.
+sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml config --quiet
+sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml up -d
+sudo COMPOSE=1 ./deploy/post-deploy.sh
+```
+
+비밀 생성: `sudo python3 deploy/targets/prepare-compose-secrets.py` (PyYAML 불필요). `deploy/.secrets-compose/` 아래에 기존 `deploy/setup-swarm.sh`가 정의하는 같은 이름의 비밀 파일 26개와 초기화 계정 비밀번호를 준비한다. Compose는 Swarm secret과 달리 호스트 파일 bind mount이므로 호스트 디스크 암호화 및 파일 ACL이 필요하다. 일반 secret은 컨테이너의 비root 사용자도 읽을 수 있게 모드 0444, 상위 디렉터리는 0700. Mongo keyfile 복제본 `mongo_keyfile_restricted`은 UID:GID 999:999 / 0400, ES 비밀번호 복제본 `es_elastic_password_restricted`은 1000:0 / 0400. 원본 `mongo_keyfile` 및 ES 원본은 초기화 및 다른 서비스에 필요. 사용자 namespace remap 환경은 UID 매핑 검증 필요. `prepare-compose-secrets.py` 참고. 비밀을 CLI/로그에 출력하지 않는다.
+- frontend 2개는 8081/8082; HAProxy만 접근 허용. Grafana/Kibana는 루프백 포트 + SSH 터널.
+- 기존 Compose 프로젝트와 이름이 겹치지 않게 별도 project name/volume 사용.
+- backup-store 볼륨에 .backup-store 표식 생성 후 백업 실행 및 별도 서버로 전송.
+- 운영 초기화 성공 이후에만 생성된 cron을 지정 호스트에 등록. 수집기 및 백업은 `run-job.sh compose <service>`로 수동 검증.
+
+## Swarm (Manager 3 / Worker 6)
+- 새 설치에서만 `docker swarm init --advertise-addr 10.4.2.11 --default-addr-pool 10.11.0.0/16 --default-addr-pool-mask-length 24` (ingress 주소가 서비스망과 겹치지 않도록 서비스 배포 전 확인/재생성: 10.11.254.0/24).
+- Manager: mgr1, mgr2, mgr3. Worker: app1/app2/data1/data2/data3/mon1. 노드 hostname 일치 필요.
+- manager는 drain, app1/app2에 role=app, 각각 zone=b/a 라벨 설정. 나머지는 hostname 배치 고정. 기존 setup-swarm.sh의 label 단계는 이 토폴로지에 사용하지 않는다.
+- Swarm secrets 26개는 기존 setup-swarm.sh의 secret 생성 절차로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
+- data3에서 /srv/gamenuri/backup 생성 및 .backup-store 표식, 디스크 마운트 확인. 호스트 rsync는 별도 제한된 SSH 계정으로 backup VM에 전송. NFS 사용하지 않음.
+- 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
+- `TARGET_V2=1 ./deploy/deploy.sh <git-sha>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
+- HAProxy는 targets/haproxy.cfg 후보 사용 (Compose이면 default_backend를 web_compose로 변경). 기존 gateway 설정 자동 수정하지 않음.
+- manager drain으로 cAdvisor는 worker에서만 실행; manager node-exporter는 호스트에서 제공.
+
+## 전환 금지 조건
+CIDR 충돌, 실제 포트 차단 실패, Mongo/ES secret 접근 오류, DB 초기화 실패, 리소스 부족, 스케줄러 중복 실행, 백업 복원 미검증 시 main 배포 금지. 이 후보는 운영과 동시에 같은 호스트에서 올리지 않는다. Swarm stack 이름은 기존과 동일하므로 기존 환경에 적용하면 서비스 변경이 발생한다. 빈 클러스터에서 먼저 검증한다.

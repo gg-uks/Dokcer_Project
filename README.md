@@ -12,6 +12,9 @@
 | 모니터링 | Prometheus · Alertmanager · Grafana · **AI 모니터(ai-monitor)**: 경보를 Gemini로 해석해 Slack 전송 |
 | 검증 | 단일 노드 Swarm(VM)에 전체 스택 배포 · 자동 점검 `smoke-test.sh` |
 
+
+> **신규 네트워크/DevSecOps 운영 후보:** [Compose·Swarm 배포 분리](deploy/targets/README.md) · [IPAM/포트/보안 명세](docs/container-network-security.md). 기존 아래 배포 절차는 기존 토폴로지 기준이며, 신규 후보는 VM 검증 후 전환한다.
+
 ---
 
 ## 1. 전체 구성

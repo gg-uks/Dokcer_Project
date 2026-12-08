@@ -19,6 +19,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install ruff pytest
       - run: ruff check . && ruff format --check .
+      - name: Validate candidate network topology
+        run: |
+          pip install -r deploy/targets/requirements.txt
+          python -m unittest discover -s deploy/targets -p 'test_*.py'
       - name: pytest (.github/workflows/ci.yml 과 같은 방식 · 루트에서)
         run: |
           pip install -e shared
@@ -54,6 +58,11 @@ jobs:
             --cache-from $IMG:main \
             --label org.opencontainers.image.revision=${{ github.sha }} \
             -t $IMG:${{ github.sha }} -t $IMG:main .
+      - name: Trivy report (HIGH/CRITICAL including unfixed)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
+            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --exit-code 0 --severity HIGH,CRITICAL \
+            $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
@@ -73,7 +82,7 @@ jobs:
       - name: swarm 배포 (manager app1)
         run: |
           install -m 600 /dev/null /tmp/k && echo "${{ secrets.DEPLOY_SSH_KEY }}" > /tmp/k
-          ssh -i /tmp/k -o StrictHostKeyChecking=accept-new deploy@app1 \
+          ssh -i /tmp/k -o StrictHostKeyChecking=yes deploy@app1 \
             "cd /opt/game-nuri/repo && git fetch -q && git checkout -q ${{ github.sha }} && deploy/deploy.sh ${{ github.sha }}"
       - name: 수렴 확인 (5분 안에 전 서비스 replicas 맞으면 성공)
         run: |

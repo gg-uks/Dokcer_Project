@@ -20,7 +20,21 @@ from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from ai_monitor import actions, diagnose, llm, prom, report, slack, slack_ui, watch
+from ai_monitor import (
+    actions,
+    diagnose,
+    incidents,
+    llm,
+    logs,
+    ops,
+    pipeline,
+    prom,
+    qa,
+    report,
+    slack,
+    slack_ui,
+    watch,
+)
 from ai_monitor.config import get_settings
 
 log = logging.getLogger("ai_monitor")
@@ -121,13 +135,15 @@ def _merge(*groups: list[actions.Proposal]) -> list[actions.Proposal]:
     return out[:5]
 
 
-async def _ai_once(key: str, prompt: str, metrics: dict[str, str]) -> dict | None:
+async def _ai_once(
+    key: str, prompt: str, metrics: dict[str, str], log_text: str = ""
+) -> dict | None:
     """같은 key 는 쿨다운 안에 AI 를 다시 부르지 않는다 (CLAUDE.md AI 원칙)."""
     if time.time() - _last_ai.get(key, 0) <= get_settings().ai_cooldown_min * 60:
         return None
     _last_ai[key] = time.time()
     _stats["ai_calls"] += 1
-    ai = await llm.analyze(prompt, metrics)
+    ai = await llm.analyze(prompt, metrics, log_text)
     if ai is None:
         _stats["ai_fail"] += 1
     return ai
@@ -165,6 +181,21 @@ async def handle_resolved(group: list[dict]) -> None:
         await send(text, [], alerts[0].get("fingerprint", ""), resolved=True)
         for a in alerts[1:]:  # 같은 스레드를 쓰던 나머지 기록도 지운다
             slack_ui.forget(a.get("fingerprint", ""))
+        for a in alerts:  # ① 장애 기록을 닫고 보고서
+            if inc := incidents.close(f"alert:{a.get('fingerprint', '')}", text):
+                asyncio.create_task(post_incident_report(inc))
+
+
+async def post_incident_report(inc: dict) -> None:
+    """복구된 장애의 보고서를 처음 경보 스레드에 단다 (INCIDENT_REPORT=false 면 기록만)."""
+    if not get_settings().incident_report:
+        return
+    try:
+        md, path = await incidents.report(inc)
+        note = f"\n_저장: {path} · GET /incidents/{inc['id']}_" if path else ""
+        await send(incidents.slack_text(md)[:3800] + note, [], thread_ts=inc.get("thread_ts"))
+    except Exception as e:  # noqa: BLE001
+        print(f"[incident] 보고서 실패 {type(e).__name__}: {e}")
 
 
 async def handle_alert(a: dict) -> None:
@@ -183,7 +214,11 @@ async def handle_group(group: list[dict]) -> None:
     d = await diagnose.run()
     extra = await prom.snapshot(prom.queries_for_alert(lb), base=False)
     text_in = "\n\n".join(alert_text(g) for g in group[:5])
-    ai = await _ai_once(fps[0] or lb.get("alertname", ""), text_in, d.as_metrics() | extra)
+    # ② 경보 라벨 · 점검이 가리키는 서비스의 최근 오류 로그 (가려서)
+    log_text = await logs.collect(logs.suspects(lb, d.proposals))
+    ai = await _ai_once(
+        fps[0] or lb.get("alertname", ""), text_in, d.as_metrics() | extra, log_text
+    )
     proposals = _merge(*(actions.propose(g.get("labels", {}), ai) for g in group), d.proposals)
     icon = "🚨" if any(g.get("labels", {}).get("severity") == "critical" for g in group) else "⚠️"
     many = f" ×{len(group)}" if len(group) > 1 else ""
@@ -198,6 +233,9 @@ async def handle_group(group: list[dict]) -> None:
         blocks=report.blocks(d, title, section, ai),
     )
     slack_ui.link_threads(fps[0], fps[1:])
+    key = f"alert:{fps[0]}"
+    incidents.open_incident(key, title, d.findings, ai)
+    incidents.link_thread(key, slack_ui.thread_of(fps[0]))
 
 
 async def post_status(thread_ts: str | None = None, prefix: str = "겜누리") -> diagnose.Diagnosis:
@@ -269,6 +307,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(daily_report_loop()),
         asyncio.create_task(status_loop()),
         asyncio.create_task(watch.loop()),  # 자동 감시: 이상 → 바로 알림, 복구 → ✅
+        asyncio.create_task(pipeline.loop()),  # ③ 데이터 파이프라인 이상 탐지
+        asyncio.create_task(ops.capacity_loop()),  # ⑥ 주간 용량 보고
     ]
     await slack_ui.start()
     yield
@@ -303,6 +343,84 @@ async def status_report() -> dict:
     """종합 점검을 Slack 으로 보낸다 (dev/scripts/status.sh)."""
     d = await post_status()
     return {"status": d.status, "headline": d.headline}
+
+
+# ── AI 추가 기능 (①~⑥) ──────────────────────────────────────────────
+
+
+@app.get("/incidents")
+async def incident_list() -> list[dict]:
+    """① 최근 장애 기록 (요약)."""
+    return [
+        {k: i[k] for k in ("id", "title", "started_at", "ended_at", "thread_ts")}
+        for i in incidents.recent()
+    ]
+
+
+@app.get("/incidents/{iid}", response_class=PlainTextResponse)
+async def incident_markdown(iid: str) -> str:
+    """① 장애 보고서 마크다운 (AI 없이 타임라인으로)."""
+    if not (inc := incidents.get(iid)):
+        raise HTTPException(status_code=404, detail="그런 장애 기록이 없음")
+    return incidents.to_markdown(inc, None)
+
+
+@app.post("/deploys")
+async def deploy(req: Request) -> dict:
+    """⑤ 배포 알림. CI 가 배포 직후 {"service": "price-svc", "version": "abc123"} 을 보낸다."""
+    try:
+        body = await req.json()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="JSON 이 아님") from e
+    service, version = str(body.get("service", "")), str(body.get("version", ""))[:40]
+    if service not in actions.services():
+        raise HTTPException(status_code=400, detail="ACTION_SERVICES 에 없는 서비스")
+    item = ops.record_deploy(service, version)
+    asyncio.create_task(ops.deploy_later(service, version))
+    return {"recorded": item, "compare_after_min": get_settings().deploy_compare_min}
+
+
+@app.get("/pipeline")
+async def pipeline_status() -> dict:
+    """③ 지금 파이프라인 점검 결과 (Slack 안 보냄 · 중복 거르기 없음)."""
+    return {
+        "anomalies": [
+            a.__dict__ | {"proposals": [p.value for p in a.proposals]}
+            for a in await pipeline.check()
+        ]
+    }
+
+
+@app.post("/pipeline/report")
+async def pipeline_report() -> dict:
+    """③ 파이프라인 점검 → Slack (이상이 없으면 🟢 한 줄)."""
+    found = await pipeline.check()
+    if not found:
+        await send("🟢 *데이터 파이프라인 정상* — 수집 · 정제 · 저장 이상 없음", [])
+        return {"anomalies": 0}
+    ai = await pipeline.interpret(found)
+    text, blocks = pipeline.render(found, ai)
+    proposals = list(dict.fromkeys(p for a in found for p in a.proposals))[:5]
+    await send(text, proposals, blocks=blocks)
+    return {"anomalies": len(found)}
+
+
+@app.post("/capacity/report")
+async def capacity_report() -> dict:
+    """⑥ 주간 용량 보고를 지금 보낸다."""
+    text, blocks = await ops.capacity_report()
+    await send(text, [], blocks=blocks)
+    return {"sent": True}
+
+
+@app.post("/ask")
+async def ask(req: Request) -> dict:
+    """④ 질문 응답 시험용 (Slack 멘션과 같은 처리, 결과를 JSON 으로)."""
+    try:
+        body = await req.json()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="JSON 이 아님") from e
+    return {"answer": await qa.answer(str(body.get("question", "")))}
 
 
 @app.get("/health")

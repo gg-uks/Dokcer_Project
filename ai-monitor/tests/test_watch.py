@@ -42,13 +42,37 @@ def test_tick_confirms_then_alerts_then_recovers(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(main, "send", fake_send)
     monkeypatch.setattr(main, "_ai_once", no_ai)
 
-    assert asyncio.run(watch.tick()) == ""  # 1번째: 확인 대기
-    assert asyncio.run(watch.tick()) == "alert"  # 2번 연속 → 알림
-    assert asyncio.run(watch.tick()) == ""  # 같은 상태 → 조용히
-    state["mem"] = OK
-    assert asyncio.run(watch.tick()) == "recovered"
-    assert sent[-1][1] is True and "정상 복구" in sent[-1][0]
-    assert len(sent) == 2
+    async def run_all() -> list[str]:
+        out = []
+        for n in range(4):
+            if n == 3:
+                state["mem"] = OK  # 4번째 점검에서 정상으로
+            out.append(await watch.tick())
+        await asyncio.sleep(0.05)  # 복구 후 보고서 작업이 끝날 때까지
+        return out
+
+    # 1번째: 확인 대기 → 2번째: 2번 연속이라 알림 → 3번째: 같은 상태라 조용히 → 4번째: 복구
+    assert asyncio.run(run_all()) == ["", "alert", "", "recovered"]
+    recovered = [t for t, resolved in sent if resolved]
+    assert len(recovered) == 1 and "정상 복구" in recovered[0]
+    # ① 복구되면 장애 보고서가 이어서 붙는다 (AI 없이 타임라인으로)
+    assert any("장애 보고서" in t for t, _ in sent)
+
+
+def test_crit_alerts_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_run() -> Diagnosis:
+        return Diagnosis(request_path=[Item("백엔드", CRIT, "0/1 응답")])
+
+    async def fake_send(*_a, **_k) -> None:  # noqa: ANN002, ANN003
+        return None
+
+    async def no_ai(*_a):  # noqa: ANN002, ANN202
+        return None
+
+    monkeypatch.setattr(diagnose, "run", fake_run)
+    monkeypatch.setattr(main, "send", fake_send)
+    monkeypatch.setattr(main, "_ai_once", no_ai)
+    assert asyncio.run(watch.tick()) == "alert"  # 🔴 는 첫 감지에 바로
 
 
 def test_alerts_grouped_into_one_message(monkeypatch: pytest.MonkeyPatch) -> None:

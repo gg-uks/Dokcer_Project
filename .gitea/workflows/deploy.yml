@@ -32,8 +32,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: 검사 (ruff · unittest · pytest, python:3.12 컨테이너 안에서)
         run: |
+          # pip 내려받기 캐시를 러너 호스트 폴더에 둔다 (컨테이너는 --rm 이라 매번 PyPI 에서 새로 받았다).
+          # 첫 실행은 캐시를 채우는 중이라 그대로고, 그 뒤부터 빨라진다. 폴더는 실행 사용자 소유라 --user 와 맞는다.
+          PIP_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/gamenuri-ci-pip
+          mkdir -p "$PIP_CACHE"
           docker run --rm --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_CACHE_DIR=/pip-cache \
+            -v "$PIP_CACHE":/pip-cache \
             -v "$PWD":/w -w /w \
             $REGISTRY/dockerhub/library/python:3.12-slim bash -euxc '
               python -m venv /tmp/v && . /tmp/v/bin/activate

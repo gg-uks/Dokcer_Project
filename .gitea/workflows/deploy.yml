@@ -14,21 +14,24 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    container: python:3.12-slim
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
-      - run: pip install ruff pytest
-      - run: ruff check . && ruff format --check .
-      - name: Validate candidate network topology
+      - name: 검사 (ruff · unittest · pytest, python:3.12 컨테이너 안에서)
         run: |
-          pip install -r deploy/targets/requirements.txt
-          python -m unittest discover -s deploy/targets -p 'test_*.py'
-      - name: pytest (.github/workflows/ci.yml 과 같은 방식 · 루트에서)
-        run: |
-          pip install -e shared
-          for d in collector pipeline backend ai-monitor; do pip install -r $d/requirements.txt; done
-          pytest -q
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD":/w -w /w \
+            $REGISTRY/dockerhub/library/python:3.12-slim bash -euxc '
+              python -m venv /tmp/v && . /tmp/v/bin/activate
+              pip install -q ruff pytest
+              ruff check . && ruff format --check .
+              pip install -q -r deploy/targets/requirements.txt
+              python -m unittest discover -s deploy/targets -p "test_*.py"
+              pip install -q -e shared
+              for d in collector pipeline backend ai-monitor; do pip install -q -r $d/requirements.txt; done
+              pytest -q -p no:cacheprovider
+            '
 
   build:
     if: github.event_name == 'push'

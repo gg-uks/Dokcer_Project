@@ -10,6 +10,7 @@ price_history에는 '그날 가격이 바뀌었거나 수집된 스토어'의 �
 PC 이력이 없거나(콘솔 전용 등) 이력 일수가 MIN_HISTORY_DAYS 미만이면 insufficient_data다.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from statistics import median, quantiles
@@ -64,6 +65,10 @@ def daily_series(db: Session, game_id: int) -> tuple[list[Day], bool]:
         .where(PriceHistory.game_id == game_id)
         .order_by(PriceHistory.collected_at, PriceHistory.id)
     ).all()
+    return _daily_series(rows)
+
+
+def _daily_series(rows: Sequence[PriceHistory]) -> tuple[list[Day], bool]:
     has_other = False
     by_day: dict[date, dict[tuple[str, str], PriceHistory]] = {}
     for r in rows:
@@ -176,6 +181,31 @@ def get_prediction(db: Session, game_id: int, now: datetime | None = None) -> Pr
     games.ensure_exists(db, game_id)
     days, _ = daily_series(db, game_id)
     return _predict(game_id, days, _now(now))
+
+
+def upcoming_predictions(
+    db: Session, game_ids: Sequence[int], now: datetime | None = None
+) -> dict[int, tuple[PredictionOut, int]]:
+    """여러 게임의 다음 할인 예측을 한 번의 조회로 구한다. {game_id: (예측, 현재 할인율)}.
+
+    예측할 수 없는 게임(이력 부족)은 넣지 않는다.
+    """
+    now = _now(now)
+    by_game: dict[int, list[PriceHistory]] = {}
+    rows = db.scalars(
+        select(PriceHistory)
+        .where(PriceHistory.game_id.in_(list(game_ids)))
+        .order_by(PriceHistory.collected_at, PriceHistory.id)
+    )
+    for r in rows:
+        by_game.setdefault(r.game_id, []).append(r)
+    found: dict[int, tuple[PredictionOut, int]] = {}
+    for game_id, game_rows in by_game.items():
+        days, _ = _daily_series(game_rows)
+        prediction = _predict(game_id, days, now)
+        if prediction.next_sale_window is not None:
+            found[game_id] = (prediction, days[-1].discount_pct)
+    return found
 
 
 def get_timing(db: Session, game_id: int, now: datetime | None = None) -> TimingOut:

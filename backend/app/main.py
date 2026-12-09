@@ -7,6 +7,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.api import (
     auth,
+    chat,
     events,
     games,
     health,
@@ -42,7 +43,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 ROUTERS_BY_DOMAIN: dict[str, list] = {
     "user": [auth.router, me.router, profile.router],  # 로그인 · 내 정보 · 찜 · 알림 · 추천
     "price": [prices.router, timing.router],  # 가격 · 이력 · 최저가 · 할인 · 구매 타이밍
-    "game": [games.router],  # 게임 목록 · 상세 · 장르/태그 · 동접 · 사양 판정
+    "game": [games.router, chat.router],  # 게임 목록 · 상세 · 장르/태그 · 동접 · 사양 판정
     "review": [reviews.router],  # 리뷰 · AI 리뷰 요약
     "event": [events.router, search.router, stats.router],  # 클릭스트림 · 실시간 검색어 · API 순위
 }

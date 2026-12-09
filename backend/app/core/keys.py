@@ -31,9 +31,25 @@ def spec_check_key(game_id: int, spec_hash: str) -> str:
     return f"spec_check:{game_id}:{spec_hash}"
 
 
+def chat_key(game_id: int, question_hash: str) -> str:
+    """챗봇 답 캐시."""
+    return f"chat:{game_id}:{question_hash}"
+
+
+def chat_rate_key(minute: int) -> str:
+    """챗봇 AI 호출 수 (분 단위)."""
+    return f"chat_rate:{minute}"
+
+
 # ---------- TTL (초) ----------
 PRICE_CACHE_TTL_SECONDS = 10 * 60  # 확정: 가격 캐시 10분 (backend/CLAUDE.md)
 TRENDING_CACHE_TTL_SECONDS = 60  # 제안: 실시간 검색어는 1분만 저장
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60  # 제안: 7일
 ALERT_SENT_TTL_SECONDS = 24 * 60 * 60  # 제안: 24시간 (같은 가격 알림 재발송 방지 기간)
 SPEC_CHECK_TTL_SECONDS = 7 * 24 * 60 * 60  # 제안: 7일 (사양이 바뀌면 hash가 달라져 새로 판정)
+CHAT_TTL_SECONDS = 24 * 60 * 60  # 제안: 하루 (자료가 바뀌면 키가 달라져 새로 답한다)
+
+
+def chat_intent_key(question_hash: str) -> str:
+    """챗봇 질문 해석 결과(AI가 뽑은 뜻) 저장 키"""
+    return f"chat_intent:{question_hash}"

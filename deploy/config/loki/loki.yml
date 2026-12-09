@@ -1,5 +1,5 @@
-# 개발용 Loki (로그 저장소) — 단일 프로세스 · 로컬 디스크 · 7일 보관
-# 컨테이너 로그는 Alloy 가 보낸다 (dev/monitoring/alloy/config.alloy). Grafana 에서 조회.
+# Loki (로그 저장소) — 단일 프로세스 · 로컬 디스크 · 7일 보관. 운영(ops 노드)과 개발이 같은 파일
+# 컨테이너 로그는 Alloy 가 보낸다 (deploy/config/alloy/config.alloy). Grafana 에서 조회.
 auth_enabled: false
 
 server:

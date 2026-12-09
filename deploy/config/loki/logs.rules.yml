@@ -1,4 +1,5 @@
-# 로그 기반 경보 (Loki ruler). auth 를 끈 Loki 의 테넌트 이름이 "fake" 라서 폴더 이름이 fake.
+# 로그 기반 경보 (Loki ruler). auth 를 끈 Loki 의 테넌트 이름이 "fake" 라서
+# /etc/loki/rules/fake/ 아래에 마운트한다 (운영 stack config · dev compose 모두).
 # service 라벨이 있어서 ai-monitor 가 그 서비스 재시작 버튼 · 오류 로그 분석을 그대로 붙인다.
 groups:
   - name: logs

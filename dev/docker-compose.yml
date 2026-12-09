@@ -355,8 +355,9 @@ services:
     image: grafana/loki:3.7.4
     command: ["-config.file=/etc/loki/loki.yml"]
     volumes:
-      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
-      - ./monitoring/loki/rules:/etc/loki/rules:ro     # 로그 경보 (에러 급증 · 웹 5xx · 비정상 종료)
+      # 운영과 같은 파일 (deploy/config/loki). 로그 경보 규칙은 테넌트 폴더 fake/ 아래에 둔다
+      - ../deploy/config/loki/loki.yml:/etc/loki/loki.yml:ro
+      - ../deploy/config/loki/logs.rules.yml:/etc/loki/rules/fake/logs.rules.yml:ro
       - loki-data:/loki
     networks: [dev]
     profiles: [monitoring]
@@ -367,9 +368,10 @@ services:
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
               "/etc/alloy/config.alloy"]
     volumes:
-      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ../deploy/config/alloy/config.alloy:/etc/alloy/config.alloy:ro   # 운영과 같은 파일
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data          # 어디까지 읽었는지 (재시작해도 중복 안 됨)
+    environment: { ALLOY_ENV: dev }             # 로그 라벨 env="dev" (운영은 prod)
     ports: ["${ALLOY_PORT:-12345}:12345"]       # 수집 파이프라인 상태 화면
     depends_on: [loki]
     networks: [dev]
@@ -382,7 +384,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - portainer-data:/data
-    ports: ["${PORTAINER_PORT:-9443}:9443"]
+    ports: ["${PORTAINER_PORT:-9444}:9443"]      # 9443 은 같은 VM 의 운영 stack portainer 가 씀
     networks: [dev]
     profiles: [monitoring]
     restart: unless-stopped
@@ -451,15 +453,16 @@ services:
     image: grafana/grafana:12.3.0              # Infinity 플러그인 4.x 는 Grafana 12.2.5 이상 필요 (11.3 은 jsx-runtime 404)
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_dev}
-      # 첫 화면 = 00 관제 현황판 · 대시보드 7개는 dev/monitoring/grafana/dashboards (build_dashboards.py 로 생성)
+      # 첫 화면 = 00 관제 현황판 · 대시보드 7개는 deploy/config/grafana/dashboards (build_dashboards.py 로 생성)
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/00-noc.json
       # 시계 패널 · JSON API 데이터 출처(장애 현황 표). 처음 시작할 때 인터넷에서 받는다
       GF_INSTALL_PLUGINS: grafana-clock-panel,yesoreyeram-infinity-datasource
       GF_USERS_DEFAULT_THEME: dark
     volumes:
-      - ./monitoring/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
-      - ./monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
-      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      # 운영과 같은 파일 (deploy/config/grafana)
+      - ../deploy/config/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - ../deploy/config/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ../deploy/config/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports: ["${GRAFANA_PORT:-3001}:3000"]   # 3000 은 같은 VM 의 운영 stack grafana 가 씀
     networks: [dev]

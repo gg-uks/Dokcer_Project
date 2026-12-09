@@ -56,7 +56,10 @@ PIN = {
     "grafana": "mon1",
     "alertmanager": "mon1",
     "ai-monitor": "mon1",
+    "loki": "mon1",
+    "portainer": "mon1",
 }
+GLOBAL_ALL = {"alloy", "portainer-agent"}  # 노드마다 1개 (manager 포함 · 로그 · 에이전트)
 EGRESS = {
     "user-svc",
     "game-svc",
@@ -66,6 +69,7 @@ EGRESS = {
     "ai-monitor",
     "alertmanager",
     "prometheus",
+    "grafana",  # 플러그인(시계 · Infinity)을 처음 시작할 때 받는다
 }
 
 
@@ -90,6 +94,15 @@ def render(mode):
     out["services"] = services
     services.pop("swarm-cronjob")
     compose = mode == "compose"
+    if compose:
+        # 노드 1대: 에이전트 없이 Portainer 가 로컬 Docker 를 직접 본다 · Alloy 는 1개
+        services.pop("portainer-agent")
+        services["portainer"]["command"] = ["-H", "unix:///var/run/docker.sock"]
+        services["portainer"].setdefault("volumes", []).insert(
+            0, "/var/run/docker.sock:/var/run/docker.sock"
+        )
+        services["alloy"].pop("hostname", None)
+        services["alloy"]["environment"]["ALLOY_NODE"] = "node0"
     jobs = {}
     for name, svc in services.items():
         dep = svc.setdefault("deploy", {})
@@ -151,6 +164,8 @@ def render(mode):
         else:
             if name in PIN:
                 dep["placement"] = {"constraints": ["node.hostname == " + PIN[name]]}
+            elif name in GLOBAL_ALL:
+                dep.pop("placement", None)
             elif name == "cadvisor":
                 dep["placement"] = {"constraints": ["node.role == worker"]}
             else:
@@ -185,6 +200,7 @@ def render(mode):
         services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
         services["grafana"]["ports"] = ["127.0.0.1:3000:3000"]
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
+        services["portainer"]["ports"] = ["127.0.0.1:9443:9443"]
         out.pop("version", None)
         out["secrets"] = {name: {"file": "../.secrets-compose/" + name} for name in out["secrets"]}
         for name in ("mongo_keyfile", "es_elastic_password"):
@@ -199,7 +215,7 @@ def render(mode):
             {"target": 80, "published": 8080, "protocol": "tcp", "mode": "host"}
         ]
         # Only mon1 can publish operator UIs; firewall limits their source.
-        for name, port in (("grafana", 3000), ("kibana", 5601)):
+        for name, port in (("grafana", 3000), ("kibana", 5601), ("portainer", 9443)):
             services[name]["ports"] = [
                 {"target": port, "published": port, "protocol": "tcp", "mode": "host"}
             ]

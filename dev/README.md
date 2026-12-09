@@ -142,7 +142,7 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitorin
 | 화면 | 주소 | 로그인 | 용도 |
 |---|---|---|---|
 | **Grafana** | http://<VM>:3001 | `admin` / `admin_dev` | 대시보드 7개 (아래) · Explore 에서 로그 검색 |
-| **Portainer** | https://<VM>:9443 | 처음 접속 때 관리자 만들기 (**5분 안에**) | 컨테이너 상태 · 로그 · 재시작 · 콘솔 · 이미지/볼륨 |
+| **Portainer** | https://<VM>:9444 (운영 stack 은 9443) | 처음 접속 때 관리자 만들기 (**5분 안에**) | 컨테이너 상태 · 로그 · 재시작 · 콘솔 · 이미지/볼륨 |
 | **cAdvisor** | http://<VM>:8085 | 없음 | 컨테이너별 실시간 CPU · 메모리 · 네트워크 그래프 |
 | Prometheus | http://<VM>:9090 | 없음 | Status → Targets (수집 대상 UP?) · Alerts (경보 규칙) |
 | Alertmanager | http://<VM>:9093 | 없음 | 지금 울리는 경보 · 무음 처리 |
@@ -162,7 +162,7 @@ Portainer 는 Docker 를 직접 조작할 수 있으니 VM 내부망(192.168.56.
                          ④ 비밀번호 · 토큰 · JWT · Slack 토큰 [가림]
 ```
 - 라벨: `service`(compose/swarm 서비스 이름) · `level` · `log_type="access"` · `status_class` · `method` · `project` · `stack` · `container`
-- 로그 경보 (`monitoring/loki/rules/fake/logs.rules.yml`): **ErrorLogSpike**(5분 에러 20줄↑) · **WebHigh5xx**(5분 5xx 10건↑) · **ContainerCrashLog**(Traceback · panic · OOM)
+- 로그 경보 (`deploy/config/loki/logs.rules.yml` — 운영과 같은 파일): **ErrorLogSpike**(5분 에러 20줄↑) · **WebHigh5xx**(5분 5xx 10건↑) · **ContainerCrashLog**(Traceback · panic · OOM)
 - ai-monitor 는 `LOKI_URL` 이 있으면 장애 분석용 오류 로그를 Loki 에서 읽는다 (이미 가림 처리된 로그)
 - Grafana **Explore** → 데이터 출처 Loki → `{service="api", level="error"}` 처럼 검색
 
@@ -180,8 +180,8 @@ Portainer 는 Docker 를 직접 조작할 수 있으니 VM 내부망(192.168.56.
 
 그룹(00): 웹(frontend · gateway) · API(*-svc · api) · 데이터(mariadb · mongo · valkey · ES …) · 파이프라인(kafka · refiner · collector) · 모니터링(prometheus · grafana · loki …)
 
-대시보드는 **코드로 관리**한다 (`monitoring/grafana/build_dashboards.py` → `dashboards/*.json`).
-화면에서 고친 건 Grafana 재시작 때 되돌아가니, 파이썬 파일을 고치고 `python dev/monitoring/grafana/build_dashboards.py` 로
+대시보드는 **코드로 관리**한다 (`deploy/config/grafana/build_dashboards.py` → `deploy/config/grafana/dashboards/*.json`, 운영과 같은 파일).
+화면에서 고친 건 Grafana 재시작 때 되돌아가니, 파이썬 파일을 고치고 `python deploy/config/grafana/build_dashboards.py` 로
 JSON 을 다시 만든 뒤 커밋한다 (30초 안에 Grafana 가 다시 읽음).
 개발 환경에 없는 exporter(kafka · connect · mysqld · mongodb) 패널은 '측정 안 함'으로 보인다.
 Grafana 플러그인(시계 · Infinity)은 처음 시작할 때 인터넷에서 받는다.

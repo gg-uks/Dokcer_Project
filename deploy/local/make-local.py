@@ -7,7 +7,7 @@
   - 노드 고정 라벨 제거 (노드 1대) · node.role 조건만 남김
   - replicas 2 → 1 · 리소스 예약 제거 · 메모리 한도와 JVM 힙 축소
   - 백업 NFS 볼륨 → 일반 로컬 볼륨
-  - lite: Kibana · Grafana · DB exporter · cAdvisor 제외 (메모리 약 1.5GB 절약)
+  - lite: Kibana · Grafana · DB exporter · cAdvisor · Loki · Alloy · Portainer 제외 (약 2GB 절약)
 운영 스택을 고친 뒤에는 이 스크립트를 다시 실행한다.
 """
 
@@ -38,6 +38,10 @@ LIMITS = {  # 서비스: 메모리 한도 (로컬)
     "elasticsearch": "1300M",
     "kibana": "768M",
     "prometheus": "384M",
+    "loki": "384M",
+    "alloy": "160M",
+    "portainer": "128M",
+    "portainer-agent": "64M",
 }
 LITE_DROP = {
     "kibana",
@@ -46,6 +50,10 @@ LITE_DROP = {
     "mysqld-exporter-re",
     "mongodb-exporter",
     "cadvisor",
+    "loki",
+    "alloy",
+    "portainer",
+    "portainer-agent",
 }
 
 

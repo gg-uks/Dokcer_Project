@@ -640,9 +640,22 @@ services:
       AI_MODEL: ${AI_MODEL}
       AI_COOLDOWN_MIN: 30
       DAILY_REPORT_HOUR_KST: 9
+      LOKI_URL: http://loki:3100                 # 장애 분석용 오류 로그 (Alloy 가 이미 가림)
+      AI_MONITOR_DATA_DIR: /state                # 장애 보고서 · 배포 기록 (ai-monitor-data 볼륨)
+      KAFKA_CONNECT_URL: http://kafka-connect:8083
+      # Slack 체크박스 조치: 서비스 재시작은 manager 의 Docker API 가 필요하다.
+      # ai-monitor 가 manager 에서 돌 때만 swarm 으로 켠다 (v2 는 manager drain → off)
+      ACTION_MODE: ${AI_ACTION_MODE:-off}
+      SLACK_CHANNEL: ${SLACK_CHANNEL:-}
+      SLACK_ACTION_USERS: ${SLACK_ACTION_USERS:-}
+      PATH_KAFKA_BROKERS: "3"
     secrets:
       - { source: gemini_api_key, target: GEMINI_API_KEY }
       - { source: slack_webhook, target: SLACK_WEBHOOK_URL }
+      # Socket Mode (체크박스 · 질문). 없으면 setup-swarm.sh 가 'unset' 을 넣고 ai-monitor 는 웹훅만 쓴다
+      - { source: slack_bot_token, target: SLACK_BOT_TOKEN }
+      - { source: slack_app_token, target: SLACK_APP_TOKEN }
+    volumes: [ai-monitor-data:/state]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 30s
@@ -650,21 +663,85 @@ services:
       retries: 3
     logging: *logging
     deploy:
-      replicas: 1
+      <<: *pinned                              # 장애 기록 볼륨이 있어 노드 고정
       placement: { constraints: [node.labels.tier == ops] }
-      restart_policy: { condition: any, delay: 5s }
 
   grafana:                                     # gw1 HAProxy 3000(HTTPS) 로만 공개
-    image: ${HUB}/grafana/grafana:11.3.0
+    image: ${HUB}/grafana/grafana:12.3.0         # Infinity 플러그인 4.x 는 12.2.5 이상
     ports: [{ target: 3000, published: 3000, protocol: tcp, mode: ingress }]
     networks: [mon-net]
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ROOT_URL: ${GRAFANA_PUBLIC_URL}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/00-noc.json
+      # 시계 · Infinity(장애 현황 표). 처음 시작할 때 grafana.com 에서 받는다 (egress 필요)
+      GF_INSTALL_PLUGINS: grafana-clock-panel,yesoreyeram-infinity-datasource
     secrets: [grafana_admin_password]
-    configs: [{ source: grafana_datasource, target: /etc/grafana/provisioning/datasources/datasource.yml }]
+    configs:                                   # deploy/config/grafana (dev 와 같은 파일)
+      - { source: grafana_datasource, target: /etc/grafana/provisioning/datasources/datasource.yml }
+      - { source: grafana_dashboards, target: /etc/grafana/provisioning/dashboards/dashboards.yml }
+      - { source: gdash_00, target: /etc/grafana/dashboards/00-noc.json }
+      - { source: gdash_01, target: /etc/grafana/dashboards/01-overview.json }
+      - { source: gdash_02, target: /etc/grafana/dashboards/02-pipeline.json }
+      - { source: gdash_03, target: /etc/grafana/dashboards/03-nodes.json }
+      - { source: gdash_04, target: /etc/grafana/dashboards/04-ai.json }
+      - { source: gdash_05, target: /etc/grafana/dashboards/05-logs.json }
+      - { source: gdash_06, target: /etc/grafana/dashboards/06-web.json }
     volumes: [grafana-data:/var/lib/grafana]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.tier == ops] }
+
+  loki:                                        # 로그 저장소 (7일) — Alloy 가 보내고 Grafana · ai-monitor 가 읽는다
+    image: ${HUB}/grafana/loki:3.7.4
+    command: ["-config.file=/etc/loki/loki.yml"]
+    networks: [mon-net]
+    configs:
+      - { source: loki_yml, target: /etc/loki/loki.yml }
+      - { source: loki_rules, target: /etc/loki/rules/fake/logs.rules.yml }   # 로그 경보 → Alertmanager
+    volumes: [loki-data:/loki]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.tier == ops] }
+      resources: { limits: { memory: 768M } }
+
+  alloy:                                       # 로그 수집기 — 노드마다 1개, 그 노드의 컨테이너 로그를 Loki 로
+    image: ${HUB}/grafana/alloy:v1.22.0
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
+              "/etc/alloy/config.alloy"]
+    hostname: "{{.Node.Hostname}}"
+    environment: { ALLOY_ENV: prod, ALLOY_NODE: "{{.Node.Hostname}}" }
+    networks: [mon-net]
+    configs: [{ source: alloy_config, target: /etc/alloy/config.alloy }]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data         # 어디까지 읽었는지 (노드마다 따로)
+    logging: *logging
+    deploy:
+      mode: global
+      resources: { limits: { memory: 256M } }
+
+  portainer-agent:                             # Portainer 가 각 노드의 컨테이너를 보려고 쓰는 에이전트
+    image: ${HUB}/portainer/agent:2.45.4
+    environment: { AGENT_CLUSTER_ADDR: tasks.portainer-agent }
+    networks: [mon-net]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/volumes:/var/lib/docker/volumes
+    logging: *logging
+    deploy:
+      mode: global
+      placement: { constraints: [node.platform.os == linux] }
+
+  portainer:                                   # 컨테이너 관리 화면 https://<ops>:9443 (처음 5분 안에 관리자 생성)
+    image: ${HUB}/portainer/portainer-ce:2.45.4
+    command: ["-H", "tcp://tasks.portainer-agent:9001", "--tlsskipverify"]
+    ports: [{ target: 9443, published: 9443, protocol: tcp, mode: ingress }]
+    networks: [mon-net]
+    volumes: [portainer-data:/data]
     logging: *logging
     deploy:
       <<: *pinned
@@ -775,6 +852,10 @@ volumes:                                       # local 볼륨 → placement 로 
   prometheus-data: {}
   alertmanager-data: {}
   grafana-data: {}
+  loki-data: {}
+  alloy-data: {}                               # global 서비스 → 노드마다 따로 생긴다
+  portainer-data: {}
+  ai-monitor-data: {}
   collector-state: {}
   backup-store:                                # backup VM 의 NFS 공유 (swarm 밖 · 다른 PC)
     driver: local
@@ -809,6 +890,8 @@ secrets:                                       # deploy/setup-swarm.sh 가 만�
   twitch_client_secret:      { external: true }
   steam_key:                 { external: true }
   slack_webhook:             { external: true }
+  slack_bot_token:           { external: true }   # 없으면 'unset' (setup-swarm.sh)
+  slack_app_token:           { external: true }
   grafana_admin_password:    { external: true }
 
 configs:                                       # 파일을 바꾸면 deploy.sh 가 해시로 새 이름을 붙여 교체
@@ -819,3 +902,15 @@ configs:                                       # 파일을 바꾸면 deploy.sh �
   alertmanager_yml:   { name: "gamenuri_am_${CFG_AM}",             file: ./config/alertmanager/alertmanager.yml }
   grafana_datasource: { name: "gamenuri_grafana_ds_${CFG_GDS}",    file: ./config/grafana/datasource.yml }
   monstache_toml:     { name: "gamenuri_monstache_${CFG_MONSTACHE}", file: ./config/monstache/monstache.toml }
+  # 모니터링 · 로그 (CFG_MON = 아래 파일 전체 해시 — 하나라도 바뀌면 모두 새 이름으로 교체)
+  grafana_dashboards: { name: "gamenuri_gprov_${CFG_MON}", file: ./config/grafana/dashboards.yml }
+  gdash_00:           { name: "gamenuri_gdash00_${CFG_MON}", file: ./config/grafana/dashboards/00-noc.json }
+  gdash_01:           { name: "gamenuri_gdash01_${CFG_MON}", file: ./config/grafana/dashboards/01-overview.json }
+  gdash_02:           { name: "gamenuri_gdash02_${CFG_MON}", file: ./config/grafana/dashboards/02-pipeline.json }
+  gdash_03:           { name: "gamenuri_gdash03_${CFG_MON}", file: ./config/grafana/dashboards/03-nodes.json }
+  gdash_04:           { name: "gamenuri_gdash04_${CFG_MON}", file: ./config/grafana/dashboards/04-ai.json }
+  gdash_05:           { name: "gamenuri_gdash05_${CFG_MON}", file: ./config/grafana/dashboards/05-logs.json }
+  gdash_06:           { name: "gamenuri_gdash06_${CFG_MON}", file: ./config/grafana/dashboards/06-web.json }
+  loki_yml:           { name: "gamenuri_loki_${CFG_MON}",    file: ./config/loki/loki.yml }
+  loki_rules:         { name: "gamenuri_rlogs_${CFG_MON}",   file: ./config/loki/logs.rules.yml }
+  alloy_config:       { name: "gamenuri_alloy_${CFG_MON}",   file: ./config/alloy/config.alloy }

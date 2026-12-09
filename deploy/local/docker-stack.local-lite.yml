@@ -1073,11 +1073,24 @@
       "AI_MODEL": "${AI_MODEL}"
       "AI_COOLDOWN_MIN": 30
       "DAILY_REPORT_HOUR_KST": 9
+      "LOKI_URL": "http://loki:3100"
+      "AI_MONITOR_DATA_DIR": "/state"
+      "KAFKA_CONNECT_URL": "http://kafka-connect:8083"
+      "ACTION_MODE": "${AI_ACTION_MODE:-off}"
+      "SLACK_CHANNEL": "${SLACK_CHANNEL:-}"
+      "SLACK_ACTION_USERS": "${SLACK_ACTION_USERS:-}"
+      "PATH_KAFKA_BROKERS": "3"
     "secrets":
     - "source": "gemini_api_key"
       "target": "GEMINI_API_KEY"
     - "source": "slack_webhook"
       "target": "SLACK_WEBHOOK_URL"
+    - "source": "slack_bot_token"
+      "target": "SLACK_BOT_TOKEN"
+    - "source": "slack_app_token"
+      "target": "SLACK_APP_TOKEN"
+    "volumes":
+    - "ai-monitor-data:/state"
     "healthcheck":
       "test":
       - "CMD"
@@ -1090,9 +1103,8 @@
     "logging": *id001
     "deploy":
       "replicas": 1
-      "restart_policy":
-        "condition": "any"
-        "delay": "5s"
+      "update_config": *id011
+      "restart_policy": *id012
   "kafka-exporter":
     "image": "${HUB}/danielqsj/kafka-exporter:v1.8.0"
     "command":
@@ -1189,6 +1201,10 @@
   "prometheus-data": {}
   "alertmanager-data": {}
   "grafana-data": {}
+  "loki-data": {}
+  "alloy-data": {}
+  "portainer-data": {}
+  "ai-monitor-data": {}
   "collector-state": {}
   "backup-store": {}
 "secrets":
@@ -1242,6 +1258,10 @@
     "external": true
   "slack_webhook":
     "external": true
+  "slack_bot_token":
+    "external": true
+  "slack_app_token":
+    "external": true
   "grafana_admin_password":
     "external": true
 "configs":
@@ -1266,3 +1286,36 @@
   "monstache_toml":
     "name": "gamenuri_monstache_${CFG_MONSTACHE}"
     "file": "../config/monstache/monstache.toml"
+  "grafana_dashboards":
+    "name": "gamenuri_gprov_${CFG_MON}"
+    "file": "../config/grafana/dashboards.yml"
+  "gdash_00":
+    "name": "gamenuri_gdash00_${CFG_MON}"
+    "file": "../config/grafana/dashboards/00-noc.json"
+  "gdash_01":
+    "name": "gamenuri_gdash01_${CFG_MON}"
+    "file": "../config/grafana/dashboards/01-overview.json"
+  "gdash_02":
+    "name": "gamenuri_gdash02_${CFG_MON}"
+    "file": "../config/grafana/dashboards/02-pipeline.json"
+  "gdash_03":
+    "name": "gamenuri_gdash03_${CFG_MON}"
+    "file": "../config/grafana/dashboards/03-nodes.json"
+  "gdash_04":
+    "name": "gamenuri_gdash04_${CFG_MON}"
+    "file": "../config/grafana/dashboards/04-ai.json"
+  "gdash_05":
+    "name": "gamenuri_gdash05_${CFG_MON}"
+    "file": "../config/grafana/dashboards/05-logs.json"
+  "gdash_06":
+    "name": "gamenuri_gdash06_${CFG_MON}"
+    "file": "../config/grafana/dashboards/06-web.json"
+  "loki_yml":
+    "name": "gamenuri_loki_${CFG_MON}"
+    "file": "../config/loki/loki.yml"
+  "loki_rules":
+    "name": "gamenuri_rlogs_${CFG_MON}"
+    "file": "../config/loki/logs.rules.yml"
+  "alloy_config":
+    "name": "gamenuri_alloy_${CFG_MON}"
+    "file": "../config/alloy/config.alloy"

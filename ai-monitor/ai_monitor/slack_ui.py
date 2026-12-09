@@ -23,8 +23,13 @@ _threads: dict[str, str] = {}  # 경보 fingerprint → 처음 올린 메시지 
 
 
 def enabled() -> bool:
+    """토큰 모양까지 본다 — 운영 secret 은 없을 때 'unset' 으로 만들어 둔다."""
     s = get_settings()
-    return bool(s.slack_bot_token and s.slack_app_token and s.slack_channel)
+    return (
+        s.slack_bot_token.startswith("xoxb-")
+        and s.slack_app_token.startswith("xapp-")
+        and bool(s.slack_channel)
+    )
 
 
 def allowed_users() -> set[str]:

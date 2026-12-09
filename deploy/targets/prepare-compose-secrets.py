@@ -37,6 +37,8 @@ API = [
     "twitch_client_secret",
     "steam_key",
     "slack_webhook",
+    "slack_bot_token",  # 없으면 local-dummy → ai-monitor 는 토큰 모양이 아니라서 웹훅만 쓴다
+    "slack_app_token",
 ]
 
 

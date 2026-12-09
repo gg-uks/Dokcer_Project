@@ -17,6 +17,8 @@ class NetworkPolicyTest(unittest.TestCase):
                 self.assertNotIn("ports", services["mariadb-pr"])
                 self.assertNotIn("ports", services["event-svc"])
                 self.assertIn("egress-net", services["ai-monitor"]["networks"])
+                self.assertIn("loki", services)
+                self.assertIn("alloy_config", spec["configs"])
                 if mode == "compose":
                     self.assertNotIn("deploy", services["frontend"])
                     self.assertIn("frontend2", services)
@@ -25,6 +27,8 @@ class NetworkPolicyTest(unittest.TestCase):
                         services["mongodb-pr"]["secrets"][1]["source"], "mongo_keyfile_restricted"
                     )
                     self.assertEqual(services["grafana"]["ports"], ["127.0.0.1:3000:3000"])
+                    self.assertNotIn("portainer-agent", services)
+                    self.assertNotIn("hostname", services["alloy"])
                 else:
                     self.assertEqual(services["frontend"]["ports"][0]["mode"], "host")
                     self.assertEqual(
@@ -36,6 +40,12 @@ class NetworkPolicyTest(unittest.TestCase):
                     self.assertEqual(
                         services["backup"]["deploy"]["placement"]["constraints"],
                         ["node.hostname == data3"],
+                    )
+                    self.assertEqual(services["alloy"]["deploy"]["mode"], "global")
+                    self.assertNotIn("placement", services["alloy"]["deploy"])
+                    self.assertEqual(
+                        services["loki"]["deploy"]["placement"]["constraints"],
+                        ["node.hostname == mon1"],
                     )
 
 

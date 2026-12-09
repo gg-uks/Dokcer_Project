@@ -1,8 +1,9 @@
 # ruff: noqa: E501 — PromQL · 대시보드 설명 문자열은 잘라 쓰면 오히려 읽기 어렵다
 """겜누리 Grafana 대시보드 4개를 JSON 으로 만든다 (대시보드 = 코드, PR 로 리뷰).
 
-    python dev/monitoring/grafana/build_dashboards.py     # dashboards/*.json 다시 생성
+    python deploy/config/grafana/build_dashboards.py     # dashboards/*.json 다시 생성
 
+운영(stack config)과 개발(dev compose)이 같은 JSON 을 쓴다.
 Grafana 화면에서 고친 내용은 재시작하면 이 JSON 으로 되돌아간다 (provisioning).
 화면에서 바꾸고 싶은 게 생기면 이 파일을 고치고 다시 실행한다.
 

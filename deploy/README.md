@@ -7,7 +7,7 @@ VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다
 | `network/` | 네트워크 설계 · 게이트웨이 · 노드 표준화 · swarm 구성 → **`network/README.md`** |
 | `docker-stack.yml` | 스택 정의 (서비스 41개 · overlay 5개 · secret 26개) |
 | `docker/` | 우리 이미지 Dockerfile 과 진입 스크립트 |
-| `config/` | nginx · Prometheus(+경보 규칙) · Alertmanager · Grafana · Monstache |
+| `config/` | nginx · Prometheus(+경보 규칙) · Alertmanager · Grafana(대시보드 7개) · Loki(+로그 경보) · Alloy · Monstache — dev 와 같은 파일 |
 | `setup-swarm.sh` → `deploy.sh` → `post-deploy.sh` | 처음 1번 → 매 배포 → 처음 배포 후 1번 |
 | `local/` | **내 PC 에서 전체를 띄우고 자동 점검** → `local/README.md` |
 | `../devops/` | 사내 관리: Gitea · Harbor · CI runner (swarm 밖) |
@@ -29,7 +29,8 @@ VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다
 | mongodb-pr · mongo-se1·2 | 같은 이름 3개 (rs0 · keyFile) |
 | elk (ES·Kibana·Monstache) · es-users-sync | `elasticsearch`(별칭 `elk`, nori 포함) · `kibana` · `monstache` · `es-users-sync` |
 | valkey | `valkey` |
-| monitoring (Prometheus·Grafana) · exporter 들 | `prometheus`(별칭 `monitoring`) · `grafana` · `alertmanager` · exporter · `cadvisor`(global) |
+| monitoring (Prometheus·Grafana) · exporter 들 | `prometheus`(별칭 `monitoring`) · `grafana` · `alertmanager` · `ai-monitor` · exporter · `cadvisor`(global) |
+| 로그 · 관리 화면 | `loki`(ops) · `alloy`(global, 노드마다 로그 수집) · `portainer`(ops, :9443) · `portainer-agent`(global) |
 | `connect-status-exporter.sh` (textfile) | `connect-exporter` (같은 지표 이름 → `kafka.rules.yml` 그대로) |
 | backup VM cron `backup.sh` | `backup` — swarm-cronjob 03:00, 저장은 backup VM NFS |
 | – | **`ai-monitor`** (경보 + 지표 → Gemini 해석 → Slack) |
@@ -152,3 +153,21 @@ docker node ls                                     # 노드 · 매니저 상태
 - 이미지 빌드 (특히 `kafka-connect` 플러그인 다운로드 주소 · `ops-tools` 의 mongodb-database-tools)
 - 이미지 태그: `elasticsearch:8.19.25` · `rwynn/monstache:6.8.0`(셸 포함 여부) · `crazymax/swarm-cronjob:1.13.0` · `percona/mongodb_exporter:0.40.0`
 - `mariadb:10.11` 의 `MARIADB_MASTER_HOST` 복제 자동 설정 · Rocky Linux 10 용 docker-ce 저장소
+
+## 모니터링 · 로그 (12/09 추가 — 담당 김남국)
+
+| 화면 | 주소 | 비고 |
+|---|---|---|
+| Grafana | `https://<gw>:3000` (HAProxy) | 첫 화면 **00 관제 현황판** · 대시보드 7개 (`config/grafana/dashboards`, `build_dashboards.py` 로 생성) |
+| Portainer | `https://<ops>:9443` | **처음 5분 안에** 관리자 생성 (넘기면 `docker service update --force gamenuri_portainer`) |
+| Loki | 내부 `loki:3100` | Grafana Explore · ai-monitor 가 읽음. 7일 보관 |
+
+- **로그 흐름**: 노드마다 `alloy` → (비밀번호 · 토큰 가림, 레벨 분류, nginx JSON 접속 로그 파싱) → `loki` → Grafana 05 · 06
+  → 로그 경보(`config/loki/logs.rules.yml`: ErrorLogSpike · WebHigh5xx · ContainerCrashLog) → Alertmanager → ai-monitor → Slack
+- **설정 해시**: 대시보드 · Loki · Alloy 파일은 `CFG_MON` 하나로 묶는다 (`deploy.sh` 가 계산). 하나라도 바꾸면 전부 새 config 로 교체
+- **Grafana 플러그인**(시계 · Infinity)은 처음 시작할 때 grafana.com 에서 받는다 → ops 노드가 인터넷에 나갈 수 있어야 한다 (v2: egress-net)
+- **ai-monitor Slack**: 토큰 secret `slack_bot_token` · `slack_app_token` (없으면 `unset` → 웹훅만), `.env` 의 `SLACK_CHANNEL` · `SLACK_ACTION_USERS`
+- **Slack 버튼으로 서비스 재시작**(`AI_ACTION_MODE=swarm`)은 ai-monitor 가 **manager 노드**에서 Docker 소켓을 써야 한다.
+  기본은 `off` (v2 는 manager 가 drain 이라 불가). 알림 · AI 판단 · 장애 보고서 · 로그 분석 · 질문은 그대로 동작
+- 처음 배포 전: `setup-swarm.sh` 를 다시 실행해 새 secret 2개를 만든다 (있는 건 건너뜀)
+

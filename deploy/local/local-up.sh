@@ -68,6 +68,8 @@ put itad_key             "${ITAD_KEY:-local-dummy}"
 put twitch_client_secret "${TWITCH_CLIENT_SECRET:-local-dummy}"
 put steam_key            "${STEAM_KEY:-local-dummy}"
 put slack_webhook        "${SLACK_WEBHOOK:-http://127.0.0.1:9/slack-disabled}"   # 없으면 ai-monitor 는 로그로만 출력
+put slack_bot_token      "${SLACK_BOT_TOKEN:-unset}"    # Socket Mode (체크박스 · @질문). 없으면 웹훅만
+put slack_app_token      "${SLACK_APP_TOKEN:-unset}"
 
 step "4. 배포"
 # 비밀이 아닌 키 설정(TWITCH_CLIENT_ID · AI_MODEL)은 .secrets/ 에 기억해 둔다
@@ -94,6 +96,9 @@ export REGISTRY=$REG HUB=docker.io TAG ES_VERSION KAFKA_CLUSTER_ID=$(g kafka_clu
        CFG_RKAFKA=$(h config/prometheus/rules/kafka.rules.yml) CFG_RPLAT=$(h config/prometheus/rules/platform.rules.yml) \
        CFG_AM=$(h config/alertmanager/alertmanager.yml) CFG_GDS=$(h config/grafana/datasource.yml) \
        CFG_MONSTACHE=$(h config/monstache/monstache.toml)
+# 모니터링 · 로그 설정 전체를 한 해시로 (Grafana 대시보드 · Loki · 로그 경보 · Alloy)
+export CFG_MON=$(cat config/grafana/dashboards.yml config/grafana/dashboards/*.json config/loki/*.yml \
+                    config/alloy/config.alloy | sha256sum | cut -c1-10)
 # 직전에 스택을 내렸다면 네트워크가 다 지워질 때까지 기다린다 (지워지는 중인 네트워크로 배포하면 실패)
 for i in $(seq 60); do
   docker stack ps gamenuri >/dev/null 2>&1 && break                      # 스택이 떠 있으면 그대로 갱신

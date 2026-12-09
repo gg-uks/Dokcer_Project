@@ -35,6 +35,10 @@ ask() {                                # 사람이 넣어야 하는 외부 키
   docker secret inspect "$1" >/dev/null 2>&1 && { echo "   = $1"; return; }
   read -rsp "   $2: " v; echo; put "$1" "$v"
 }
+ask_opt() {                            # 없어도 되는 키: Enter 만 누르면 'unset' (빈 secret 은 만들 수 없다)
+  docker secret inspect "$1" >/dev/null 2>&1 && { echo "   = $1"; return; }
+  read -rsp "   $2 (없으면 Enter): " v; echo; put "$1" "${v:-unset}"
+}
 get() { cat "$VAULT/$1"; }
 
 for s in mariadb_root_password mariadb_repl_password mariadb_app_password mariadb_connect_password \
@@ -65,6 +69,9 @@ ask itad_key             "ITAD 키"
 ask twitch_client_secret "Twitch(IGDB) client secret"
 ask steam_key            "Steam Web API 키"
 ask slack_webhook        "Slack 웹훅 URL"
+# ai-monitor Slack Socket Mode (경보 체크박스 조치 · @질문). 없으면 웹훅으로만 알림 (ai-monitor/README.md)
+ask_opt slack_bot_token  "Slack Bot Token xoxb-"
+ask_opt slack_app_token  "Slack App-Level Token xapp-"
 
 echo "▶ 3. deploy/.env"
 if [[ ! -f .env ]]; then

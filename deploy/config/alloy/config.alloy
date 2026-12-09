@@ -1,4 +1,5 @@
-// 개발용 Grafana Alloy — 이 VM 의 모든 컨테이너 로그를 모아 Loki 로 보낸다.
+// Grafana Alloy — 이 노드의 모든 컨테이너 로그를 모아 Loki 로 보낸다.
+// 운영: 노드마다 1개 (global 서비스) · 개발: dev/docker-compose.yml 의 alloy (같은 파일을 마운트)
 //
 //   Docker 소켓 ─▶ 컨테이너 찾기 ─▶ 라벨 붙이기(service · project · stack · container · stream)
 //              ─▶ 다듬기: ① 잡음 버리기 ② nginx 접속 로그 파싱 ③ 레벨 분류 ④ 민감정보 가림
@@ -7,6 +8,7 @@
 // 라벨은 개수가 적은 것만 (service · level · log_type · status_class · method …).
 // 경로 · 상태 코드 · 응답 시간처럼 값이 많은 것은 구조화 메타데이터로 둔다 (Loki 가 느려지지 않게).
 // 화면: http://<VM>:12345 (파이프라인 상태) · 로그 조회는 Grafana
+// 환경 변수: ALLOY_ENV (dev · prod) · ALLOY_NODE (운영: 노드 이름, 라벨 node)
 
 discovery.docker "containers" {
   host             = "unix:///var/run/docker.sock"
@@ -51,7 +53,7 @@ loki.source.docker "containers" {
   host          = "unix:///var/run/docker.sock"
   targets       = discovery.docker.containers.targets
   relabel_rules = discovery.relabel.containers.rules
-  labels        = { env = "dev" }
+  labels        = { env = sys.env("ALLOY_ENV"), node = sys.env("ALLOY_NODE") }
   forward_to    = [loki.process.pipeline.receiver]
 }
 

@@ -51,7 +51,7 @@ export default function Search() {
         </select>
         {res.data && <span className="muted">{res.data.total.toLocaleString('ko-KR')}개</span>}
       </div>
-      <div className="chips" role="group" aria-label="정렬">
+      <div className="sort-tabs" role="group" aria-label="정렬">
         {SORTS.map(([v, label]) => (
           <button type="button" key={v} className={`chip${f.sort === v ? ' on' : ''}`} aria-pressed={f.sort === v} onClick={() => set('sort', v)}>{label}</button>
         ))}

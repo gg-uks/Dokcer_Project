@@ -28,7 +28,7 @@ export function GameCard({ g, extra }) {
       </div>
       <div className="card-b">
         <strong className="ellip">{g.name}</strong>
-        <div className="chips">{g.platforms.map((p) => <i key={p}>{platformName(p)}</i>)}</div>
+        <small className="ellip muted">{g.platforms.map(platformName).join(' · ')}</small>
         <div className="price">
           {g.discount_pct > 0 && <s>{won(g.regular_krw)}</s>}
           <b>{won(g.price_krw)}</b>
@@ -63,7 +63,7 @@ export const Tiles = ({ items, extra }) => (
           <div>
             <strong className="ellip">{g.name}</strong>
             <small className="ellip muted">{extra?.(g) || g.platforms.map(platformName).join(', ')}</small>
-            <small><PriceLine g={g} /></small>
+            <small className="pl"><PriceLine g={g} /></small>
           </div>
         </div>
       </Link>
@@ -78,7 +78,7 @@ export const Icons = ({ items, extra }) => (
       <Link key={g.game_id} to={`/games/${g.game_id}`} className="icon">
         <div className="icon-art" style={cover(g)} />
         <strong>{g.name}</strong>
-        <small><PriceLine g={g} /></small>
+        <small className="pl"><PriceLine g={g} /></small>
         {extra?.(g) && <small>{extra(g)}</small>}
       </Link>
     ))}

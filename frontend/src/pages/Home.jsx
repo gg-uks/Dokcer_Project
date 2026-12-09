@@ -50,6 +50,10 @@ function Banner({ g }) {
         <span className="banner-btn">가격 비교하기</span>
       </div>
       <div className="banner-art" style={cover(g)} />
+      <span className="sale-hang" role="img" aria-label={`${g.discount_pct}% 할인`}>
+        <i className="sale-string" />
+        <span className="sale-tag"><b>-{g.discount_pct}%</b><small>할인</small></span>
+      </span>
     </Link>
   );
 }

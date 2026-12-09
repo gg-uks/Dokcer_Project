@@ -16,6 +16,9 @@ function toLinks(items, link, gameId) {
   return link ? [...games, { to: link, label: '바로 가기' }] : games;
 }
 
+// 챗봇 프로필 (대화 속 답변 옆, 창 머리와 같은 로봇)
+const Avatar = () => <span className="chat-avatar sm"><Icon name="chat" /></span>;
+
 export default function ChatBot() {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -72,7 +75,10 @@ export default function ChatBot() {
       <div className="chat-body" aria-live="polite">
         {messages.length === 0 && (
           <>
-            <p className="chat-msg assistant">안녕하세요! 게임 가격이나 지금 사도 되는지 궁금하면 물어보세요.</p>
+            <div className="chat-row assistant">
+              <Avatar />
+              <div className="chat-col"><p className="chat-msg assistant">안녕하세요! 게임 가격이나 지금 사도 되는지 궁금하면 물어보세요.</p></div>
+            </div>
             <div className="chat-ex">
               {EXAMPLES.map((q) => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
             </div>
@@ -80,18 +86,24 @@ export default function ChatBot() {
         )}
         {messages.map((m, i) => (
           <div key={i} className={`chat-row ${m.role}`}>
-            <p className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>{m.content}</p>
-            {m.links?.length > 0 && (
-              <div className="chat-links">
-                {m.links.map((l) => <Link key={l.to} to={l.to} className="chat-link">{l.label}</Link>)}
-              </div>
-            )}
+            {m.role === 'assistant' && <Avatar />}
+            <div className="chat-col">
+              <p className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>{m.content}</p>
+              {m.links?.length > 0 && (
+                <div className="chat-links">
+                  {m.links.map((l) => <Link key={l.to} to={l.to} className="chat-link">{l.label}</Link>)}
+                </div>
+              )}
+            </div>
           </div>
         ))}
         {busy && (
           <div className="chat-row assistant">
-            <p className="chat-msg assistant chat-typing" aria-label="답변을 쓰는 중"><i /><i /><i /></p>
-            {slow && <small className="muted">응답에 시간이 걸릴 수 있어요.</small>}
+            <Avatar />
+            <div className="chat-col">
+              <p className="chat-msg assistant chat-typing" aria-label="답변을 쓰는 중"><i /><i /><i /></p>
+              {slow && <small className="muted">응답에 시간이 걸릴 수 있어요.</small>}
+            </div>
           </div>
         )}
         <div ref={end} />

@@ -328,7 +328,7 @@ function Lowest({ id }) {
               return (
                 <div key={i.platform + i.item_condition} className="low-card">
                   <span className="muted">{platformName(i.platform)} · {CONDITION[i.item_condition]}</span>
-                  <p><b>{won(i.price_krw)}</b>{i.discount_pct > 0 && <em className="badge s">-{i.discount_pct}%</em>}</p>
+                  <p><b>{won(i.price_krw)}</b>{i.discount_pct > 0 && <em className="low-pct">-{i.discount_pct}%</em>}</p>
                   <small className="muted">{dateKST(i.date)} · {storeName(i.store)} · {editionLabel(i)}</small>
                   {gap != null && (
                     <div className={gap <= 0 ? 'low-now hit' : 'low-now'}>

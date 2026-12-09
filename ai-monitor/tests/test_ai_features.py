@@ -179,3 +179,28 @@ def test_qa_format_readable() -> None:
     assert "75.0%" in qa._fmt(
         [{"metric": {"instance": "dev-vm"}, "value": [0, "0.75"]}], "CPU 사용률"
     )
+
+
+def test_incident_board_rows() -> None:
+    incidents.open_incident(
+        "watch", "🔴 겜누리 이상 감지 — 백엔드", ["백엔드 응답 없음: api"], None
+    )
+    rows = incidents.board()
+    assert rows[0]["state"] == "처리 중" and rows[0]["service"] == "백엔드"
+    assert rows[0]["title"].startswith("백엔드 응답 없음") and rows[0]["ago"].endswith("전")
+    incidents.close("watch", "복구")
+    assert incidents.board()[0]["state"] == "처리 완료"
+
+
+def test_logs_from_loki(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOKI_URL", "http://loki:3100")
+    monkeypatch.setenv("ACTION_MODE", "off")  # Loki 가 있으면 조치 모드와 상관없이 읽는다
+    get_settings.cache_clear()
+
+    async def fake(svc: str, since: int) -> str:
+        return "ERROR db down password=[가림]"
+
+    monkeypatch.setattr(logs, "_read_loki", fake)
+    monkeypatch.setenv("ACTION_SERVICES", "api")
+    get_settings.cache_clear()
+    assert "ERROR db down" in asyncio.run(logs.collect(["api"]))

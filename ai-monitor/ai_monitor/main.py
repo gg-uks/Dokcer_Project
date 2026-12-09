@@ -357,6 +357,12 @@ async def incident_list() -> list[dict]:
     ]
 
 
+@app.get("/incidents/board")
+async def incident_board() -> list[dict]:
+    """관제 현황판(Grafana '00 관제 현황판')의 장애 현황 표 — 사람이 읽는 값으로."""
+    return incidents.board()
+
+
 @app.get("/incidents/{iid}", response_class=PlainTextResponse)
 async def incident_markdown(iid: str) -> str:
     """① 장애 보고서 마크다운 (AI 없이 타임라인으로)."""

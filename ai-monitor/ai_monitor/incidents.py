@@ -106,6 +106,42 @@ def recent(n: int = 20) -> list[dict]:
     return sorted(items, key=lambda i: i["started_at"], reverse=True)[:n]
 
 
+def _ago(t: float) -> str:
+    sec = int(time.time() - t)
+    if sec < 60:
+        return f"{sec}초 전"
+    if sec < 3600:
+        return f"{sec // 60}분 전"
+    if sec < 86400:
+        return f"{sec // 3600}시간 전"
+    return f"{sec // 86400}일 전"
+
+
+def _target(inc: dict) -> str:
+    """제목 '🔴 겜누리 이상 감지 — 백엔드' · '경보 BackendSlow ×5 · …' 에서 대상 부분만."""
+    title = inc.get("title", "")
+    if "—" in title:
+        return title.split("—", 1)[1].strip()[:40]
+    return title.replace("🚨", "").replace("⚠️", "").strip()[:40]
+
+
+def board(n: int = 15) -> list[dict]:
+    """진행 중인 것 먼저, 그다음 최근 복구된 것."""
+    rows = recent(50)
+    rows.sort(key=lambda i: (i["ended_at"] is not None, -i["started_at"]))
+    return [
+        {
+            "id": i["id"],
+            "ago": _ago(i["started_at"]),
+            "service": _target(i),
+            "title": (i.get("findings") or [i["title"]])[0][:80],
+            "state": "처리 중" if i["ended_at"] is None else "처리 완료",
+            "minutes": str(_minutes(i)),
+        }
+        for i in rows[:n]
+    ]
+
+
 # ── 보고서 ─────────────────────────────────────────────────────────
 
 PROMPT = """{header}

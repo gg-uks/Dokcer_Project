@@ -397,6 +397,7 @@ kbd { font: inherit; font-size: 13px; padding: 1px 7px; border-radius: 6px; bord
 .chat-msg.user { align-self: flex-end; background: var(--brand); color: #fff; }
 .chat-msg.assistant { align-self: flex-start; background: var(--soft); }
 .chat-msg.error { background: var(--bad-bg); color: var(--bad); }
+.chat-link { display: block; margin-top: 4px; font-size: 13px; text-decoration: underline; }
 .chat-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
 .chat-form input { flex: 1; min-width: 0; font: inherit; padding: 8px 14px; border: 1px solid var(--line); border-radius: 99px; }
 .chat-form button { font: inherit; font-weight: 700; padding: 8px 14px; border: 0; border-radius: 99px; background: var(--brand); color: #fff; cursor: pointer; }

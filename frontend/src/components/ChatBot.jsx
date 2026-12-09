@@ -1,32 +1,49 @@
 // 오른쪽 아래 챗봇 창. 답변은 api.chat 이 가져온다 (형식은 client.js 참고 · 챗봇 API 확정 전 임시).
 // 대화는 화면을 옮겨도 남고, 새로고침하면 지워진다.
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import Icon from './Icon.jsx';
 
 const EXAMPLES = ['요즘 할인하는 RPG 알려줘', '엘든 링 지금 사도 돼?', '짧게 끝낼 수 있는 게임 추천해줘'];
+const SLOW_MS = 4000; // 이 시간이 지나도 답이 없으면 안내
 const HISTORY_SIZE = 10; // 서버에 함께 보낼 직전 대화 수
+
+// 답에 딸린 이동 링크: 추천 게임 목록, 없으면 질문한 게임. 기능 소개는 바로 가기.
+function toLinks(items, link, gameId) {
+  const games = items.map((g) => ({ to: `/games/${g.game_id}`, label: `${g.name} 보기` }));
+  if (!games.length && gameId) games.push({ to: `/games/${gameId}`, label: '게임 상세 보기' });
+  return link ? [...games, { to: link, label: '바로 가기' }] : games;
+}
 
 export default function ChatBot() {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [messages, setMessages] = useState([]); // { role: 'user' | 'assistant', content, error? }
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false); // 답이 늦어질 때 안내
   const end = useRef(null);
 
   useEffect(() => { if (open) end.current?.scrollIntoView({ block: 'end' }); }, [open, messages, busy]);
 
+  // 답을 기다리는 중 SLOW_MS가 지나면 안내를 보여 준다 (무료 AI 한도에 걸리면 서버가 기다렸다 다시 시도한다)
+  useEffect(() => {
+    if (!busy) { setSlow(false); return undefined; }
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
   async function send(message) {
     const q = message.trim();
     if (!q || busy) return;
-    const history = messages.filter((m) => !m.error).slice(-HISTORY_SIZE).map(({ role, content }) => ({ role, content }));
+    const history = messages.filter((m) => !m.error).slice(-HISTORY_SIZE).map(({ role, content, game_id }) => ({ role, content, game_id }));
     setMessages((m) => [...m, { role: 'user', content: q }]);
     setText('');
     setBusy(true);
     try {
-      const { reply } = await api.chat(q, history);
+      const { reply, items = [], link, game_id } = await api.chat(q, history);
       if (!reply) throw new Error('empty reply');
-      setMessages((m) => [...m, { role: 'assistant', content: reply }]);
+      setMessages((m) => [...m, { role: 'assistant', content: reply, game_id, links: toLinks(items, link, game_id) }]);
     } catch (e) {
       const content = e.status === 404 ? '챗봇은 아직 준비 중이에요.' : '답변을 받지 못했어요. 잠시 후 다시 물어봐 주세요.';
       setMessages((m) => [...m, { role: 'assistant', content, error: true }]);
@@ -56,9 +73,12 @@ export default function ChatBot() {
           </div>
         )}
         {messages.map((m, i) => (
-          <p key={i} className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>{m.content}</p>
+          <p key={i} className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>
+            {m.content}
+            {m.links?.map((l) => <Link key={l.to} to={l.to} className="chat-link">{l.label}</Link>)}
+          </p>
         ))}
-        {busy && <p className="chat-msg assistant muted">답변을 쓰는 중…</p>}
+        {busy && <p className="chat-msg assistant muted">답변을 쓰는 중…{slow && ' 응답에 시간이 걸릴 수 있어요.'}</p>}
         <div ref={end} />
       </div>
       <form className="chat-form" onSubmit={(e) => { e.preventDefault(); send(text); }}>

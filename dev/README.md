@@ -137,18 +137,51 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitorin
 | 화면이 안 바뀜 (Windows) | 레포를 WSL 안(`~/…`)에 두기 · Ctrl+F5 |
 | `api` 가 DB 접속 실패 | `logs mariadb` 로 덤프 넣는 중인지 확인 (끝나면 자동 연결) |
 
-## Grafana 대시보드 (`--profile monitoring`)
+## 모니터링 화면 (`--profile monitoring`)
 
-http://localhost:3001 · `admin` / `admin_dev` (`GRAFANA_PASSWORD`) → 왼쪽 **Dashboards → 겜누리** 폴더
+| 화면 | 주소 | 로그인 | 용도 |
+|---|---|---|---|
+| **Grafana** | http://<VM>:3001 | `admin` / `admin_dev` | 대시보드 7개 (아래) · Explore 에서 로그 검색 |
+| **Portainer** | https://<VM>:9443 | 처음 접속 때 관리자 만들기 (**5분 안에**) | 컨테이너 상태 · 로그 · 재시작 · 콘솔 · 이미지/볼륨 |
+| **cAdvisor** | http://<VM>:8085 | 없음 | 컨테이너별 실시간 CPU · 메모리 · 네트워크 그래프 |
+| Prometheus | http://<VM>:9090 | 없음 | Status → Targets (수집 대상 UP?) · Alerts (경보 규칙) |
+| Alertmanager | http://<VM>:9093 | 없음 | 지금 울리는 경보 · 무음 처리 |
+| Alloy | http://<VM>:12345 | 없음 | 로그 수집 파이프라인 상태 (어떤 컨테이너를 읽는지) |
+
+Portainer 는 5분 안에 관리자를 안 만들면 잠긴다 → `docker compose … restart portainer` 후 다시.
+Portainer 는 Docker 를 직접 조작할 수 있으니 VM 내부망(192.168.56.x)에서만 쓴다.
+
+### 로그 흐름 (Loki + Alloy)
+
+```
+모든 컨테이너 stdout/stderr ─▶ Alloy (Docker 소켓) ─▶ 다듬기 ─▶ Loki (7일 보관) ─▶ Grafana 05 · 06 · Explore
+                                                      │                └▶ 로그 경보 ─▶ Alertmanager ─▶ ai-monitor ─▶ Slack
+                         ① 상태 확인 · 수집 요청 줄 버림
+                         ② nginx 접속 로그(JSON) 파싱 → 상태 코드 · 경로 · 응답 시간
+                         ③ 레벨 분류 (error · warn · info)
+                         ④ 비밀번호 · 토큰 · JWT · Slack 토큰 [가림]
+```
+- 라벨: `service`(compose/swarm 서비스 이름) · `level` · `log_type="access"` · `status_class` · `method` · `project` · `stack` · `container`
+- 로그 경보 (`monitoring/loki/rules/fake/logs.rules.yml`): **ErrorLogSpike**(5분 에러 20줄↑) · **WebHigh5xx**(5분 5xx 10건↑) · **ContainerCrashLog**(Traceback · panic · OOM)
+- ai-monitor 는 `LOKI_URL` 이 있으면 장애 분석용 오류 로그를 Loki 에서 읽는다 (이미 가림 처리된 로그)
+- Grafana **Explore** → 데이터 출처 Loki → `{service="api", level="error"}` 처럼 검색
+
+### Grafana 대시보드 (폴더: 겜누리)
 
 | 대시보드 | 보는 것 |
 |---|---|
-| 01 겜누리 전체 현황 (첫 화면) | 살아 있는 백엔드 · 초당 요청 · p95 · 5xx · 울리는 경보 · 4대 리소스 · API 순위 · 수집 대상 상태 |
+| **00 관제 현황판** (첫 화면) | 정상/장애 안내 띠 · 그룹별 컨테이너 · 전일 대비 리소스 · 대상 상태 · 10일 장애 추이 · 그룹 현황 · 시계 · 장애 현황(처리 중/완료) |
+| 01 전체 현황 | 살아 있는 백엔드 · 초당 요청 · p95 · 5xx · 울리는 경보 · 4대 리소스 · API 순위 · 수집 대상 상태 |
 | 02 데이터 파이프라인 | 수집(raw.*) → 정제(refined.*) → 저장(Connect · DB) 흐름 · 어제 대비 · 밀린 메시지 |
 | 03 노드 · 컨테이너 | 노드별 CPU/메모리/디스크/네트워크 · 디스크 가득 찰 날 · 컨테이너 메모리/CPU 순위 · 한도 대비 · OOM |
 | 04 AI 모니터링 | 받은 경보 · 자동 감시 알림/복구 · AI 호출/실패 · Slack 조치 실행/실패/거부 |
+| **05 로그 · 에러** | 서비스별 에러 추이 · 에러 많은 서비스 · 비정상 종료 로그 · 최근 에러 로그 · 전체 로그 검색 (서비스 · 레벨 · 검색어) |
+| **06 웹 접속 로그** | 분당 요청 · 4xx/5xx 비율 · p50/p95/p99 응답 시간 · 많이/느리게/오류 난 경로 · 백엔드별 · 접속 로그 |
 
-대시보드는 **코드로 관리**한다 (`dev/monitoring/grafana/build_dashboards.py` → `dashboards/*.json`).
+그룹(00): 웹(frontend · gateway) · API(*-svc · api) · 데이터(mariadb · mongo · valkey · ES …) · 파이프라인(kafka · refiner · collector) · 모니터링(prometheus · grafana · loki …)
+
+대시보드는 **코드로 관리**한다 (`monitoring/grafana/build_dashboards.py` → `dashboards/*.json`).
 화면에서 고친 건 Grafana 재시작 때 되돌아가니, 파이썬 파일을 고치고 `python dev/monitoring/grafana/build_dashboards.py` 로
 JSON 을 다시 만든 뒤 커밋한다 (30초 안에 Grafana 가 다시 읽음).
 개발 환경에 없는 exporter(kafka · connect · mysqld · mongodb) 패널은 '측정 안 함'으로 보인다.
+Grafana 플러그인(시계 · Infinity)은 처음 시작할 때 인터넷에서 받는다.

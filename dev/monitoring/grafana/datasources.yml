@@ -11,3 +11,22 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
     jsonData: { timeInterval: 15s }
+
+  # 로그 (Loki) — 대시보드 05 · 06, Explore 에서 로그 검색
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      maxLines: 1000
+      timeout: 60
+      # 로그 줄에서 트레이스처럼 다른 화면으로 넘어갈 링크가 필요하면 derivedFields 를 추가한다
+
+  # ai-monitor JSON API (장애 현황 표) — Infinity 플러그인
+  - name: ai-monitor
+    uid: infinity
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    jsonData:
+      allowedHosts: ["http://ai-monitor:8000"]

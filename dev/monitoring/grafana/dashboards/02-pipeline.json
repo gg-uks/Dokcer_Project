@@ -56,7 +56,11 @@
     {
      "refId": "A",
      "expr": "kafka_brokers",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -119,7 +123,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[1h]))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -175,7 +183,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\"refined\\\\..+\",topic!=\"refined.unmatched\"}[1h]))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -231,7 +243,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=\"refined.unmatched\"}[1h])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -295,7 +311,11 @@
     {
      "refId": "A",
      "expr": "max(kafka_consumergroup_lag_sum) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -359,7 +379,11 @@
     {
      "refId": "A",
      "expr": "sum(kafka_connect_task_failed) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -431,7 +455,11 @@
     {
      "refId": "A",
      "expr": "sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[5m]))",
-     "legendFormat": "{{topic}}"
+     "legendFormat": "{{topic}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -485,12 +513,20 @@
     {
      "refId": "A",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[1h]))",
-     "legendFormat": "오늘"
+     "legendFormat": "오늘",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "B",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[1h] offset 1d))",
-     "legendFormat": "어제"
+     "legendFormat": "어제",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -557,17 +593,29 @@
     {
      "refId": "A",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[5m]))",
-     "legendFormat": "raw (들어옴)"
+     "legendFormat": "raw (들어옴)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "B",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\"refined\\\\..+\",topic!=\"refined.unmatched\"}[5m]))",
-     "legendFormat": "refined (나감)"
+     "legendFormat": "refined (나감)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "C",
      "expr": "sum(increase(kafka_topic_partition_current_offset{topic=\"refined.unmatched\"}[5m]))",
-     "legendFormat": "매칭 실패"
+     "legendFormat": "매칭 실패",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -621,7 +669,11 @@
     {
      "refId": "A",
      "expr": "sum by (consumergroup) (kafka_consumergroup_lag_sum)",
-     "legendFormat": "{{consumergroup}}"
+     "legendFormat": "{{consumergroup}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -704,7 +756,11 @@
     {
      "refId": "A",
      "expr": "sum by (connector) (kafka_connect_task_failed)",
-     "legendFormat": "{{connector}}"
+     "legendFormat": "{{connector}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -758,12 +814,20 @@
     {
      "refId": "A",
      "expr": "mysql_up",
-     "legendFormat": "MariaDB {{instance}}"
+     "legendFormat": "MariaDB {{instance}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "B",
      "expr": "count(mongodb_rs_members_health == 1)",
-     "legendFormat": "MongoDB 정상 멤버 수"
+     "legendFormat": "MongoDB 정상 멤버 수",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -815,6 +879,12 @@
  },
  "links": [
   {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
    "title": "01 전체 현황",
    "type": "link",
    "url": "/d/gamenuri-overview",
@@ -830,6 +900,18 @@
    "title": "04 AI 모니터링",
    "type": "link",
    "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
    "icon": "dashboard"
   }
  ],

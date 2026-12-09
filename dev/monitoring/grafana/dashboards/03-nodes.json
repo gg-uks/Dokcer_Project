@@ -38,7 +38,11 @@
     {
      "refId": "A",
      "expr": "1 - avg by (instance) (rate(node_cpu_seconds_total{job=\"node\",instance=~\"$node\",mode=\"idle\"}[5m]))",
-     "legendFormat": "{{instance}}"
+     "legendFormat": "{{instance}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -112,7 +116,11 @@
     {
      "refId": "A",
      "expr": "1 - node_memory_MemAvailable_bytes{job=\"node\",instance=~\"$node\"} / node_memory_MemTotal_bytes{job=\"node\",instance=~\"$node\"}",
-     "legendFormat": "{{instance}}"
+     "legendFormat": "{{instance}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -186,7 +194,11 @@
     {
      "refId": "A",
      "expr": "1 - node_filesystem_avail_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / node_filesystem_size_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"}",
-     "legendFormat": "{{instance}} {{mountpoint}}"
+     "legendFormat": "{{instance}} {{mountpoint}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -260,17 +272,29 @@
     {
      "refId": "A",
      "expr": "sum by (instance) (rate(node_network_receive_bytes_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
-     "legendFormat": "{{instance}} 받음"
+     "legendFormat": "{{instance}} 받음",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "B",
      "expr": "sum by (instance) (rate(node_network_transmit_bytes_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
-     "legendFormat": "{{instance}} 보냄"
+     "legendFormat": "{{instance}} 보냄",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "C",
      "expr": "sum by (instance) (rate(node_network_receive_errs_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]) + rate(node_network_receive_drop_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
-     "legendFormat": "{{instance}} 오류·드롭"
+     "legendFormat": "{{instance}} 오류·드롭",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -325,7 +349,11 @@
      "refId": "A",
      "expr": "(node_filesystem_avail_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / clamp_min(-deriv(node_filesystem_avail_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"}[6h]), 1e-9)) / 86400 < 30",
      "instant": true,
-     "format": "table"
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "transformations": [
@@ -382,7 +410,11 @@
     {
      "refId": "A",
      "expr": "min(time() - node_boot_time_seconds{job=\"node\",instance=~\"$node\"})",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -437,7 +469,11 @@
     {
      "refId": "A",
      "expr": "count(node_uname_info{job=\"node\",instance=~\"$node\"})",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -506,7 +542,11 @@
      "refId": "A",
      "expr": "topk(10, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
      "legendFormat": "{{svc}}",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -561,7 +601,11 @@
      "refId": "A",
      "expr": "topk(10, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",name!=\"\"}[5m])), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
      "legendFormat": "{{svc}}",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -616,7 +660,11 @@
      "refId": "A",
      "expr": "topk(10, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"}) / sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_spec_memory_limit_bytes{job=\"cadvisor\",name!=\"\"} > 0), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
      "legendFormat": "{{svc}}",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -679,7 +727,11 @@
      "refId": "A",
      "expr": "label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (increase(container_oom_events_total{job=\"cadvisor\",name!=\"\"}[1h])) > 0, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\")",
      "instant": true,
-     "format": "table"
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "transformations": [
@@ -734,7 +786,11 @@
     {
      "refId": "A",
      "expr": "topk(5, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
-     "legendFormat": "{{svc}}"
+     "legendFormat": "{{svc}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -811,6 +867,12 @@
  },
  "links": [
   {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
    "title": "01 전체 현황",
    "type": "link",
    "url": "/d/gamenuri-overview",
@@ -826,6 +888,18 @@
    "title": "04 AI 모니터링",
    "type": "link",
    "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
    "icon": "dashboard"
   }
  ],

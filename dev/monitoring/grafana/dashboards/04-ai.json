@@ -56,7 +56,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_alerts_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -112,7 +116,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_watch_alerts_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -168,7 +176,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_watch_recovered_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -224,7 +236,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_ai_calls_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -280,7 +296,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_ai_fail_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -340,7 +360,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_slack_fail_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -400,7 +424,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_actions_run_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -456,7 +484,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_actions_fail_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -516,7 +548,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_actions_denied_total{job=\"ai-monitor\"}[$__range])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -589,17 +625,29 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_alerts_total{job=\"ai-monitor\"}[1h]))",
-     "legendFormat": "받은 경보"
+     "legendFormat": "받은 경보",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "B",
      "expr": "sum(increase(ai_monitor_watch_alerts_total{job=\"ai-monitor\"}[1h]))",
-     "legendFormat": "자동 감시 알림"
+     "legendFormat": "자동 감시 알림",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "C",
      "expr": "sum(increase(ai_monitor_watch_recovered_total{job=\"ai-monitor\"}[1h]))",
-     "legendFormat": "정상 복구"
+     "legendFormat": "정상 복구",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -653,17 +701,29 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_ai_calls_total{job=\"ai-monitor\"}[1h]))",
-     "legendFormat": "AI 호출"
+     "legendFormat": "AI 호출",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "B",
      "expr": "sum(increase(ai_monitor_ai_fail_total{job=\"ai-monitor\"}[1h]))",
-     "legendFormat": "AI 실패"
+     "legendFormat": "AI 실패",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     },
     {
      "refId": "C",
      "expr": "sum(increase(ai_monitor_actions_run_total{job=\"ai-monitor\"}[1h]))",
-     "legendFormat": "조치 실행"
+     "legendFormat": "조치 실행",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -730,7 +790,11 @@
     {
      "refId": "A",
      "expr": "up{job=\"ai-monitor\"}",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -801,7 +865,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(alertmanager_notifications_failed_total{integration=\"webhook\"}[1h])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -861,7 +929,11 @@
     {
      "refId": "A",
      "expr": "sum(increase(ai_monitor_watch_runs_total{job=\"ai-monitor\"}[1h])) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -918,7 +990,11 @@
      "refId": "A",
      "expr": "ALERTS{alertstate=\"firing\"}",
      "instant": true,
-     "format": "table"
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "transformations": [
@@ -977,6 +1053,12 @@
  },
  "links": [
   {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
    "title": "01 전체 현황",
    "type": "link",
    "url": "/d/gamenuri-overview",
@@ -992,6 +1074,18 @@
    "title": "03 노드 · 컨테이너",
    "type": "link",
    "url": "/d/gamenuri-nodes",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
    "icon": "dashboard"
   }
  ],

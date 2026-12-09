@@ -1,0 +1,173 @@
+// 개발용 Grafana Alloy — 이 VM 의 모든 컨테이너 로그를 모아 Loki 로 보낸다.
+//
+//   Docker 소켓 ─▶ 컨테이너 찾기 ─▶ 라벨 붙이기(service · project · stack · container · stream)
+//              ─▶ 다듬기: ① 잡음 버리기 ② nginx 접속 로그 파싱 ③ 레벨 분류 ④ 민감정보 가림
+//              ─▶ Loki (http://loki:3100)
+//
+// 라벨은 개수가 적은 것만 (service · level · log_type · status_class · method …).
+// 경로 · 상태 코드 · 응답 시간처럼 값이 많은 것은 구조화 메타데이터로 둔다 (Loki 가 느려지지 않게).
+// 화면: http://<VM>:12345 (파이프라인 상태) · 로그 조회는 Grafana
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "15s"
+}
+
+discovery.relabel "containers" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_stack_namespace"]
+    target_label  = "stack"
+  }
+  // service = swarm 서비스 이름에서 "<스택>_" 을 뗀 것 (gamenuri_price-svc → price-svc)
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_swarm_service_name"]
+    regex         = "[^_]+_(.+)"
+    target_label  = "service"
+  }
+  // compose 컨테이너면 compose 서비스 이름으로 (ai-monitor 조치 버튼 이름과 같다)
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(.+)"
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  labels        = { env = "dev" }
+  forward_to    = [loki.process.pipeline.receiver]
+}
+
+loki.process "pipeline" {
+  forward_to = [loki.write.local.receiver]
+
+  // ① 잡음: Prometheus 수집 · 상태 확인 요청 로그는 버린다 (분당 수십 줄)
+  stage.drop {
+    expression          = "\"(GET|HEAD) /(metrics|health|api/health|nginx-health)[ ?\"]"
+    drop_counter_reason = "health_and_scrape"
+  }
+
+  // ② nginx 접속 로그 — JSON 형식 (dev/nginx.conf 의 gamenuri_json)
+  stage.match {
+    selector = "{service=~\"gateway|frontend\"} |~ \"^\\\\{\\\"time\\\"\""
+
+    stage.json {
+      expressions = {
+        status        = "status",
+        method        = "method",
+        path          = "uri",
+        request_time  = "request_time",
+        upstream_time = "upstream_time",
+        api_svc       = "api_svc",
+      }
+    }
+    stage.static_labels {
+      values = { log_type = "access" }
+    }
+  }
+
+  // ② nginx 접속 로그 — 기본(combined) 형식 (운영 frontend nginx 를 아직 안 바꿨을 때)
+  stage.match {
+    selector = "{service=~\"gateway|frontend\", log_type!=\"access\"} |~ \"\\\" [1-5][0-9][0-9] [0-9]+ \""
+
+    stage.regex {
+      expression = "^\\S+ \\S+ \\S+ \\[[^\\]]+\\] \"(?P<method>[A-Z]+) (?P<path>[^ ?\"]*)[^\"]*\" (?P<status>\\d{3}) "
+    }
+    stage.static_labels {
+      values = { log_type = "access" }
+    }
+  }
+
+  // 접속 로그 공통: 상태 코드 첫 자리로 2xx~5xx 묶음 라벨, 나머지는 구조화 메타데이터
+  stage.match {
+    selector = "{log_type=\"access\"}"
+
+    stage.regex {
+      source     = "status"
+      expression = "^(?P<status_digit>[1-5])"
+    }
+    stage.template {
+      source   = "status_class"
+      template = "{{ .status_digit }}xx"
+    }
+    stage.labels {
+      values = { status_class = "", method = "" }
+    }
+    stage.structured_metadata {
+      values = { status = "", path = "", request_time = "", upstream_time = "", api_svc = "" }
+    }
+  }
+
+  // ③ 레벨 — 접속 로그는 상태 코드로
+  stage.match {
+    selector = "{log_type=\"access\", status_class=\"5xx\"}"
+    stage.static_labels {
+      values = { level = "error" }
+    }
+  }
+  stage.match {
+    selector = "{log_type=\"access\", status_class=\"4xx\"}"
+    stage.static_labels {
+      values = { level = "warn" }
+    }
+  }
+  stage.match {
+    selector = "{log_type=\"access\", status_class=~\"[123]xx\"}"
+    stage.static_labels {
+      values = { level = "info" }
+    }
+  }
+
+  // ③ 레벨 — 앱 로그는 내용으로 (Python · Java · Go · nginx error 형식 공통 단어)
+  stage.match {
+    selector = "{log_type!=\"access\"} |~ \"(?i)(traceback|exception|\\\\berror\\\\b|\\\\[error\\\\]|\\\\bcritical\\\\b|\\\\bfatal\\\\b|panic:|\\\\bsevere\\\\b)\""
+    stage.static_labels {
+      values = { level = "error" }
+    }
+  }
+  stage.match {
+    selector = "{log_type!=\"access\", level=\"\"} |~ \"(?i)(\\\\bwarn(ing)?\\\\b|\\\\[warn\\\\])\""
+    stage.static_labels {
+      values = { level = "warn" }
+    }
+  }
+  stage.match {
+    selector = "{level=\"\"}"
+    stage.static_labels {
+      values = { level = "info" }
+    }
+  }
+
+  // ④ 민감정보 가림 — 저장하기 전에 (비밀번호 · 토큰 · API 키 · Slack 토큰 · JWT)
+  stage.replace {
+    expression = "(?i)(?:password|passwd|pwd|token|secret|api[_-]?key|authorization)[\"'=: ]+(?:bearer )?([^\\s\"',&]+)"
+    replace    = "[가림]"
+  }
+  stage.replace {
+    expression = "(xox[abprs]-[\\w-]+|xapp-[\\w-]+|eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+)"
+    replace    = "[가림]"
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

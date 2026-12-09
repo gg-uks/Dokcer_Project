@@ -1,0 +1,1254 @@
+{
+ "uid": "gamenuri-noc",
+ "title": "00 겜누리 관제 현황판",
+ "description": "관제실 첫 화면 — 지금 전체가 정상인지, 어느 그룹에 문제가 있는지, 진행 중인 장애가 무엇인지.",
+ "tags": [
+  "gamenuri",
+  "noc"
+ ],
+ "timezone": "browser",
+ "refresh": "30s",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "schemaVersion": 39,
+ "editable": true,
+ "graphTooltip": 1,
+ "panels": [
+  {
+   "type": "stat",
+   "title": "",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(count(ALERTS{alertstate=\"firing\",severity=\"critical\"}) or vector(0)) * 1000 + (count(ALERTS{alertstate=\"firing\"}) or vector(0))",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       },
+       {
+        "value": 1,
+        "color": "orange"
+       },
+       {
+        "value": 1000,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "✅  현재 모든 서비스가 정상으로 작동하고 있습니다",
+         "index": 0
+        }
+       }
+      },
+      {
+       "type": "range",
+       "options": {
+        "from": 1,
+        "to": 999,
+        "result": {
+         "text": "⚠️  경고가 발생했습니다 — 아래 '장애 현황'을 확인하세요",
+         "index": 1
+        }
+       }
+      },
+      {
+       "type": "range",
+       "options": {
+        "from": 1000,
+        "to": 1000000000.0,
+        "result": {
+         "text": "🚨  장애가 발생했습니다 — 아래 '장애 현황'을 확인하세요",
+         "index": 2
+        }
+       }
+      }
+     ],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 1,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "그룹별 보유 컨테이너 현황",
+   "description": "웹 · API · 데이터 · 파이프라인 · 모니터링 그룹별 컨테이너 수와 울리는 경보 수",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=\"firing\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\")) or count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=\"firing\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "group",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Time 1": true,
+       "Time 2": true,
+       "Time 3": true
+      },
+      "renameByName": {
+       "Value #A": "컨테이너",
+       "Value #B": "경보"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "컨테이너"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#5794F2"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "경보"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#F2495C"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "group",
+    "orientation": "vertical",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "showValue": "auto",
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    }
+   },
+   "id": 2,
+   "gridPos": {
+    "x": 0,
+    "y": 3,
+    "w": 6,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "전일 대비 리소스 사용률 (최대 노드)",
+   "description": "분홍 = 지금, 회색 = 어제 같은 시각. NET 은 1Gbps 대비",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(1 - avg by (instance) (rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m])))",
+     "legendFormat": "CPU 당일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max_over_time((max(1 - avg by (instance) (rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m]))))[5m:1m] offset 1d)",
+     "legendFormat": "CPU 전일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"})",
+     "legendFormat": "MEM 당일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "D",
+     "expr": "max_over_time((max(1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"}))[5m:1m] offset 1d)",
+     "legendFormat": "MEM 전일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "E",
+     "expr": "max(1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"})",
+     "legendFormat": "HDD 당일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "F",
+     "expr": "max_over_time((max(1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"}))[5m:1m] offset 1d)",
+     "legendFormat": "HDD 전일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "G",
+     "expr": "max(sum by (instance) (rate(node_network_receive_bytes_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]) + rate(node_network_transmit_bytes_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m])) / 125000000)",
+     "legendFormat": "NET 당일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "H",
+     "expr": "max_over_time((max(sum by (instance) (rate(node_network_receive_bytes_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]) + rate(node_network_transmit_bytes_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m])) / 125000000))[5m:1m] offset 1d)",
+     "legendFormat": "NET 전일",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1,
+     "decimals": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#FF4D8D"
+     },
+     "noValue": "–"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": ".*전일"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#8E8E8E"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 3,
+   "gridPos": {
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "piechart",
+   "title": "대상 상태",
+   "description": "정상 = 지표를 잘 내는 수집 대상, 경고 · 장애 = 울리는 경보, 응답 없음 = 지표를 못 가져오는 대상",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(up == 1) or vector(0)",
+     "legendFormat": "정상",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "count(ALERTS{alertstate=\"firing\",severity=\"warning\"}) or vector(0)",
+     "legendFormat": "경고",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "count(ALERTS{alertstate=\"firing\",severity=\"critical\"}) or vector(0)",
+     "legendFormat": "장애",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "D",
+     "expr": "count(up == 0) or vector(0)",
+     "legendFormat": "응답 없음",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "0"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "정상"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#73BF69"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "경고"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "장애"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#F2495C"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "응답 없음"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#8E8E8E"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "pieType": "donut",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "values": [
+      "value"
+     ]
+    },
+    "displayLabels": [
+     "value"
+    ]
+   },
+   "id": 4,
+   "gridPos": {
+    "x": 12,
+    "y": 3,
+    "w": 5,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "최근 10일 장애 건수 추이",
+   "description": "하루 동안 한 번이라도 울린 경보 수 (같은 경보는 하루 1건) + 자동 감시 알림",
+   "timeFrom": "10d",
+   "interval": "1d",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",severity=\"warning\"}[1d])) or vector(0)",
+     "legendFormat": "경고",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",severity=\"critical\"}[1d])) or vector(0)",
+     "legendFormat": "장애",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "sum(increase(ai_monitor_watch_alerts_total[1d])) or vector(0)",
+     "legendFormat": "자동 감시",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0,
+     "custom": {
+      "lineWidth": 2,
+      "showPoints": "always",
+      "pointSize": 6,
+      "fillOpacity": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "경고"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FADE2A"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "장애"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#F2495C"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "자동 감시"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#5794F2"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 5,
+   "gridPos": {
+    "x": 17,
+    "y": 3,
+    "w": 7,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "주요 그룹 현황",
+   "description": "그룹별 컨테이너 수 · 경고 · 장애 경보 수. 상태는 장애 > 경고 > 정상 순",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (group) (((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=\"firing\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0 + 2) or ((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=\"firing\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0 + 1) or ((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=\"firing\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "D",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=\"firing\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "group",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Time 1": true,
+       "Time 2": true,
+       "Time 3": true,
+       "Time 4": true
+      },
+      "indexByName": {
+       "group": 0,
+       "Value #B": 1,
+       "Value #C": 2,
+       "Value #D": 3,
+       "Value #A": 4
+      },
+      "renameByName": {
+       "group": "그룹",
+       "Value #A": "상태",
+       "Value #B": "컨테이너",
+       "Value #C": "경고",
+       "Value #D": "장애"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "0",
+     "custom": {
+      "align": "center"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "상태"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "✅ 정상",
+            "color": "green",
+            "index": 0
+           },
+           "1": {
+            "text": "⚠️ 경고",
+            "color": "orange",
+            "index": 1
+           },
+           "2": {
+            "text": "❌ 장애",
+            "color": "red",
+            "index": 2
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "경고"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "장애"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "md",
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 6,
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 8,
+    "h": 11
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "grafana-clock-panel",
+   "title": "",
+   "options": {
+    "mode": "time",
+    "clockType": "24 hour",
+    "timezone": "Asia/Seoul",
+    "fontMono": true,
+    "timeSettings": {
+     "fontSize": "56px",
+     "fontWeight": "bold"
+    },
+    "dateSettings": {
+     "showDate": true,
+     "dateFormat": "YYYY.MM.DD dddd",
+     "locale": "ko",
+     "fontSize": "18px",
+     "fontWeight": "normal"
+    },
+    "bgColor": ""
+   },
+   "id": 7,
+   "gridPos": {
+    "x": 8,
+    "y": 12,
+    "w": 8,
+    "h": 5
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "🖥️ 노드",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(node_uname_info{job=\"node\"})",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "#3D71D9"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 8,
+   "gridPos": {
+    "x": 8,
+    "y": 17,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "🗂️ 그룹",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\")))",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "#3D71D9"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 9,
+   "gridPos": {
+    "x": 12,
+    "y": 17,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "📦 컨테이너",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(container_last_seen{job=\"cadvisor\",name!=\"\"})",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "#3D71D9"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 10,
+   "gridPos": {
+    "x": 8,
+    "y": 20,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "🧩 서비스",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "#3D71D9"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 11,
+   "gridPos": {
+    "x": 12,
+    "y": 20,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "장애 현황",
+   "description": "ai-monitor 장애 기록 (자동 감시 · 경보 → 조치 → 복구). 복구되면 '처리 완료'",
+   "targets": [
+    {
+     "refId": "A",
+     "type": "json",
+     "source": "url",
+     "format": "table",
+     "parser": "backend",
+     "url": "http://ai-monitor:8000/incidents/board",
+     "url_options": {
+      "method": "GET",
+      "data": ""
+     },
+     "root_selector": "",
+     "columns": [
+      {
+       "selector": "ago",
+       "text": "발생",
+       "type": "string"
+      },
+      {
+       "selector": "service",
+       "text": "대상",
+       "type": "string"
+      },
+      {
+       "selector": "title",
+       "text": "내용",
+       "type": "string"
+      },
+      {
+       "selector": "state",
+       "text": "처리",
+       "type": "string"
+      },
+      {
+       "selector": "minutes",
+       "text": "지속(분)",
+       "type": "string"
+      }
+     ],
+     "datasource": {
+      "type": "yesoreyeram-infinity-datasource",
+      "uid": "infinity"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "기록 없음"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "처리"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "처리 중": {
+            "text": "처리 중",
+            "color": "#E0226E",
+            "index": 0
+           },
+           "처리 완료": {
+            "text": "처리 완료",
+            "color": "#56606E",
+            "index": 1
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 12,
+   "gridPos": {
+    "x": 16,
+    "y": 12,
+    "w": 8,
+    "h": 11
+   },
+   "datasource": {
+    "type": "yesoreyeram-infinity-datasource",
+    "uid": "infinity"
+   }
+  }
+ ],
+ "templating": {
+  "list": []
+ },
+ "links": [
+  {
+   "title": "01 전체 현황",
+   "type": "link",
+   "url": "/d/gamenuri-overview",
+   "icon": "dashboard"
+  },
+  {
+   "title": "02 데이터 파이프라인",
+   "type": "link",
+   "url": "/d/gamenuri-pipeline",
+   "icon": "dashboard"
+  },
+  {
+   "title": "03 노드 · 컨테이너",
+   "type": "link",
+   "url": "/d/gamenuri-nodes",
+   "icon": "dashboard"
+  },
+  {
+   "title": "04 AI 모니터링",
+   "type": "link",
+   "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
+   "icon": "dashboard"
+  }
+ ],
+ "annotations": {
+  "list": []
+ }
+}

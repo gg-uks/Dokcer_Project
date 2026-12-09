@@ -56,7 +56,11 @@
     {
      "refId": "A",
      "expr": "count(up{job=\"backend\"} == 1)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -119,7 +123,11 @@
     {
      "refId": "A",
      "expr": "sum(rate(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\"}[5m]))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -175,7 +183,11 @@
     {
      "refId": "A",
      "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"backend\"}[5m])))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -238,7 +250,11 @@
     {
      "refId": "A",
      "expr": "(sum(rate(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\"}[5m]))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -301,7 +317,11 @@
     {
      "refId": "A",
      "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -360,7 +380,11 @@
     {
      "refId": "A",
      "expr": "count(up == 0) or vector(0)",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -432,7 +456,11 @@
     {
      "refId": "A",
      "expr": "max(1 - avg by (instance) (rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m])))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -496,7 +524,11 @@
     {
      "refId": "A",
      "expr": "max(1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"})",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -560,7 +592,11 @@
     {
      "refId": "A",
      "expr": "max(1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"})",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -624,7 +660,11 @@
     {
      "refId": "A",
      "expr": "sum(rate(node_network_receive_errs_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]) + rate(node_network_transmit_errs_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]) + rate(node_network_receive_drop_total{job=\"node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -701,7 +741,11 @@
     {
      "refId": "A",
      "expr": "sum by (service) (rate(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\"}[5m]))",
-     "legendFormat": "{{service}}"
+     "legendFormat": "{{service}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -755,7 +799,11 @@
     {
      "refId": "A",
      "expr": "histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket{job=\"backend\"}[5m])))",
-     "legendFormat": "{{service}}"
+     "legendFormat": "{{service}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -825,7 +873,11 @@
     {
      "refId": "A",
      "expr": "sum by (service) (rate(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\",status=~\"5..\"}[5m])) / sum by (service) (rate(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\"}[5m]))",
-     "legendFormat": "{{service}}"
+     "legendFormat": "{{service}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -909,7 +961,11 @@
      "refId": "A",
      "expr": "topk(10, sum by (handler) (increase(http_requests_total{job=\"backend\",handler!~\"/metrics|/health.*\"}[1h])))",
      "legendFormat": "{{handler}}",
-     "instant": true
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "fieldConfig": {
@@ -964,7 +1020,11 @@
      "refId": "A",
      "expr": "ALERTS{alertstate=\"firing\"}",
      "instant": true,
-     "format": "table"
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "transformations": [
@@ -1026,7 +1086,11 @@
      "refId": "A",
      "expr": "up",
      "instant": true,
-     "format": "table"
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
     }
    ],
    "transformations": [
@@ -1083,6 +1147,12 @@
  },
  "links": [
   {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
    "title": "02 데이터 파이프라인",
    "type": "link",
    "url": "/d/gamenuri-pipeline",
@@ -1098,6 +1168,18 @@
    "title": "04 AI 모니터링",
    "type": "link",
    "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
    "icon": "dashboard"
   }
  ],

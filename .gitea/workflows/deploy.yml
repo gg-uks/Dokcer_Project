@@ -8,6 +8,19 @@ on:
   pull_request:
   push:
     branches: [main]
+    # 아래 경로만 바뀐 머지는 main 에서 빌드하지 않는다 (이미지에 들어가지 않는 것들). PR 검사는 그대로 돈다.
+    # 일부러 뺀 것: analysis/ (game_list 가 이미지에 복사됨) · infra/ (es-users-sync 복사됨) · deploy/ · pyproject.toml ·
+    #             .dockerignore · .gitea/ (CI 자신). 새 COPY 경로가 생기면 여기에 있는지 확인할 것.
+    paths-ignore:
+      - 'docs/**'
+      - 'devops/**'        # Gitea · Harbor · 러너 설정 (수동 적용)
+      - 'dev/**'           # 개발 환경 compose
+      - 'scripts/**'       # 점검·부하 시험 스크립트
+      - '.github/**'       # CODEOWNERS · PR 템플릿 · GitHub 용 CI 사본
+      - '.claude/**'
+      - '.serena/**'
+      - '.vscode/**'
+      - '*.md'             # 루트의 README · CLAUDE.md (하위 폴더의 .md 는 해당하지 않는다)
 
 env:
   REGISTRY: harbor.gamenuri.internal:8443

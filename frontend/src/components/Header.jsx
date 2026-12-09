@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
+import TrendingTicker from './TrendingTicker.jsx';
 
 // 상단 탭. 주소의 정렬 값으로 지금 탭을 표시한다.
 const TABS = [['/', '홈'], ['/search?sort=discount', '할인'], ['/search?sort=popular', '인기'], ['/search?sort=rating', '평점']];
@@ -98,6 +99,7 @@ export default function Header() {
             </ul>
           )}
         </form>
+        <TrendingTicker />
         <nav className="menu">
           {user ? (
             <>

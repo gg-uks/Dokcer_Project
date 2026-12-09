@@ -11,10 +11,11 @@ export default function Login() {
 
   return (
     <div className="login">
+      <div className="login-logo">겜<span>누리</span></div>
       <h1>겜누리 시작하기</h1>
-      <p className="muted">구글 계정으로 가입·로그인하고 찜, 목표가 알림, 맞춤 추천을 사용해 보세요.</p>
+      <p className="muted">구글 계정으로 로그인하면 찜, 목표가 알림, 맞춤 추천을 쓸 수 있어요.</p>
       <button className="google" disabled={busy} onClick={async () => { setBusy(true); await login(); nav('/me'); }}>
-        <span>G</span> 구글로 계속하기
+        <span>G</span> {busy ? '이동하는 중…' : '구글로 계속하기'}
       </button>
       {API_MODE === 'mock' && (
         <small className="muted">

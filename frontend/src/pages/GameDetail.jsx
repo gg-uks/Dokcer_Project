@@ -16,9 +16,9 @@ const VERDICT = {
   insufficient_data: { label: '판단할 데이터가 부족해요', cls: 'mid' },
 };
 const SPEC_VERDICT = {
-  rec_ok: { label: '권장 사양 충족', cls: 'ok' },
-  min_ok: { label: '최소 사양 충족', cls: 'mid' },
-  below_min: { label: '최소 사양 미달', cls: 'bad' },
+  rec_ok: { label: '권장 사양 충족', cls: 'ok', icon: 'check' },
+  min_ok: { label: '최소 사양 충족', cls: 'mid', icon: 'check' },
+  below_min: { label: '최소 사양 미달', cls: 'bad', icon: 'warning' },
 };
 
 // IGDB 클리어 시간 3종 (빠르게 / 보통 / 완벽하게). 값이 없는 항목은 '–'.
@@ -584,9 +584,10 @@ function Requirements({ id, user }) {
             {check?.loading ? '판정하는 중… (처음엔 몇 초 걸려요)' : '내 PC로 돌려도 될까?'}
           </button>
           {verdict && (
-            <div className={`verdict ${verdict.cls}`}>
-              <strong>{verdict.label} <span className="tag-ai">AI 판정</span></strong>
-              <p>{check.data.reason}</p>
+            <div className={`sc ${verdict.cls}`}>
+              <p className="sc-h"><Icon name={verdict.icon} /> {verdict.label}</p>
+              <p className="sc-why">{check.data.reason}</p>
+              {check.data.generated_by === 'ai' && <small className="muted">사양표를 비교한 참고 판정이에요.</small>}
             </div>
           )}
           {check?.error && <SpecCheckError e={check.error} />}
@@ -637,13 +638,15 @@ function Reviews({ id, stats }) {
   const sr = steamReview(stats); // Steam 스토어의 리뷰 등급·수. 제목 옆에 작게 보여 준다.
   const [page, setPage] = useState(1);
   const top = useRef(null);
-  const first = useRef(true);
+  const pager = useRef(false); // 이전·다음 버튼을 눌렀을 때만 리뷰 맨 위로 (진입·정렬 변경·다른 게임으로 이동 때는 움직이지 않는다)
   const [sort, setSort] = useState('helpful'); // helpful(가장 유용한 평가, 기본) | recent(최근 평가)
   useEffect(() => setPage(1), [id]); // 다른 게임으로 가면 첫 페이지부터
   const changeSort = (v) => { setSort(v); setPage(1); }; // 정렬을 바꾸면 첫 페이지부터
   const r = useAsync(() => api.reviews(id, { page, size: 10, sort }), [id, page, sort]);
-  useEffect(() => { // 페이지를 넘기면 리뷰 목록 맨 위로 (처음 진입 때는 움직이지 않는다)
-    if (first.current) { first.current = false; return; }
+  const goPage = (n) => { pager.current = true; setPage(n); };
+  useEffect(() => {
+    if (!pager.current) return;
+    pager.current = false;
     top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [page]);
   return (
@@ -675,9 +678,9 @@ function Reviews({ id, stats }) {
           </ul>
           {d.total > d.size && (
             <div className="pager pager-center">
-              <button className="btn" disabled={d.page <= 1} onClick={() => setPage(d.page - 1)}>← 이전</button>
+              <button className="btn" disabled={d.page <= 1} onClick={() => goPage(d.page - 1)}>← 이전</button>
               <span className="muted">{d.page} / {Math.ceil(d.total / d.size)}</span>
-              <button className="btn" disabled={d.page * d.size >= d.total} onClick={() => setPage(d.page + 1)}>다음 →</button>
+              <button className="btn" disabled={d.page * d.size >= d.total} onClick={() => goPage(d.page + 1)}>다음 →</button>
             </div>
           )}
         </>)}

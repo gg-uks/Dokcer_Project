@@ -1,4 +1,5 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Header from './components/Header.jsx';
 import ChatBot from './components/ChatBot.jsx';
 import Home from './pages/Home.jsx';
@@ -15,9 +16,17 @@ function Private({ children }) {
   return user ? children : <Navigate to="/login" replace />;
 }
 
+// 다른 화면으로 가면 맨 위에서 시작한다 (같은 화면에서 검색 조건만 바뀔 때는 그대로)
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
     <>
+      <ScrollToTop />
       <Header />
       <main className="wrap">
         <Routes>

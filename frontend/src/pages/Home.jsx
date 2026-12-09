@@ -6,9 +6,6 @@ import { useAsync } from '../lib/useAsync.js';
 import { State, Section, Tiles, Icons, cover } from '../components/ui.jsx';
 import { CLEAR_LENGTHS, PLATFORM, won } from '../lib/format.js';
 
-const CHANGE = { up: '▲', down: '▼', same: '–', new: 'NEW' };
-const CHANGE_TEXT = { up: '단계 올랐어요', down: '단계 내렸어요', same: '순위 변화 없음', new: '새로 들어왔어요' };
-
 const More = ({ to, label }) => <Link to={to} className="more" aria-label={`${label} 전체 보기`}>›</Link>;
 
 const BANNER_COUNT = 5; // 배너에 담는 게임 수
@@ -92,7 +89,6 @@ function LengthPicks() {
 export default function Home() {
   const deals = useAsync(() => api.deals(), []);
   const popular = useAsync(() => api.popular(), []);
-  const trending = useAsync(() => api.trending(), []);
   const top = useAsync(() => api.playersTop(), []);
   const rated = useAsync(() => api.games({ sort: 'rating', size: 6 }), []);
   const pool = useAsync(() => api.games({ sort: 'popular', size: BANNER_POOL }), []);
@@ -138,25 +134,6 @@ export default function Home() {
           </Section>
         </div>
 
-        <aside>
-          <Section title="실시간 검색어" sub="최근 1시간">
-            <State s={trending} isEmpty={(d) => !d.items.length} emptyMsg="아직 검색어가 없어요.">
-              {(d) => (
-                <ol className="rank">
-                  {d.items.map((t) => (
-                    <li key={t.rank}>
-                      <b>{t.rank}</b>
-                      <Link to={`/search?q=${encodeURIComponent(t.query)}`}>{t.query}</Link>
-                      <i className={`chg ${t.change}`} title={t.rank_diff ? `${t.rank_diff}${CHANGE_TEXT[t.change]}` : CHANGE_TEXT[t.change]}>
-                        {CHANGE[t.change]}{t.rank_diff > 0 && ` ${t.rank_diff}`}
-                      </i>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </State>
-          </Section>
-        </aside>
       </div>
     </>
   );

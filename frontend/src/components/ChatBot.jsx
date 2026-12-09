@@ -1,4 +1,4 @@
-// 오른쪽 아래 챗봇 창. 답변은 api.chat 이 가져온다 (형식은 client.js 참고 · 챗봇 API 확정 전 임시).
+// 오른쪽 아래 챗봇 창. 답변은 api.chat 이 가져온다 (요청·응답 형식은 docs/contracts/api.md 챗봇 절).
 // 대화는 화면을 옮겨도 남고, 새로고침하면 지워진다.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -62,29 +62,45 @@ export default function ChatBot() {
   return (
     <section className="chat" aria-label="겜누리 챗봇" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
       <header className="chat-head">
-        <strong>겜누리 챗봇</strong>
+        <span className="chat-avatar"><Icon name="chat" /></span>
+        <div>
+          <strong>겜누리 챗봇</strong>
+          <small>가격 · 구매 시점 · 사양을 물어보세요</small>
+        </div>
         <button type="button" onClick={() => setOpen(false)} aria-label="챗봇 닫기"><Icon name="close" /></button>
       </header>
       <div className="chat-body" aria-live="polite">
         {messages.length === 0 && (
-          <div className="chat-start">
-            <p>게임 가격이나 살 때를 물어보세요.</p>
-            {EXAMPLES.map((q) => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
-          </div>
+          <>
+            <p className="chat-msg assistant">안녕하세요! 게임 가격이나 지금 사도 되는지 궁금하면 물어보세요.</p>
+            <div className="chat-ex">
+              {EXAMPLES.map((q) => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
+            </div>
+          </>
         )}
         {messages.map((m, i) => (
-          <p key={i} className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>
-            {m.content}
-            {m.links?.map((l) => <Link key={l.to} to={l.to} className="chat-link">{l.label}</Link>)}
-          </p>
+          <div key={i} className={`chat-row ${m.role}`}>
+            <p className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>{m.content}</p>
+            {m.links?.length > 0 && (
+              <div className="chat-links">
+                {m.links.map((l) => <Link key={l.to} to={l.to} className="chat-link">{l.label}</Link>)}
+              </div>
+            )}
+          </div>
         ))}
-        {busy && <p className="chat-msg assistant muted">답변을 쓰는 중…{slow && ' 응답에 시간이 걸릴 수 있어요.'}</p>}
+        {busy && (
+          <div className="chat-row assistant">
+            <p className="chat-msg assistant chat-typing" aria-label="답변을 쓰는 중"><i /><i /><i /></p>
+            {slow && <small className="muted">응답에 시간이 걸릴 수 있어요.</small>}
+          </div>
+        )}
         <div ref={end} />
       </div>
       <form className="chat-form" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="메시지 입력" aria-label="메시지" maxLength={500} autoFocus />
-        <button type="submit" disabled={busy || !text.trim()}>보내기</button>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="메시지를 입력하세요" aria-label="메시지" maxLength={500} autoFocus />
+        <button type="submit" disabled={busy || !text.trim()} aria-label="보내기"><Icon name="send" /></button>
       </form>
+      <p className="chat-note">AI 답변은 참고용이에요. 가격은 게임 상세에서 확인하세요.</p>
     </section>
   );
 }

@@ -38,23 +38,25 @@ Steam 사용자 데이터를 모아 **어디서, 언제 사는 게 가장 싼지
 |---|---|---|---|
 | `collector/` | ITAD·IGDB·Steam API 수집, 다나와 크롤링, Kafka Producer | Proxy·수집 서버 | 한예찬 |
 | `pipeline/refiner/` | raw → refined 정제 (중복 제거, 원화 환산, 게임 ID 통합) | Kafka 1~3 | 이고은 |
-| `pipeline/connect/` | Kafka Connect Sink 설정 JSON | Kafka 1~3 | 남현식 |
+| `pipeline/connect/` | Kafka Connect Sink 설정 JSON | Kafka 1~3 | 김남국 |
 | `backend/` | FastAPI API 서버 | Backend 1·2 | 김준영 |
 | `frontend/` | 웹 화면 + nginx 설정 | Frontend 1·2 | 한예찬 |
 | `analysis/` | Jupyter 분석, 구매 타이밍 기준 | 각자 PC | 전원 (분석별) |
-| `infra/` | VM·네트워크·DB·모니터링·백업 설정과 스크립트 | 각 VM | 김준영 (kafka·elk·monitoring은 남현식) |
+| `infra/` | VM·네트워크·DB·모니터링·백업 설정과 스크립트 | 각 VM | 김준영 (kafka·elk·monitoring은 김남국) |
 | `shared/` | 공통 Python 패키지 (메시지 모델, 설정, 로깅) | 모든 Python 서비스 | **전원 (PR 필수 리뷰)** |
 | `docs/contracts/` | 토픽·메시지 형식, ERD, API 명세 = **팀 간 약속** | – | **전원 (PR 필수 리뷰)** |
+| `ai-monitor/` | AI 모니터링 (경보·자동 감시 → AI 판단 → Slack 조치 · 장애 보고서) | ops/manager | 김남국 |
+| `deploy/config/{prometheus,grafana,alertmanager,loki,alloy}` · `dev/monitoring/` | 모니터링 · 로그 설정, Grafana 대시보드 | monitoring | 김남국 |
 
-### 현재 담당 (11/22 회의 확정)
+### 현재 담당 (11/22 회의 확정, 12/09 모니터링·인프라 담당 변경)
 | 사람 | 역할 | 주로 만지는 폴더 |
 |---|---|---|
 | 김준영 (팀장) | 인프라, Backend + Valkey, MongoDB, 백업, 통합 검증 | `infra/`, `backend/`, `scripts/` |
-| 남현식 | Kafka·Kafka Connect, ES·Kibana·Monstache, 모니터링 | `infra/kafka/`, `infra/elk/`, `infra/monitoring/`, `pipeline/connect/` |
+| 김남국 | 인프라 · 모니터링(Prometheus·Grafana·Alertmanager·Loki·Alloy·cAdvisor·Portainer), AI 모니터링, Kafka·Kafka Connect, ES·Kibana·Monstache | `ai-monitor/`, `infra/monitoring/`, `infra/kafka/`, `infra/elk/`, `deploy/config/{prometheus,grafana,alertmanager,loki,alloy}`, `dev/monitoring/`, `pipeline/connect/` |
 | 이고은 | ERD·MariaDB, 정제 프로그램 | `docs/contracts/erd.sql`, `pipeline/refiner/` |
 | 한예찬 | 수집(Producer), HAProxy·도메인, Frontend, 구글 로그인, AI 기능(⑤⑥) | `collector/`, `frontend/`, `infra/haproxy/`, `backend/app/services/`(auth·ai 모듈) |
 
-분석 담당: A1·A5 한예찬, A2·A8 김준영, A3·A4 이고은, A6·A7 남현식 (`analysis/`).
+분석 담당: A1·A5 한예찬, A2·A8 김준영, A3·A4 이고은, A6·A7 김남국 (`analysis/`).
 구글 로그인·AI 사양 비교는 Backend 안에서 돈다. 한예찬은 서비스 모듈을, 김준영은 라우터 연결을 맡는다.
 
 테스트 계획: `docs/test-plan.md`. `.github/CODEOWNERS`의 `@TBD`는 GitHub 아이디로 채운다.

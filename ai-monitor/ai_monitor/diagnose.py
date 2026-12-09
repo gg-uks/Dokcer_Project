@@ -29,7 +29,7 @@ LIMITS = {"CPU": (0.75, 0.90), "메모리": (0.80, 0.90), "디스크": (0.80, 0.
 NODE = 'job="node"'
 FS = 'fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"'
 NIC = 'device!~"lo|veth.*|docker.*|br-.*|vxlan.*|cali.*|flannel.*"'
-CPU_Q = f'1 - avg by (instance) (rate(node_cpu_seconds_total{{{NODE},mode="idle"}}[5m]))'
+CPU_Q = f'1 - avg by (instance) (rate(node_cpu_seconds_total{{{NODE},mode="idle"}}[1m]))'
 MEM_Q = f"1 - node_memory_MemAvailable_bytes{{{NODE}}} / node_memory_MemTotal_bytes{{{NODE}}}"
 DISK_Q = (
     f"max by (instance) (1 - node_filesystem_avail_bytes{{{NODE},{FS}}}"
@@ -52,7 +52,7 @@ NET_MB_Q = (
 SVC = "container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service"
 CT = 'job="cadvisor",name!=""'
 TOP_MEM_Q = f"topk(3, sum by ({SVC}) (container_memory_working_set_bytes{{{CT}}}))"
-TOP_CPU_Q = f"topk(3, sum by ({SVC}) (rate(container_cpu_usage_seconds_total{{{CT}}}[5m])))"
+TOP_CPU_Q = f"topk(3, sum by ({SVC}) (rate(container_cpu_usage_seconds_total{{{CT}}}[1m])))"
 OOM_Q = f"sum by ({SVC}) (increase(container_oom_events_total{{{CT}}}[30m])) > 0"
 
 
@@ -219,7 +219,7 @@ async def _resources(client: httpx.AsyncClient, d: Diagnosis) -> None:
 
 async def _get(client: httpx.AsyncClient, url: str) -> tuple[int, dict]:
     try:
-        r = await client.get(url, timeout=5)
+        r = await client.get(url, timeout=get_settings().check_timeout_sec)
         try:
             body = r.json()
         except ValueError:
@@ -227,6 +227,18 @@ async def _get(client: httpx.AsyncClient, url: str) -> tuple[int, dict]:
         return r.status_code, body if isinstance(body, dict) else {}
     except httpx.HTTPError:
         return 0, {}
+
+
+async def probe() -> frozenset[str]:
+    """빠른 확인 — 응답 없는 프론트 · 백엔드 이름 (1초마다 불려도 가볍게: HTTP 몇 번뿐)."""
+    s = get_settings()
+    t = min(1.0, s.check_timeout_sec)
+    urls = {"프론트": s.path_front_url} if s.path_front_url else {}
+    for b in (b.strip() for b in s.path_backends.split(",") if b.strip()):
+        urls[b] = f"http://{b}:{s.path_backend_port}/api/health"
+    async with httpx.AsyncClient(timeout=t) as client:
+        codes = await asyncio.gather(*(_get(client, u) for u in urls.values()))
+    return frozenset(n for n, (c, _) in zip(urls, codes, strict=True) if c not in (200, 503))
 
 
 async def _request_path(client: httpx.AsyncClient, d: Diagnosis) -> None:

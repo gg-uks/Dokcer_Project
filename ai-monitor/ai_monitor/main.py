@@ -222,7 +222,10 @@ async def handle_group(group: list[dict]) -> None:
     proposals = _merge(*(actions.propose(g.get("labels", {}), ai) for g in group), d.proposals)
     icon = "🚨" if any(g.get("labels", {}).get("severity") == "critical" for g in group) else "⚠️"
     many = f" ×{len(group)}" if len(group) > 1 else ""
-    title = f"{icon} 경보 {lb.get('alertname')}{many} · {d.headline}"
+    # 점검이 정상이면 제목 끝에 '정상 작동 중' 대신 경보 설명 (경보인데 정상이라 보이면 헷갈림)
+    summary = a.get("annotations", {}).get("summary", "")
+    tail = d.headline if d.status not in (diagnose.OK, diagnose.NA) else summary or "점검 이상 없음"
+    title = f"{icon} 경보 {lb.get('alertname')}{many} · {tail}"
     section = alert_section(a)
     if len(group) > 1:
         section += f"\n*대상 {len(group)}개* {_targets(group)}"
@@ -234,7 +237,8 @@ async def handle_group(group: list[dict]) -> None:
     )
     slack_ui.link_threads(fps[0], fps[1:])
     key = f"alert:{fps[0]}"
-    incidents.open_incident(key, title, d.findings, ai)
+    # 장애 기록의 첫 줄 = 경보 설명 (점검이 정상이어도 무슨 경보인지 남게)
+    incidents.open_incident(key, title, ([summary] if summary else []) + d.findings, ai)
     incidents.link_thread(key, slack_ui.thread_of(fps[0]))
 
 
@@ -307,6 +311,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(daily_report_loop()),
         asyncio.create_task(status_loop()),
         asyncio.create_task(watch.loop()),  # 자동 감시: 이상 → 바로 알림, 복구 → ✅
+        asyncio.create_task(watch.probe_loop()),  # 1초 빠른 확인 → 이상이면 점검을 바로 깨움
         asyncio.create_task(pipeline.loop()),  # ③ 데이터 파이프라인 이상 탐지
         asyncio.create_task(ops.capacity_loop()),  # ⑥ 주간 용량 보고
     ]
@@ -445,4 +450,9 @@ async def health() -> dict:
 @app.get("/metrics", response_class=PlainTextResponse)
 async def metrics() -> str:
     stats = {**_stats, **actions.stats, **watch.stats}
-    return "".join(f"ai_monitor_{k}_total {v}\n" for k, v in stats.items())
+    out = "".join(f"ai_monitor_{k}_total {v}\n" for k, v in stats.items())
+    # 상태 게이지 — 관제 현황판 배너가 경보 규칙(for:)을 기다리지 않고 바로 바뀐다
+    out += f"ai_monitor_watch_level {watch.level['value']}\n"
+    out += f"ai_monitor_watch_check_seconds {watch.level['tick_sec']}\n"
+    out += f"ai_monitor_incidents_open {incidents.open_count()}\n"
+    return out

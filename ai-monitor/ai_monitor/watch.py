@@ -10,6 +10,7 @@ Prometheus 경보 규칙(Alertmanager → /alerts)과 따로 돈다: 규칙이 �
 """
 
 import asyncio
+import contextlib
 import time
 
 from ai_monitor import diagnose
@@ -18,6 +19,9 @@ from ai_monitor.config import get_settings
 FINGERPRINT = "watch"  # 해결 알림을 처음 경보 스레드에 달 때 쓰는 키
 _state: dict = {"problems": {}, "streak": 0, "pending": {}, "alerted_at": 0.0}
 stats = {"watch_runs": 0, "watch_alerts": 0, "watch_recovered": 0}
+# 마지막 점검 결과 (0 정상 · 1 주의 · 2 위험) — /metrics 로 내보내 관제 현황판 배너가 바로 바뀌게
+level = {"value": 0, "tick_sec": 0.0}
+_wake = asyncio.Event()  # 빠른 확인이 이상/복구를 보면 종합 점검을 바로 깨운다
 
 
 def problems(d: diagnose.Diagnosis) -> dict[str, str]:
@@ -44,14 +48,49 @@ def decide(now: dict[str, str], prev: dict[str, str], last_alert: float, t: floa
     return ""
 
 
+PENDING = {
+    "severity_ko": "분석 중",
+    "cause": "🤖 AI 가 로그 · 지표를 읽고 있습니다 — 몇 초 뒤 여기에 채워집니다",
+}
+
+
+async def _ai_followup(d: diagnose.Diagnosis, now: dict[str, str], title: str) -> None:
+    """AI 해석을 받아 먼저 보낸 경보 메시지를 고친다. 못 고치면 스레드 답글로."""
+    from ai_monitor import incidents, logs, report, slack_ui
+    from ai_monitor.main import _ai_once, send
+
+    try:
+        log_text = await logs.collect([p.target for p in d.proposals if p.action == "restart"])
+        ai = await _ai_once(
+            "watch:" + ",".join(sorted(now)),
+            "자동 점검에서 이상이 보인다.",
+            d.as_metrics(),
+            log_text,
+        )
+        incidents.set_ai(FINGERPRINT, ai)
+        if ai is None:
+            ai = {"severity_ko": "AI 없음", "cause": "AI 응답이 없어 규칙 판단만 표시합니다"}
+        if not await slack_ui.update_alert(
+            FINGERPRINT, report.text(d, title, "", ai), d.proposals, report.blocks(d, title, "", ai)
+        ):
+            await send(
+                "\n".join(report._ai_lines(ai)), [], thread_ts=slack_ui.thread_of(FINGERPRINT)
+            )
+    except Exception as e:  # noqa: BLE001
+        print(f"[watch] AI 후속 실패 {type(e).__name__}: {e}")
+
+
 async def tick() -> str:
     """점검 1번. 무엇을 했는지 돌려준다 (테스트 · 로그용)."""
-    from ai_monitor import incidents, logs, report, slack_ui
-    from ai_monitor.main import _ai_once, post_incident_report, send  # 순환 import 방지
+    from ai_monitor import incidents, report, slack_ui
+    from ai_monitor.main import post_incident_report, send  # 순환 import 방지
 
     stats["watch_runs"] += 1
+    t0 = time.monotonic()
     d = await diagnose.run()
+    level["tick_sec"] = round(time.monotonic() - t0, 2)  # 점검 자체에 걸린 시간 (/metrics)
     now = problems(d)
+    level["value"] = 2 if diagnose.CRIT in now.values() else 1 if now else 0
 
     # 같은 이상이 WATCH_CONFIRM 번 연속일 때만 확정 (정상 복귀는 바로 확정)
     if now and now == _state["pending"]:
@@ -78,21 +117,18 @@ async def tick() -> str:
             asyncio.create_task(post_incident_report(inc))
     elif action in ("alert", "remind"):
         stats["watch_alerts"] += 1
-        log_text = await logs.collect([p.target for p in d.proposals if p.action == "restart"])
-        ai = await _ai_once(
-            "watch:" + ",".join(sorted(now)),
-            "자동 점검에서 이상이 보인다.",
-            d.as_metrics(),
-            log_text,
-        )
         prefix = "겜누리 아직" if action == "remind" else "겜누리"
         title = report.title_for(d, prefix)
+        # ① 규칙 판단 + 조치 체크박스를 먼저 바로 보낸다 (AI 를 기다리지 않음 — 목표 3초)
         await send(
-            report.text(d, title, "", ai),
+            report.text(d, title, "", PENDING),
             d.proposals,
             FINGERPRINT,
-            blocks=report.blocks(d, title, "", ai),
+            blocks=report.blocks(d, title, "", PENDING),
         )
+        # ② AI 해석은 뒤에서 돌려 같은 메시지에 채운다 (몇 초 뒤)
+        asyncio.create_task(_ai_followup(d, now, title))
+        ai = None
         _state["alerted_at"] = time.time()
         # ① 장애 기록: 처음이면 열고, 악화 · 재알림이면 타임라인에 추가
         if _state["problems"]:
@@ -110,10 +146,43 @@ async def loop() -> None:
         return
     await asyncio.sleep(30)  # 시작 직후에는 지표가 덜 쌓여 있다
     while True:
+        started = time.monotonic()
         try:
             action = await tick()
             if action:
-                print(f"[watch] {action}")
+                print(f"[watch] {action} ({time.monotonic() - started:.1f}초)")
         except Exception as e:  # noqa: BLE001 — 감시가 ai-monitor 를 멈추지 않게
             print(f"[watch] 점검 실패 {type(e).__name__}: {e}")
-        await asyncio.sleep(interval)
+        # 다음 점검: 간격(시작 시각 기준)이 지나거나, 빠른 확인이 깨우면 바로
+        # (점검 중에 깨웠으면 바로 다시 — 그래서 clear 는 깬 뒤에)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                _wake.wait(), timeout=max(0.5, interval - (time.monotonic() - started))
+            )
+        _wake.clear()
+
+
+def wake() -> None:
+    """종합 점검을 바로 한 번 돌린다 (조치 직후 등)."""
+    _wake.set()
+
+
+async def probe_loop() -> None:
+    """FAST_PROBE_SEC 마다 프론트 · 백엔드 응답만 본다. 죽음/살아남이 바뀌면 종합 점검을 깨운다."""
+    sec = get_settings().fast_probe_sec
+    if sec <= 0 or get_settings().watch_interval_sec <= 0:
+        return
+    await asyncio.sleep(30)
+    last: frozenset[str] = frozenset()
+    while True:
+        try:
+            dead = await diagnose.probe()
+            if dead != last:
+                print(f"[probe] 응답 없음 {sorted(dead) or '없음'} → 바로 점검")
+                if dead:
+                    level["value"] = 2  # 화면(배너)도 종합 점검을 기다리지 않고 바로
+                _wake.set()
+            last = dead
+        except Exception as e:  # noqa: BLE001
+            print(f"[probe] 실패 {type(e).__name__}: {e}")
+        await asyncio.sleep(sec)

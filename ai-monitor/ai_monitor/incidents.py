@@ -69,6 +69,14 @@ def link_thread(key: str, ts: str | None) -> None:
         _save()
 
 
+def set_ai(key: str, ai: dict | None) -> None:
+    """감지 뒤 몇 초 늦게 온 AI 원인을 그 장애 기록에 채운다."""
+    data = _all()
+    if ai and (iid := data["open"].get(key)):
+        data["items"][iid]["ai_cause"] = ai.get("cause", "")
+        _save()
+
+
 def event(key: str, kind: str, text: str) -> None:
     data = _all()
     if iid := data["open"].get(key):
@@ -118,26 +126,70 @@ def _ago(t: float) -> str:
     return f"{sec // 86400}일 전"
 
 
+# 경보 이름 → 현황판에 보일 짧은 한국어 (없으면 경보 이름 그대로)
+ALERT_KO = {
+    "AiMonitorAiFailing": "AI 판단 실패",
+    "AiMonitorDown": "ai-monitor 다운",
+    "AlertmanagerToAiMonitorFailing": "경보 전달 실패",
+    "BackendDegraded": "백엔드 일부 다운",
+    "BackendHigh5xx": "백엔드 5xx 급증",
+    "BackendServiceDown": "백엔드 서비스 다운",
+    "BackendSlow": "백엔드 응답 느림",
+    "ContainerCrashLog": "비정상 종료 로그",
+    "ContainerOOMKilled": "메모리 초과 재시작",
+    "ErrorLogSpike": "에러 로그 급증",
+    "KafkaBrokerDown": "Kafka 브로커 다운",
+    "KafkaConnectStatusStale": "Connect 상태 끊김",
+    "KafkaConnectTaskFailed": "Connect 작업 실패",
+    "KafkaConsumerLagHigh": "Kafka 처리 지연",
+    "KafkaExporterDown": "Kafka 지표 끊김",
+    "KafkaHostDiskLow": "Kafka 디스크 부족",
+    "KafkaServiceNotActive": "Kafka 서비스 중지",
+    "KafkaUnderReplicatedPartitions": "Kafka 복제 부족",
+    "KafkaWritesBlocked": "Kafka 쓰기 막힘",
+    "MariaDBDown": "MariaDB 다운",
+    "MariaDBReplicationBroken": "DB 복제 끊김",
+    "MariaDBReplicationLag": "DB 복제 지연",
+    "MongoReplicaSetUnhealthy": "Mongo 복제 이상",
+    "NodeDown": "노드 다운",
+    "NodeMemoryLow": "노드 메모리 부족",
+    "WebHigh5xx": "웹 5xx 급증",
+}
+OK_TEXT = "정상 작동 중"  # diagnose.Diagnosis.headline 이 정상일 때
+
+
 def _target(inc: dict) -> str:
     """무엇에 대한 장애인지 짧게.
 
-    '⚠️ 경보 ErrorLogSpike ×2 · 주의 필요 — 백엔드' → 'ErrorLogSpike'
+    '⚠️ 경보 ErrorLogSpike ×2 · 주의 필요 — 백엔드' → '에러 로그 급증'
     '🔴 겜누리 이상 감지 — 백엔드, CPU'            → '백엔드, CPU'
     """
     title = inc.get("title", "")
     if m := re.search(r"경보 (\S+)", title):
-        return m.group(1)[:40]
+        return ALERT_KO.get(m.group(1), m.group(1))[:40]
     if "—" in title:
         return title.split("—", 1)[1].strip()[:40]
     return re.sub(r"[🚨⚠️🔴🟡🟢✅]", "", title).strip()[:40]
 
 
 def _content(inc: dict) -> str:
-    """판단 첫 줄 (없으면 제목에서 상태 부분)."""
-    if inc.get("findings"):
-        return re.sub(r"^요청 경로 [①②③] |^데이터 경로 [①②③] ", "", inc["findings"][0])[:80]
+    """판단 첫 줄 → 없으면 제목의 상태 부분. '정상 작동 중' 은 내용으로 쓰지 않는다.
+
+    (경보는 왔는데 자원 · 경로 점검이 정상이면 제목 끝이 '정상 작동 중' 이라 헷갈린다)
+    """
+    for f in inc.get("findings") or []:
+        if f and OK_TEXT not in f:
+            return re.sub(r"^요청 경로 [①②③] |^데이터 경로 [①②③] ", "", f)[:80]
     title = inc.get("title", "")
-    return (title.split("·", 1)[1].strip() if "·" in title else title)[:80]
+    tail = title.split("·", 1)[1].strip() if "·" in title else title
+    if OK_TEXT in tail or not tail:
+        return "경보만 발생 — 자원 · 경로 점검은 이상 없음"
+    return tail[:80]
+
+
+def open_count() -> int:
+    """지금 '처리 중'인 장애 수 (관제 현황판 배너 · /metrics)."""
+    return len(_all()["open"])
 
 
 def board(n: int = 15) -> list[dict]:

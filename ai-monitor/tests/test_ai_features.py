@@ -209,4 +209,16 @@ def test_logs_from_loki(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_incident_board_alert_title() -> None:
     incidents.open_incident("alert:fp1", "⚠️ 경보 ErrorLogSpike ×2 · 주의 필요 — 백엔드", [], None)
     row = incidents.board()[0]
-    assert row["service"] == "ErrorLogSpike" and row["title"] == "주의 필요 — 백엔드"
+    assert row["service"] == "에러 로그 급증" and row["title"] == "주의 필요 — 백엔드"
+
+
+def test_board_alert_target_korean_and_no_ok_text() -> None:
+    from ai_monitor import incidents
+
+    ok = {"title": "⚠️ 경보 ErrorLogSpike · 정상 작동 중", "findings": ["정상 작동 중"]}
+    assert incidents._target(ok) == "에러 로그 급증"
+    assert "정상 작동 중" not in incidents._content(ok)
+    with_summary = {"title": "⚠️ 경보 ContainerCrashLog · x", "findings": ["api 비정상 종료"]}
+    assert incidents._target(with_summary) == "비정상 종료 로그"
+    assert incidents._content(with_summary) == "api 비정상 종료"
+    assert incidents._target({"title": "⚠️ 경보 NewAlert · y"}) == "NewAlert"

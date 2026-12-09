@@ -67,7 +67,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_app'@'$DB_HOST_P
 GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_connect'@'$DB_HOST_PATTERN';
 GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON gamenuri.* TO 'backup'@'$DB_HOST_PATTERN';
 GRANT SELECT (user_id, nickname, email) ON gamenuri.users TO 'es_reader'@'$DB_HOST_PATTERN';
-GRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO 'exporter'@'$DB_HOST_PATTERN';
+GRANT PROCESS, REPLICATION CLIENT, SLAVE MONITOR, SELECT ON *.* TO 'exporter'@'$DB_HOST_PATTERN';  -- SLAVE MONITOR: 10.5.9+ 에서 SHOW SLAVE STATUS (복제 경보용)
 SQL
 
 echo "▶ 3. Elasticsearch (infra/elk/README.md 순서: 인덱스 → enrich 정책 → 파이프라인)"

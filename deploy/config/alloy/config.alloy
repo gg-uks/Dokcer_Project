@@ -137,9 +137,32 @@ loki.process "pipeline" {
     }
   }
 
-  // ③ 레벨 — 앱 로그는 내용으로 (Python · Java · Go · nginx error 형식 공통 단어)
+  // ③ 레벨 — 앱이 직접 적은 레벨이 있으면 그걸 믿는다 (내용에 'error' 단어만 있는 정상 줄 오분류 방지)
+  //   logfmt  level=error            (Grafana · Loki · Alloy · Prometheus · exporter 들)
+  //   JSON    "level":"error"        (Python structlog · Go zap 등)
+  //   MongoDB "s":"E"                (I 정보 · W 경고 · E 에러 · F 치명 — attr 안의 "error" 필드는 무시)
   stage.match {
-    selector = "{log_type!=\"access\"} |~ \"(?i)(traceback|exception|\\\\berror\\\\b|\\\\[error\\\\]|\\\\bcritical\\\\b|\\\\bfatal\\\\b|panic:|\\\\bsevere\\\\b)\""
+    selector = "{log_type!=\"access\", level=\"\"} |~ \"(?i)(\\\\blevel=\\\"?(error|err|fatal|crit|critical|panic|alert|emerg)\\\\b|\\\"(level|lvl|severity)\\\": ?\\\"(error|err|fatal|critical|panic)\\\"|\\\"s\\\": ?\\\"[EF]\\\")\""
+    stage.static_labels {
+      values = { level = "error" }
+    }
+  }
+  stage.match {
+    selector = "{log_type!=\"access\", level=\"\"} |~ \"(?i)(\\\\blevel=\\\"?warn(ing)?\\\\b|\\\"(level|lvl|severity)\\\": ?\\\"warn(ing)?\\\"|\\\"s\\\": ?\\\"W\\\")\""
+    stage.static_labels {
+      values = { level = "warn" }
+    }
+  }
+  stage.match {
+    selector = "{log_type!=\"access\", level=\"\"} |~ \"(?i)(\\\\blevel=\\\"?(info|debug|trace|notice)\\\\b|\\\"(level|lvl|severity)\\\": ?\\\"(info|debug|trace|notice)\\\"|\\\"s\\\": ?\\\"(I|D[0-9]?)\\\")\""
+    stage.static_labels {
+      values = { level = "info" }
+    }
+  }
+
+  // ③ 레벨 — 레벨 표시가 없는 앱 로그는 내용으로 (Python Traceback · nginx [error] 등)
+  stage.match {
+    selector = "{log_type!=\"access\", level=\"\"} |~ \"(?i)(traceback|exception|\\\\berror\\\\b|\\\\[error\\\\]|\\\\bcritical\\\\b|\\\\bfatal\\\\b|panic:|\\\\bsevere\\\\b)\""
     stage.static_labels {
       values = { level = "error" }
     }

@@ -97,3 +97,56 @@ def test_alerts_grouped_into_one_message(monkeypatch: pytest.MonkeyPatch) -> Non
     assert len(groups) == 1
     asyncio.run(main.handle_group(groups[0]))
     assert len(sent) == 1 and "user, game, price" in sent[0][0] and sent[0][1] is True
+
+
+def test_metrics_has_instant_status_gauges() -> None:
+    import asyncio
+
+    from ai_monitor import main, watch
+
+    watch.level["value"] = 2
+    text = asyncio.run(main.metrics())
+    assert "ai_monitor_watch_level 2" in text and "ai_monitor_incidents_open " in text
+    watch.level["value"] = 0
+
+
+def test_alert_first_then_ai_fills_same_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    """목표 3초: 규칙 판단 + 체크박스를 먼저 보내고, AI 해석은 뒤에 같은 메시지에 채운다."""
+    from ai_monitor import slack_ui
+
+    order: list[str] = []
+
+    async def fake_run() -> Diagnosis:
+        return Diagnosis(request_path=[Item("백엔드", CRIT, "0/1 응답")])
+
+    async def fake_send(text, *_a, **_k) -> None:  # noqa: ANN001, ANN002, ANN003
+        order.append("send:" + ("분석 중" if "분석 중" in text else "기타"))
+
+    async def slow_ai(*_a):  # noqa: ANN002, ANN202
+        await asyncio.sleep(0.05)
+        order.append("ai")
+        return {"severity_ko": "높음", "cause": "api 컨테이너 중지"}
+
+    async def fake_update(fp, text, proposals, blocks) -> bool:  # noqa: ANN001
+        order.append("update:" + ("api 컨테이너 중지" in text and "ok" or "x"))
+        return True
+
+    async def no_logs(*_a):  # noqa: ANN002, ANN202
+        return ""
+
+    from ai_monitor import logs
+
+    monkeypatch.setattr(diagnose, "run", fake_run)
+    monkeypatch.setattr(main, "send", fake_send)
+    monkeypatch.setattr(main, "_ai_once", slow_ai)
+    monkeypatch.setattr(slack_ui, "update_alert", fake_update)
+    monkeypatch.setattr(logs, "collect", no_logs)
+
+    async def go() -> str:
+        action = await watch.tick()
+        order.append("tick끝")
+        await asyncio.sleep(0.2)
+        return action
+
+    assert asyncio.run(go()) == "alert"
+    assert order == ["send:분석 중", "tick끝", "ai", "update:ok"]

@@ -33,14 +33,15 @@ groups:
           or absent(up{job="backend", service="price"})
           or absent(up{job="backend", service="review"})
           or absent(up{job="backend", service="event"})
-        for: 1m
+        for: 30s                              # 수집 15초 × 2번 연속 0 이면 (1m → 30s: 바로 보이게)
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.service }}-svc 정상 task 0개"
           description: "docker service ps gamenuri_{{ $labels.service }}-svc --no-trunc. 다른 도메인 API 는 계속 동작한다 (장애 격리)"
 
       - alert: BackendDegraded
-        expr: sum by (service) (up{job="backend"}) < 2
+        # env="dev" 대상(개발 VM, 서비스당 1개)은 빼고 본다 — 운영 대상엔 env 라벨이 없다
+        expr: sum by (service) (up{job="backend", env!="dev"}) < 2
         for: 2m
         labels: {severity: warning}
         annotations:

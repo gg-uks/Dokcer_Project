@@ -175,7 +175,10 @@ def _compose_restart(svc: str) -> str:
         return f"{svc}: 이 프로젝트에 그 서비스 컨테이너가 없음 (프로필이 꺼져 있을 수 있음)"
     started = [c for c in found if c.status != "running"]
     for c in found:
-        c.restart(timeout=10)  # 꺼진 컨테이너는 시작된다
+        if c.status == "running":
+            c.restart(timeout=3)  # 정상 종료를 3초까지만 기다린다 (기본 10초)
+        else:
+            c.start()  # 꺼진 컨테이너는 바로 시작
     note = f" (꺼져 있던 {len(started)}개 시작)" if started else ""
     return f"{svc}: 컨테이너 {len(found)}개 재시작{note}"
 

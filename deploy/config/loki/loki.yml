@@ -41,7 +41,7 @@ ruler:
   rule_path: /loki/rules-temp
   alertmanager_url: http://alertmanager:9093
   enable_api: true
-  evaluation_interval: 1m
+  evaluation_interval: 15s                     # 로그 경보를 15초마다 계산 (빨리 보이게)
 
 pattern_ingester: { enabled: true }           # Grafana 로그 패턴(비슷한 줄 묶기)
 

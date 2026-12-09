@@ -42,6 +42,7 @@ class Board:
         self.x = 0
         self.row_h = 0
         self.next_id = 1
+        self.refresh = "10s"  # 기본 새로고침 (관제 현황판은 5s)
         self.ds = DS  # 다음 패널의 데이터 출처 (로그 패널은 LOKI)
         self.at: tuple[int, int, int, int] | None = (
             None  # 다음 패널 위치를 직접 정할 때 (x, y, w, h)
@@ -532,7 +533,8 @@ class Board:
             "description": self.description,
             "tags": ["gamenuri", *self.tags],
             "timezone": "browser",
-            "refresh": "30s",
+            "refresh": self.refresh,
+            "timepicker": {"refresh_intervals": ["1s", "2s", "5s", "10s", "30s", "1m", "5m"]},
             "time": {"from": "now-3h", "to": "now"},
             "schemaVersion": 39,
             "editable": True,
@@ -1119,8 +1121,9 @@ def grouped(expr: str, src: str) -> str:
 CONTAINERS = CT_NAME.format(
     q=f"count by ({SVC}) (container_last_seen{{{CT}}})"
 )  # 컨테이너 수 (svc 라벨)
+# 관제 현황판은 pending(조건은 맞았고 for: 대기 중)도 센다 — 확정(firing)을 기다리지 않고 화면이 바로 바뀌게
 ALERT_SVC = (  # 경보의 대상 이름을 svc 라벨로 (service → name → 컨테이너 라벨 순)
-    'label_replace(label_replace(label_replace(ALERTS{{alertstate="firing",severity="{sev}"}}, '
+    'label_replace(label_replace(label_replace(ALERTS{{alertstate=~"firing|pending",severity="{sev}"}}, '
     '"svc", "$1", "container_label_com_docker_swarm_service_name", "(.+)"), '
     '"svc", "$1", "name", "(.+)"), "svc", "$1", "service", "(.+)")'
 )
@@ -1138,13 +1141,18 @@ def noc() -> Board:
         ["noc"],
     )
     b.ds = DS
+    b.refresh = "1s"  # 관제실 화면 (Grafana 최소 간격 미만이면 최소값: 운영 5s · dev 1s)
     crit, warn = ALERT_SVC.format(sev="critical"), ALERT_SVC.format(sev="warning")
     # ── 맨 위 안내 띠 ──
     b.at = (0, 0, 24, 3)
     b.stat(
         "",
-        '(count(ALERTS{alertstate="firing",severity="critical"}) or vector(0)) * 1000 '
-        '+ (count(ALERTS{alertstate="firing"}) or vector(0))',
+        # 경보 규칙(for: 를 기다림) + ai-monitor 자동 점검(15초 · 바로) + 처리 중 장애 — 셋 중 가장 나쁜 쪽
+        '((count(ALERTS{alertstate=~"firing|pending",severity="critical"}) or vector(0))'
+        " + (max(ai_monitor_watch_level) == bool 2 or vector(0))) * 1000"
+        ' + (count(ALERTS{alertstate=~"firing|pending"}) or vector(0))'
+        " + (max(ai_monitor_watch_level) == bool 1 or vector(0))"
+        " + (max(ai_monitor_incidents_open) or vector(0))",
         thresholds=[(None, "blue"), (1, "orange"), (1000, "red")],
         mappings=[
             {
@@ -1178,6 +1186,7 @@ def noc() -> Board:
         ],
         text_mode="value",  # 질의문이 이름으로 보이지 않게
     )
+    b.panels[-1]["options"]["text"] = {"valueSize": 34}  # 띠 글자 크기
     # ── 윗줄: 그룹별 · 전일 대비 · 상태 · 10일 추이 ──
     b.at = (0, 3, 6, 9)
     b.group_bars(
@@ -1256,8 +1265,11 @@ def noc() -> Board:
         "대상 상태",
         [
             ("count(up == 1) or vector(0)", "정상"),
-            ('count(ALERTS{alertstate="firing",severity="warning"}) or vector(0)', "경고"),
-            ('count(ALERTS{alertstate="firing",severity="critical"}) or vector(0)', "장애"),
+            ('count(ALERTS{alertstate=~"firing|pending",severity="warning"}) or vector(0)', "경고"),
+            (
+                'count(ALERTS{alertstate=~"firing|pending",severity="critical"}) or vector(0)',
+                "장애",
+            ),
             ("count(up == 0) or vector(0)", "응답 없음"),
         ],
         colors={"정상": "#73BF69", "경고": "#FF9830", "장애": "#F2495C", "응답 없음": "#8E8E8E"},
@@ -1429,7 +1441,7 @@ def noc() -> Board:
             ("state", "처리"),
             ("minutes", "분"),
         ],
-        widths={"발생": 70, "대상": 120, "처리": 80, "분": 45},
+        widths={"발생": 70, "대상": 150, "처리": 80, "분": 45},
         desc="ai-monitor 장애 기록 (자동 감시 · 경보 → 조치 → 복구). 복구되면 '처리 완료'",
         mappings={
             "처리": [

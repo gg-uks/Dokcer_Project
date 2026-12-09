@@ -14,11 +14,14 @@ def es(method, path, body=None, ctype="application/json"):
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read() or b"{}")
 
-rows = subprocess.run(
+q = subprocess.run(
     ["mariadb", "-h", os.environ.get("DB_HOST", "mariadb-re"), "-u", os.environ.get("DB_USER", "es_reader"),
      "--batch", "--skip-column-names", "--raw",
      "-e", "SELECT user_id, IFNULL(nickname,''), IFNULL(email,'') FROM gamenuri.users"],
-    check=True, capture_output=True, text=True).stdout.splitlines()
+    capture_output=True, text=True)
+if q.returncode != 0:  # Traceback 대신 MariaDB 가 말한 이유 한 줄 (로그 경보 · 원인 확인용)
+    sys.exit("MariaDB 조회 실패: " + (q.stderr.strip().splitlines() or ["(메시지 없음)"])[-1])
+rows = q.stdout.splitlines()
 
 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 lines = []

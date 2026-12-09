@@ -7,7 +7,18 @@
   "ai-monitor"
  ],
  "timezone": "browser",
- "refresh": "30s",
+ "refresh": "10s",
+ "timepicker": {
+  "refresh_intervals": [
+   "1s",
+   "2s",
+   "5s",
+   "10s",
+   "30s",
+   "1m",
+   "5m"
+  ]
+ },
  "time": {
   "from": "now-3h",
   "to": "now"

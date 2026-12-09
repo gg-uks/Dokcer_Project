@@ -9,6 +9,7 @@ SLACK_BOT_TOKEN(xoxb-) · SLACK_APP_TOKEN(xapp-) · SLACK_CHANNEL 이 모두 있
               → actions.execute() → 같은 스레드에 결과 답글
 """
 
+import asyncio
 import logging
 
 from ai_monitor import actions
@@ -20,6 +21,7 @@ _app = None  # slack_bolt AsyncApp
 _handler = None  # AsyncSocketModeHandler
 _done: set[str] = set()  # 이미 처리한 메시지 ts (중복 클릭 방지)
 _threads: dict[str, str] = {}  # 경보 fingerprint → 처음 올린 메시지 ts (해결 알림을 그 스레드에)
+_channel_id: dict[str, str] = {}  # fingerprint → 그 메시지의 채널 ID (chat.update 는 ID 가 필요)
 
 
 def enabled() -> bool:
@@ -139,11 +141,32 @@ async def post_alert(
         )
         if r.get("ok") and fingerprint:
             _threads[fingerprint] = r["ts"]
+            _channel_id[fingerprint] = r.get("channel", channel)
             if len(_threads) > 500:  # 해결 알림이 안 오는 경보로 계속 쌓이지 않게
                 _threads.pop(next(iter(_threads)))
         return bool(r.get("ok"))
     except Exception as e:  # noqa: BLE001 — 실패하면 부르는 쪽이 웹훅으로 다시 보낸다
         print(f"[slack_ui] 전송 실패 {type(e).__name__}: {e}")
+        return False
+
+
+async def update_alert(
+    fingerprint: str, text: str, proposals: list[Proposal], blocks: list[dict]
+) -> bool:
+    """먼저 올린 경보 메시지를 고친다 (AI 해석을 그 자리에 채움 · 체크박스는 그대로)."""
+    ts = _threads.get(fingerprint)
+    if _app is None or not ts:
+        return False
+    try:
+        r = await _app.client.chat_update(
+            channel=_channel_id.get(fingerprint, get_settings().slack_channel),
+            ts=ts,
+            text=text[:3000],
+            blocks=blocks[:45] + action_blocks(proposals),
+        )
+        return bool(r.get("ok"))
+    except Exception as e:  # noqa: BLE001
+        print(f"[slack_ui] 메시지 고치기 실패 {type(e).__name__}: {e}")
         return False
 
 
@@ -209,13 +232,19 @@ def _register(app) -> None:  # noqa: ANN001
             return
         _done.add(ts)
         names = ", ".join(p.label for p in picked)
-        await client.chat_update(
-            channel=channel,
-            ts=ts,
-            text=body["message"].get("text", ""),
-            blocks=closed_blocks(body, f"▶ <@{user}> 실행 중: {names}"),
+        # '실행 중' 표시와 조치를 동시에 (Slack 왕복을 기다렸다가 조치하지 않는다)
+        _, *results = await asyncio.gather(
+            client.chat_update(
+                channel=channel,
+                ts=ts,
+                text=body["message"].get("text", ""),
+                blocks=closed_blocks(body, f"▶ <@{user}> 실행 중: {names}"),
+            ),
+            *(actions.execute(p, user) for p in picked),
         )
-        results = [await actions.execute(p, user) for p in picked]
+        from ai_monitor import watch
+
+        watch.wake()  # 조치 직후 바로 다시 점검 (복구를 1초 확인보다 먼저 볼 수 있게)
         from ai_monitor import incidents  # ① 장애 타임라인에 조치 기록
 
         incidents.event_by_thread(ts, "조치", f"{user} 실행: " + " / ".join(results))

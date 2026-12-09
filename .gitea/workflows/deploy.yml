@@ -44,7 +44,7 @@ jobs:
       - name: Trivy DB 받기 + 검증 (비어 있으면 중단)
         run: |
           set -eu
-          T=$REGISTRY/dockerhub/aquasec/trivy:0.56.2
+          T=$REGISTRY/dockerhub/aquasec/trivy:0.76.2
           CANARY=$REGISTRY/dockerhub/library/alpine:3.21.3     # 오래된 openssl 등이 있어 반드시 취약점이 나온다
           trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$T" "$@"; }
           fetch() { trivy image --download-db-only && trivy image --download-java-db-only; }
@@ -97,12 +97,12 @@ jobs:
       - name: Trivy report (HIGH/CRITICAL including unfixed)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --skip-db-update --skip-java-db-update --exit-code 0 --severity HIGH,CRITICAL \
+            $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --exit-code 0 --severity HIGH,CRITICAL \
             $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --skip-db-update --skip-java-db-update --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --exit-code 1 --severity CRITICAL --ignore-unfixed \
             $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
       - name: push
         run: |

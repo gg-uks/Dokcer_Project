@@ -204,3 +204,9 @@ def test_logs_from_loki(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ACTION_SERVICES", "api")
     get_settings.cache_clear()
     assert "ERROR db down" in asyncio.run(logs.collect(["api"]))
+
+
+def test_incident_board_alert_title() -> None:
+    incidents.open_incident("alert:fp1", "⚠️ 경보 ErrorLogSpike ×2 · 주의 필요 — 백엔드", [], None)
+    row = incidents.board()[0]
+    assert row["service"] == "ErrorLogSpike" and row["title"] == "주의 필요 — 백엔드"

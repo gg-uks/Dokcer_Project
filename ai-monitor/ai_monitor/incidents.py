@@ -9,6 +9,7 @@
 AI 가 없거나 실패해도 타임라인만으로 보고서를 만든다.
 """
 
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -118,11 +119,25 @@ def _ago(t: float) -> str:
 
 
 def _target(inc: dict) -> str:
-    """제목 '🔴 겜누리 이상 감지 — 백엔드' · '경보 BackendSlow ×5 · …' 에서 대상 부분만."""
+    """무엇에 대한 장애인지 짧게.
+
+    '⚠️ 경보 ErrorLogSpike ×2 · 주의 필요 — 백엔드' → 'ErrorLogSpike'
+    '🔴 겜누리 이상 감지 — 백엔드, CPU'            → '백엔드, CPU'
+    """
     title = inc.get("title", "")
+    if m := re.search(r"경보 (\S+)", title):
+        return m.group(1)[:40]
     if "—" in title:
         return title.split("—", 1)[1].strip()[:40]
-    return title.replace("🚨", "").replace("⚠️", "").strip()[:40]
+    return re.sub(r"[🚨⚠️🔴🟡🟢✅]", "", title).strip()[:40]
+
+
+def _content(inc: dict) -> str:
+    """판단 첫 줄 (없으면 제목에서 상태 부분)."""
+    if inc.get("findings"):
+        return re.sub(r"^요청 경로 [①②③] |^데이터 경로 [①②③] ", "", inc["findings"][0])[:80]
+    title = inc.get("title", "")
+    return (title.split("·", 1)[1].strip() if "·" in title else title)[:80]
 
 
 def board(n: int = 15) -> list[dict]:
@@ -134,7 +149,7 @@ def board(n: int = 15) -> list[dict]:
             "id": i["id"],
             "ago": _ago(i["started_at"]),
             "service": _target(i),
-            "title": (i.get("findings") or [i["title"]])[0][:80],
+            "title": _content(i),
             "state": "처리 중" if i["ended_at"] is None else "처리 완료",
             "minutes": str(_minutes(i)),
         }

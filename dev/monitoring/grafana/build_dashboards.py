@@ -106,6 +106,7 @@ class Board:
         desc: str = "",
         decimals: int | None = None,
         mappings: list[dict] | None = None,
+        text_mode: str = "",
     ) -> None:
         steps = [{"value": v, "color": c} for v, c in (thresholds or [(None, "green")])]
         defaults: dict = {
@@ -128,7 +129,7 @@ class Board:
                     "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
                     "colorMode": "background",
                     "graphMode": "none",
-                    "textMode": "value_and_name" if "{{" in expr else "auto",
+                    "textMode": text_mode or ("value_and_name" if "{{" in expr else "auto"),
                 },
             },
             w,
@@ -421,6 +422,7 @@ class Board:
         h: int = 11,
         desc: str = "",
         mappings: dict[str, list[dict]] | None = None,
+        widths: dict[str, int] | None = None,
     ) -> None:
         """Infinity 데이터 출처로 ai-monitor JSON API 를 표로."""
         overrides = [
@@ -455,7 +457,26 @@ class Board:
                         ],
                     }
                 ],
-                "fieldConfig": {"defaults": {"noValue": "기록 없음"}, "overrides": overrides},
+                # Infinity 는 열 순서를 보장하지 않아서 정해 준다
+                "transformations": [
+                    {
+                        "id": "organize",
+                        "options": {
+                            "indexByName": {text: i for i, (_, text) in enumerate(columns)}
+                        },
+                    }
+                ],
+                "fieldConfig": {
+                    "defaults": {"noValue": "기록 없음"},
+                    "overrides": overrides
+                    + [
+                        {
+                            "matcher": {"id": "byName", "options": text},
+                            "properties": [{"id": "custom.width", "value": width}],
+                        }
+                        for text, width in (widths or {}).items()
+                    ],
+                },
                 "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
             },
             w,
@@ -1154,6 +1175,7 @@ def noc() -> Board:
                 },
             },
         ],
+        text_mode="value",  # 질의문이 이름으로 보이지 않게
     )
     # ── 윗줄: 그룹별 · 전일 대비 · 상태 · 10일 추이 ──
     b.at = (0, 3, 6, 9)
@@ -1221,6 +1243,7 @@ def noc() -> Board:
                 "showUnfilled": True,
                 "valueMode": "color",
                 "namePlacement": "left",
+                "text": {"titleSize": 13, "valueSize": 16},  # 'MEM 당일' 이름이 잘리지 않게
                 "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
             },
         },
@@ -1341,7 +1364,7 @@ def noc() -> Board:
                 },
             ],
             "fieldConfig": {
-                "defaults": {"noValue": "0", "custom": {"align": "center"}},
+                "defaults": {"noValue": "0", "custom": {"align": "center", "width": 70}},
                 "overrides": [
                     {
                         "matcher": {"id": "byName", "options": "상태"},
@@ -1403,8 +1426,9 @@ def noc() -> Board:
             ("service", "대상"),
             ("title", "내용"),
             ("state", "처리"),
-            ("minutes", "지속(분)"),
+            ("minutes", "분"),
         ],
+        widths={"발생": 70, "대상": 120, "처리": 80, "분": 45},
         desc="ai-monitor 장애 기록 (자동 감시 · 경보 → 조치 → 복구). 복구되면 '처리 완료'",
         mappings={
             "처리": [

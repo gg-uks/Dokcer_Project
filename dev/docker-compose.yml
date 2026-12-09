@@ -448,7 +448,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:11.3.0
+    image: grafana/grafana:12.3.0              # Infinity 플러그인 4.x 는 Grafana 12.2.5 이상 필요 (11.3 은 jsx-runtime 404)
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_dev}
       # 첫 화면 = 00 관제 현황판 · 대시보드 7개는 dev/monitoring/grafana/dashboards (build_dashboards.py 로 생성)

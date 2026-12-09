@@ -101,7 +101,7 @@
     },
     "colorMode": "background",
     "graphMode": "none",
-    "textMode": "auto"
+    "textMode": "value"
    },
    "id": 1,
    "gridPos": {
@@ -351,6 +351,10 @@
     "showUnfilled": true,
     "valueMode": "color",
     "namePlacement": "left",
+    "text": {
+     "titleSize": 13,
+     "valueSize": 16
+    },
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -717,7 +721,8 @@
     "defaults": {
      "noValue": "0",
      "custom": {
-      "align": "center"
+      "align": "center",
+      "width": 70
      }
     },
     "overrides": [
@@ -1136,13 +1141,27 @@
       },
       {
        "selector": "minutes",
-       "text": "지속(분)",
+       "text": "분",
        "type": "string"
       }
      ],
      "datasource": {
       "type": "yesoreyeram-infinity-datasource",
       "uid": "infinity"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "indexByName": {
+       "발생": 0,
+       "대상": 1,
+       "내용": 2,
+       "처리": 3,
+       "분": 4
+      }
      }
     }
    ],
@@ -1182,6 +1201,54 @@
         "value": {
          "type": "color-background"
         }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "발생"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 70
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "대상"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 120
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "처리"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 80
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "분"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 45
        }
       ]
      }

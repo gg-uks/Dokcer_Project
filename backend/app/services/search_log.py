@@ -86,7 +86,10 @@ def build_trending(current: list[dict], previous: list[dict]) -> TrendingOut:
         else:
             change = "same"
         shown, count = cur[key]
-        items.append(TrendingItem(rank=rank, query=shown, count=count, change=change))
+        diff = 0 if before is None else abs(before - rank)
+        items.append(
+            TrendingItem(rank=rank, query=shown, count=count, change=change, rank_diff=diff)
+        )
     return TrendingOut(window=WINDOW_LABEL, items=items)
 
 

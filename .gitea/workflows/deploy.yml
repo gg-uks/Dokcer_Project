@@ -49,8 +49,11 @@ jobs:
           trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$T" "$@"; }
           fetch() { trivy image --download-db-only && trivy image --download-java-db-only; }
           check() {
-            docker pull -q "$CANARY" >/dev/null
-            trivy image --skip-db-update --skip-java-db-update --scanners vuln --format json -q "$CANARY" | grep -q '"VulnerabilityID"'
+            # 결과를 변수에 받아 파이프 없이 검사한다. (grep -q 는 찾으면 먼저 끝나서, pipefail 이면
+            # 앞 명령이 SIGPIPE 로 실패 처리되어 정상 DB 도 "검증 실패" 가 된다.)
+            docker pull -q "$CANARY" >/dev/null || return 1
+            out=$(trivy image --skip-db-update --skip-java-db-update --scanners vuln --format json -q "$CANARY") || return 1
+            case "$out" in *'"VulnerabilityID"'*) return 0 ;; *) return 1 ;; esac
           }
           exec 9>/tmp/trivy-cache.lock; flock 9                # 잡 두 개가 동시에 받지 않게
           fetch

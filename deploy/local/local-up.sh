@@ -84,7 +84,7 @@ done
 [[ -s $V/kafka_cluster_id ]] || docker run --rm apache/kafka:3.8.0 /opt/kafka/bin/kafka-storage.sh random-uuid > $V/kafka_cluster_id
 h() { sha256sum "$1" | cut -c1-10; }
 export REGISTRY=$REG HUB=docker.io TAG ES_VERSION KAFKA_CLUSTER_ID=$(g kafka_cluster_id) \
-       CADVISOR_IMAGE=gcr.io/cadvisor/cadvisor:v0.49.1 SWARM_CRONJOB_VERSION=1.13.0 \
+       CADVISOR_IMAGE=gcr.io/cadvisor/cadvisor:v0.55.1 SWARM_CRONJOB_VERSION=1.13.0 \
        PUBLIC_BASE_URL=http://localhost GRAFANA_PUBLIC_URL=http://localhost:3000 KIBANA_PUBLIC_URL=http://localhost:5601 \
        GOOGLE_CLIENT_ID=local TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID:-local} AI_MODEL=${AI_MODEL:-} SMTP_USER=local SEARCH_BACKEND=es \
        COOKIE_SECURE=false \

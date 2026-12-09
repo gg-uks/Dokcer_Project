@@ -189,7 +189,7 @@ export const TRENDING = [
   ['엘든 링', 132, 'up'], ['발더스 게이트 3', 118, 'same'], ['스타듀 밸리', 97, 'up'],
   ['헬다이버즈', 88, 'down'], ['팰월드', 76, 'up'], ['하데스', 71, 'same'],
   ['사이버펑크', 64, 'down'], ['젤다', 59, 'up'], ['데이브', 51, 'new'], ['세키로', 43, 'same'],
-].map(([query, count, change], i) => ({ rank: i + 1, query, count, change }));
+].map(([query, count, change], i) => ({ rank: i + 1, query, count, change, rank_diff: change === 'up' || change === 'down' ? 1 : 0 }));
 
 export const API_RANKING = [
   ['GET /api/games', 18240], ['GET /api/games/{game_id}/prices', 12033], ['GET /api/games/deals', 9410],

@@ -6,6 +6,7 @@ import { useAsync } from '../lib/useAsync.js';
 import { State, Section, cover } from '../components/ui.jsx';
 import PriceChart from '../components/PriceChart.jsx';
 import Bbcode from '../components/Bbcode.jsx';
+import Icon from '../components/Icon.jsx';
 import { won, dateKST, dateTimeKST, platformName, storeName, editionLabel, CONDITION } from '../lib/format.js';
 
 const VERDICT = {
@@ -147,6 +148,7 @@ export default function GameDetail() {
           <LowPlayersBanner id={g.game_id} />
           <div className="two">
             <div>
+              <About g={g} />
               <Timing id={id} />
               <Prices id={id} />
               <Lowest id={id} />
@@ -173,7 +175,7 @@ function LowPlayersBanner({ id }) {
   if (!hit) return null;
   return (
     <div className="low-banner" role="alert">
-      <b>⚠ 접속자가 적은 온라인 게임이에요</b>
+      <b><Icon name="warning" /> 접속자가 적은 온라인 게임이에요</b>
       <span>{hit.warning || '접속자가 적어 매칭이 어려울 수 있어요'}. 구매 전에 한 번 더 확인해 보세요.</span>
     </div>
   );
@@ -186,46 +188,70 @@ function Head({ g, user, wished0 }) {
     if (wished) await api.unwish(g.game_id); else await api.wish(g.game_id);
     setWished(!wished);
   };
+  const stats = [
+    g.positive_ratio != null && [`${Math.round(g.positive_ratio * 100)}%`, '긍정 리뷰'],
+    g.critic_score != null && [`${g.critic_score}점`, g.critic_count != null ? `평론가 ${g.critic_count}명` : '평론가 점수'],
+    g.concurrent_players > 0 && [`${g.concurrent_players.toLocaleString('ko-KR')}명`, '접속 중'],
+    !g.time_to_beat && g.time_to_beat_hours != null && [`${g.time_to_beat_hours}시간`, '클리어까지'],
+  ].filter(Boolean);
+  const jump = (to) => document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
-    <section className="detail-h">
-      <div className={`big-cover${g.cover_url ? ' has-img' : ''}`} style={cover(g)}>{!g.cover_url && <span>{g.name}</span>}</div>
-      <div>
-        <h1>{g.name}</h1>
-        <p className="muted">{g.name_en} · 출시 {dateKST(g.release_date)}</p>
-        {(g.developers?.length > 0 || g.publishers?.length > 0) && (
-          <p className="muted credits">
-            {g.developers?.length > 0 && <span>개발 <b>{g.developers.join(', ')}</b></span>}
-            {g.publishers?.length > 0 && <span>배급 <b>{g.publishers.join(', ')}</b></span>}
+    <section className="gh">
+      <div className="gh-bg" style={cover(g)} />
+      <div className="wrap gh-in">
+        <div className="gh-t">
+          <h1>{g.name}</h1>
+          {g.publishers?.length > 0 && <p className="gh-pub">{g.publishers.join(', ')}</p>}
+          <p className="gh-sub">
+            {[g.name_en !== g.name && g.name_en, g.release_date && `${dateKST(g.release_date)} 출시`, g.platforms.map(platformName).join(', ')].filter(Boolean).join(' · ')}
           </p>
-        )}
-        <div className="chips">
-          {g.platforms.map((p) => <i key={p}>{platformName(p)}</i>)}
-          {g.genres.map((x) => <i key={x} className="g">{x}</i>)}
-          {g.age_rating > 0 && <i className="age" title="Steam 스토어의 연령 제한 값이에요">{ageLabel(g.age_rating)}</i>}
+          {stats.length > 0 && (
+            <ul className="gh-stats">
+              {stats.map(([v, label]) => <li key={label}><b>{v}</b><small>{label}</small></li>)}
+            </ul>
+          )}
+          {g.price_krw != null && (
+            <p className="gh-price">
+              {g.discount_pct > 0 && <><em>-{g.discount_pct}%</em><s>{won(g.regular_krw)}</s></>}
+              <b>{won(g.price_krw)}</b>
+            </p>
+          )}
+          <div className="gh-act">
+            <button type="button" className="gh-btn pri" onClick={() => jump('prices')}>가격 비교하기</button>
+            <button type="button" className="gh-btn" onClick={() => jump('alert')}><Icon name="bell" /> 목표가 알림</button>
+            <button type="button" className={wished ? 'gh-btn on' : 'gh-btn'} onClick={toggle} aria-pressed={wished}>
+              <Icon name="heart" filled={wished} /> {wished ? '찜함' : '찜하기'}
+            </button>
+          </div>
         </div>
-        <p>{g.summary}</p>
-        <ul className="facts">
-          {g.positive_ratio != null && <li><b>{Math.round(g.positive_ratio * 100)}%</b> 긍정 리뷰</li>}
-          {g.critic_score != null && <li><b>{g.critic_score}점</b> 평론가 점수<small>(IGDB 집계{g.critic_count != null ? ` · ${g.critic_count}명` : ''})</small></li>}
-          {!g.time_to_beat && g.time_to_beat_hours != null &&<li><b>{g.time_to_beat_hours}시간</b> 클리어까지 걸리는 시간(IGDB)</li>}
-          {g.concurrent_players != null && g.concurrent_players > 0 && <li><b>{g.concurrent_players.toLocaleString('ko-KR')}</b> 명 접속 중</li>}
-        </ul>
-        <div className="ttb-act">
-          {g.time_to_beat && <TimeToBeat t={g.time_to_beat} />}
-          <button className={wished ? 'btn on' : 'btn'} onClick={toggle}>{wished ? '♥ 찜함' : '♡ 찜하기'}</button>
-        </div>
-        {g.insights?.length > 0 && (
-          <ul className="insights" aria-label="분석 태그">
-            {g.insights.map((t) => (
-              <li key={t.code}>
-                <span className={`pill tone-${t.tone}`}>{t.label}</span>
-                <small className="muted">{t.detail}</small>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className={`big-cover${g.cover_url ? ' has-img' : ''}`} style={cover(g)}>{!g.cover_url && <span>{g.name}</span>}</div>
       </div>
     </section>
+  );
+}
+
+// 게임 정보: 소개, 장르, 개발사, 클리어 시간, 분석 태그
+function About({ g }) {
+  return (
+    <Section title="게임 정보">
+      <p className="about-text">{g.summary}</p>
+      <div className="chips">
+        {g.genres.map((x) => <i key={x} className="g">{x}</i>)}
+        {g.age_rating > 0 && <i className="age" title="Steam 스토어의 연령 제한 값이에요">{ageLabel(g.age_rating)}</i>}
+      </div>
+      {g.developers?.length > 0 && <p className="muted credits"><span>개발 <b>{g.developers.join(', ')}</b></span></p>}
+      {g.time_to_beat && <div className="ttb-act"><TimeToBeat t={g.time_to_beat} /></div>}
+      {g.insights?.length > 0 && (
+        <ul className="insights" aria-label="분석 태그">
+          {g.insights.map((t) => (
+            <li key={t.code}>
+              <span className={`pill tone-${t.tone}`}>{t.label}</span>
+              <small className="muted">{t.detail}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
@@ -258,7 +284,7 @@ function Timing({ id }) {
             <p className="muted">할인 예측: {d.basis}</p>
           ) : (
             <div className="predict">
-              <span>📅 다음 할인 예상 <b>{dateWindow(d.next_sale_window)}</b></span>
+              <span><Icon name="calendar" /> 다음 할인 예상 <b>{dateWindow(d.next_sale_window)}</b></span>
               <span>예상 할인율 <b>{span(d.discount_pct_range, '%')}</b> (보통 {d.median_discount_pct}%)</span>
               <span>할인 간격 {span(d.sale_interval_days_range, '일')} (보통 {d.median_sale_interval_days}일)</span>
               <small className="muted">
@@ -285,22 +311,35 @@ function Rates() {
 // 플랫폼·상태별 역대 최저가 (#12). 콘솔은 다나와를 수집하기 시작한 뒤의 최저가다.
 function Lowest({ id }) {
   const s = useAsync(() => api.lowest(id), [id]);
+  const now = useAsync(() => api.prices(id), [id]);
+  // 같은 플랫폼·상태의 지금 최저가. 가격 정보가 없으면 null.
+  const currentOf = (i) => {
+    const list = (now.data?.items || []).filter((x) => x.platform === i.platform && x.item_condition === i.item_condition);
+    return list.length ? Math.min(...list.map((x) => x.price_krw)) : null;
+  };
   return (
     <Section title="역대 최저가" sub={s.data?.items?.some((i) => i.platform !== 'PC') ? '콘솔 가격은 겜누리에서 수집을 시작한 이후의 최저가예요.' : undefined}>
       <State s={s} isEmpty={(d) => !d.items.length} emptyMsg="아직 모인 가격이 없어요.">
         {(d) => (
-          <>
-            <table className="tbl"><tbody>
-              {d.items.map((i) => (
-                <tr key={i.platform + i.item_condition}>
-                  <td>{platformName(i.platform)} · {CONDITION[i.item_condition]}</td>
-                  <td>{storeName(i.store)} · {editionLabel(i)}</td>
-                  <td className="num"><b>{won(i.price_krw)}</b> {i.discount_pct > 0 && <em className="badge s">-{i.discount_pct}%</em>}</td>
-                  <td className="muted">{dateKST(i.date)}</td>
-                </tr>
-              ))}
-            </tbody></table>
-          </>
+          <div className="low-cards">
+            {d.items.map((i) => {
+              const cur = currentOf(i);
+              const gap = cur == null ? null : cur - i.price_krw;
+              return (
+                <div key={i.platform + i.item_condition} className="low-card">
+                  <span className="muted">{platformName(i.platform)} · {CONDITION[i.item_condition]}</span>
+                  <p><b>{won(i.price_krw)}</b>{i.discount_pct > 0 && <em className="badge s">-{i.discount_pct}%</em>}</p>
+                  <small className="muted">{dateKST(i.date)} · {storeName(i.store)} · {editionLabel(i)}</small>
+                  {gap != null && (
+                    <div className={gap <= 0 ? 'low-now hit' : 'low-now'}>
+                      <span>지금 {won(cur)}</span>
+                      <b>{gap <= 0 ? '역대 최저가예요' : `최저가보다 ${won(gap)} 비싸요`}</b>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </State>
     </Section>
@@ -310,6 +349,7 @@ function Lowest({ id }) {
 function Prices({ id }) {
   const s = useAsync(() => api.prices(id), [id]);
   return (
+    <div id="prices" className="anchor">
     <Section title="스토어별 가격 비교">
       <State s={s} isEmpty={(d) => !d.items.length}>
         {(d) => {
@@ -340,6 +380,7 @@ function Prices({ id }) {
         }}
       </State>
     </Section>
+    </div>
   );
 }
 
@@ -440,7 +481,8 @@ function AlertBox({ g, user }) {
     } catch (err) { setMsg({ ok: false, t: err.message }); }
   };
   return (
-    <Section title="🔔 목표가 알림">
+    <div id="alert" className="anchor">
+    <Section title={<><Icon name="bell" /> 목표가 알림</>}>
       {user ? (
         <form className="form" onSubmit={submit}>
           <label>목표 가격(원)
@@ -451,6 +493,7 @@ function AlertBox({ g, user }) {
         </form>
       ) : <p className="muted"><Link to="/login">로그인</Link>하면 목표가 도달 시 메일을 받을 수 있어요.</p>}
     </Section>
+    </div>
   );
 }
 
@@ -464,8 +507,8 @@ function ReviewSummary({ id }) {
             <div className="meter"><div style={{ width: `${d.positive_ratio * 100}%` }} /></div>
             <small className="muted">긍정 {Math.round(d.positive_ratio * 100)}%</small>
             <p>{d.summary}</p>
-            <div className="kw"><span className="ok">👍</span>{d.pros.map((k) => <i key={k} className="pro">{k}</i>)}</div>
-            <div className="kw"><span className="err">👎</span>{d.cons.map((k) => <i key={k} className="con">{k}</i>)}</div>
+            <div className="kw"><span className="ok"><Icon name="thumbUp" label="장점" /></span>{d.pros.map((k) => <i key={k} className="pro">{k}</i>)}</div>
+            <div className="kw"><span className="err"><Icon name="thumbDown" label="단점" /></span>{d.cons.map((k) => <i key={k} className="con">{k}</i>)}</div>
             <small className="muted">{dateTimeKST(d.updated_at)} 갱신</small>
           </>
         )}

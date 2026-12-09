@@ -101,6 +101,8 @@ export const api = {
   // 추천
   recommendations: () => request('GET', '/api/me/recommendations'),
   taste: () => request('GET', '/api/me/taste'),
+  // 챗봇 (임시 형식 · 챗봇 API 확정 전)  요청 { message, history: [{ role, content }] } → 응답 { reply }
+  chat: (message, history) => request('POST', '/api/chat', { message, history }),
   // 검색·운영
   trending: () => request('GET', '/api/search/trending'),
   recent: () => request('GET', '/api/search/recent'),

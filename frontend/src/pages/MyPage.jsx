@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
 import { useAsync } from '../lib/useAsync.js';
-import { State, Grid } from '../components/ui.jsx';
+import { State, Grid, GameCard, Icons, cover } from '../components/ui.jsx';
+import Icon from '../components/Icon.jsx';
 import { won, CLEAR_LENGTHS } from '../lib/format.js';
 
 const TABS = [['wish', '찜 목록'], ['alerts', '목표가 알림'], ['reco', '맞춤 추천'], ['specs', '내 PC 사양'], ['profile', '내 정보']];
@@ -21,16 +22,33 @@ export default function MyPage() {
       {tab === 'alerts' && <Alerts />}
       {tab === 'reco' && <Reco />}
       {tab === 'specs' && <Specs />}
-      {tab === 'profile' && <Profile />}
+      {tab === 'profile' && <Profile go={setTab} />}
     </>
   );
 }
 
+// 찜 목록. 표지의 하트를 누르면 찜을 해제하고 목록에서 뺀다.
 function Wish() {
   const s = useAsync(() => api.wishlist(), []);
+  const [busy, setBusy] = useState(null); // 해제 중인 game_id (두 번 누르지 않게)
+  const remove = async (g) => {
+    setBusy(g.game_id);
+    try { await api.unwish(g.game_id); await s.reload(); } catch (e) { alert(e.message || '찜을 해제하지 못했어요'); } finally { setBusy(null); }
+  };
   return (
-    <State s={s} isEmpty={(d) => !d.items.length} emptyMsg="아직 찜한 게임이 없어요. 게임 상세에서 ♡찜하기를 눌러 보세요.">
-      {(d) => <Grid items={d.items} />}
+    <State s={s} isEmpty={(d) => !d.items.length} emptyMsg="아직 찜한 게임이 없어요. 게임 상세에서 ‘찜하기’를 눌러 보세요.">
+      {(d) => (
+        <div className="grid">
+          {d.items.map((g) => (
+            <div key={g.game_id} className="wish-item">
+              <GameCard g={g} />
+              <button type="button" className="wish-heart" onClick={() => remove(g)} disabled={busy === g.game_id} aria-label={`${g.name} 찜 해제`} title="찜 해제">
+                <Icon name="heart" filled />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </State>
   );
 }
@@ -77,6 +95,13 @@ function TargetEdit({ x, onSave }) {
 
 function Alerts() {
   const a = useAsync(() => api.alerts(), []);
+  // 알림 목록에는 표지가 없어서 게임 정보를 따로 받는다. 게임 구성이 바뀔 때만 다시 받고, 실패하면 색 배경으로 보인다.
+  const ids = [...new Set((a.data?.items || []).map((x) => x.game_id))].sort((x, y) => x - y).join(',');
+  const covers = useAsync(
+    () => Promise.all(ids.split(',').filter(Boolean).map((id) => api.game(id).catch(() => null)))
+      .then((list) => Object.fromEntries(list.filter(Boolean).map((g) => [g.game_id, g]))),
+    [ids],
+  );
   // 변경·삭제 뒤에 목록을 다시 불러온다. 실패하면 이유를 알려 준다.
   const act = async (fn) => {
     try { await fn(); a.reload(); } catch (e) { alert(e.message || '요청에 실패했어요'); }
@@ -98,7 +123,12 @@ function Alerts() {
                   const left = x.current_krw != null ? x.current_krw - x.target_price_krw : null;
                   return (
                     <tr key={x.alert_id} className={x.active ? undefined : 'off'}>
-                      <td><Link to={`/games/${x.game_id}`}>{x.game_name}</Link></td>
+                      <td>
+                        <Link to={`/games/${x.game_id}`} className="al-game">
+                          <span className="al-cover" style={cover(covers.data?.[x.game_id] || { game_id: x.game_id })} aria-hidden="true" />
+                          <span>{x.game_name}</span>
+                        </Link>
+                      </td>
                       <td className="num">{x.current_krw != null ? won(x.current_krw) : '–'}</td>
                       <td className="num"><TargetEdit x={x} onSave={(n) => api.patchAlert(x.alert_id, { target_price_krw: n }).then(() => a.reload())} /></td>
                       <td>
@@ -224,41 +254,156 @@ function Reco() {
   );
 }
 
-function Profile() {
+// 내 정보: 계정 카드 + 활동 요약(누르면 해당 탭) + 닉네임 수정
+function Profile({ go }) {
   const { user, refresh } = useAuth();
   const [name, setName] = useState(user.name || '');
   const [msg, setMsg] = useState(null);
+  const wish = useAsync(() => api.wishlist(), []);
+  const alerts = useAsync(() => api.alerts(), []);
   const save = async (e) => {
     e.preventDefault(); setMsg(null);
     try { await api.updateMe(name.trim()); await refresh(); setMsg({ ok: true, t: '저장했어요.' }); } catch (x) { setMsg({ ok: false, t: x.message }); }
   };
+  const shown = user.name || user.email.split('@')[0];
+  const hit = alerts.data?.items.filter((x) => x.current_krw != null && x.current_krw <= x.target_price_krw).length || 0;
+  const count = (s) => (s.data ? `${s.data.items.length}개` : '–');
   return (
-    <form className="form narrow" onSubmit={save}>
-      <label>메일 (알림이 이 주소로 가요)<input value={user.email} disabled /></label>
-      <label>닉네임<input value={name} maxLength={64} onChange={(e) => { setName(e.target.value); setMsg(null); }} placeholder="겜누리 사용자" required /></label>
-      <button className="btn pri">저장</button>
-      {msg && <small className={msg.ok ? 'ok' : 'err'}>{msg.t}</small>}
-    </form>
+    <div className="my">
+      <div className="box me-card">
+        <span className="avatar" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>
+        <div>
+          <strong>{shown}</strong>
+          <span className="muted">{user.email}</span>
+          <small className="muted">구글 계정으로 로그인했어요. 목표가 알림은 이 주소로 가요.</small>
+        </div>
+      </div>
+      <div className="stat-row">
+        <button type="button" className="box stat" onClick={() => go('wish')}>
+          <span className="muted">찜한 게임</span><b>{count(wish)}</b><small className="muted">찜 목록 보기</small>
+        </button>
+        <button type="button" className="box stat" onClick={() => go('alerts')}>
+          <span className="muted">목표가 알림</span><b>{count(alerts)}</b><small className={hit ? 'ok' : 'muted'}>{hit ? `${hit}개가 목표가에 도달했어요` : '알림 관리하기'}</small>
+        </button>
+        <button type="button" className="box stat" onClick={() => go('reco')}>
+          <span className="muted">Steam</span><b>{user.steam_id ? '연동됨' : '연동 전'}</b><small className="muted">{user.steam_id ? '맞춤 추천 보기' : '연동하고 추천 받기'}</small>
+        </button>
+      </div>
+      <form className="box form" onSubmit={save}>
+        <h3>닉네임 바꾸기</h3>
+        <div className="inline">
+          <input value={name} maxLength={64} onChange={(e) => { setName(e.target.value); setMsg(null); }} placeholder="겜누리 사용자" aria-label="닉네임" required />
+          <button className="btn pri">저장</button>
+        </div>
+        {msg && <small className={msg.ok ? 'ok' : 'err'}>{msg.t}</small>}
+      </form>
+    </div>
+  );
+}
+
+const RAM_CHOICES = [8, 16, 32, 64];
+
+// 자주 쓰는 사양. 목록에 없으면 '기타'를 골라 직접 입력한다. 저장하는 값은 글자 그대로라 API는 같다.
+const OS_CHOICES = ['Windows 11', 'Windows 10', 'macOS', 'Linux', 'SteamOS'];
+const CPU_CHOICES = [
+  'Intel Core i3-12100', 'Intel Core i5-10400', 'Intel Core i5-12400', 'Intel Core i5-13400', 'Intel Core i5-14600K',
+  'Intel Core i7-12700', 'Intel Core i7-14700K', 'Intel Core i9-14900K',
+  'AMD Ryzen 5 3600', 'AMD Ryzen 5 5600', 'AMD Ryzen 5 7600', 'AMD Ryzen 7 5800X3D', 'AMD Ryzen 7 7800X3D', 'AMD Ryzen 9 7950X',
+];
+const GPU_CHOICES = [
+  'NVIDIA GTX 1060', 'NVIDIA GTX 1650', 'NVIDIA GTX 1660 SUPER', 'NVIDIA RTX 2060', 'NVIDIA RTX 3050', 'NVIDIA RTX 3060',
+  'NVIDIA RTX 3070', 'NVIDIA RTX 3080', 'NVIDIA RTX 4060', 'NVIDIA RTX 4070', 'NVIDIA RTX 4080', 'NVIDIA RTX 4090',
+  'AMD Radeon RX 580', 'AMD Radeon RX 6600', 'AMD Radeon RX 7600', 'AMD Radeon RX 7800 XT', 'Intel UHD Graphics', 'Intel Iris Xe',
+];
+const ETC = '__etc__';
+
+function SpecSelect({ label, value, options, placeholder, onChange }) {
+  const [etc, setEtc] = useState(value !== '' && !options.includes(value));
+  return (
+    <div className="spec-row">
+      <label>{label}
+        <select
+          value={etc ? ETC : value}
+          onChange={(e) => { const v = e.target.value; setEtc(v === ETC); onChange(v === ETC ? '' : v); }}
+        >
+          <option value="">선택 안 함</option>
+          {options.map((o) => <option key={o}>{o}</option>)}
+          <option value={ETC}>기타 (직접 입력)</option>
+        </select>
+      </label>
+      {etc && (
+        <label>{label} 직접 입력
+          <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus={value === ''} />
+        </label>
+      )}
+    </div>
   );
 }
 
 function Specs() {
   const s = useAsync(() => api.specs(), []);
-  return <State s={s}>{(d) => <SpecForm init={d} />}</State>;
-}
-function SpecForm({ init }) {
-  const [f, setF] = useState({ os: init.os ?? '', cpu: init.cpu, gpu: init.gpu, ram_gb: init.ram_gb ?? '' });
-  const [saved, setSaved] = useState(false);
-  const on = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setSaved(false); };
   return (
-    <form className="form narrow" onSubmit={async (e) => { e.preventDefault(); await api.setSpecs({ ...f, ram_gb: f.ram_gb === '' ? null : Number(f.ram_gb) }); setSaved(true); }}>
-      <p className="muted">선택 입력이에요. 입력하면 게임 상세에서 AI가 사양 적합도를 판정해 줘요.</p>
-      <label>OS<input value={f.os} onChange={on('os')} placeholder="Windows 11" /></label>
-      <label>CPU<input value={f.cpu} onChange={on('cpu')} placeholder="Intel Core i5-12400" /></label>
-      <label>GPU<input value={f.gpu} onChange={on('gpu')} placeholder="NVIDIA RTX 3060" /></label>
-      <label>RAM(GB)<input type="number" value={f.ram_gb} onChange={on('ram_gb')} placeholder="16" /></label>
-      <button className="btn pri">저장</button>
-      {saved && <small className="ok">저장했어요.</small>}
-    </form>
+    <div className="my">
+      <State s={s}>{(d) => <SpecForm init={d} />}</State>
+      <SpecTargets />
+    </div>
+  );
+}
+
+function SpecForm({ init }) {
+  const [f, setF] = useState({ os: init.os ?? '', cpu: init.cpu ?? '', gpu: init.gpu ?? '', ram_gb: init.ram_gb ?? '' });
+  const [msg, setMsg] = useState(null);
+  const set = (k, v) => { setF({ ...f, [k]: v }); setMsg(null); };
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.setSpecs({ ...f, ram_gb: f.ram_gb === '' ? null : Number(f.ram_gb) });
+      setMsg({ ok: true, t: '저장했어요. 아래 게임에서 바로 확인해 보세요.' });
+    } catch (x) { setMsg({ ok: false, t: x.message }); }
+  };
+  return (
+    <div className="spec-two">
+      <form className="box form" onSubmit={submit}>
+        <h3>내 PC 사양</h3>
+        <SpecSelect label="OS" value={f.os} options={OS_CHOICES} placeholder="Windows 11 Pro" onChange={(v) => set('os', v)} />
+        <SpecSelect label="CPU" value={f.cpu} options={CPU_CHOICES} placeholder="Intel Core i5-11400F" onChange={(v) => set('cpu', v)} />
+        <SpecSelect label="GPU" value={f.gpu} options={GPU_CHOICES} placeholder="NVIDIA RTX 5070" onChange={(v) => set('gpu', v)} />
+        <label>RAM(GB)<input type="number" min="1" value={f.ram_gb} onChange={(e) => set('ram_gb', e.target.value)} placeholder="16" /></label>
+        <div className="inline" role="group" aria-label="RAM 빠른 선택">
+          {RAM_CHOICES.map((n) => (
+            <button type="button" key={n} className={Number(f.ram_gb) === n ? 'btn sm on' : 'btn sm'} onClick={() => set('ram_gb', n)}>{n}GB</button>
+          ))}
+        </div>
+        <button className="btn pri">저장</button>
+        {msg && <small className={msg.ok ? 'ok' : 'err'}>{msg.t}</small>}
+      </form>
+      <aside className="box help">
+        <h3>이렇게 쓰여요</h3>
+        <p className="muted">게임 상세에서 ‘내 PC로 돌려도 될까?’를 누르면 AI가 게임의 요구 사양과 비교해 줘요. 입력은 선택이에요.</p>
+        <h3>내 사양 확인하는 법 (Windows)</h3>
+        <ol>
+          <li><kbd>Win</kbd> + <kbd>R</kbd>을 눌러요.</li>
+          <li><kbd>dxdiag</kbd>를 입력하고 확인을 눌러요.</li>
+          <li>‘시스템’ 탭에서 OS, CPU, RAM을 확인해요.</li>
+          <li>‘디스플레이’ 탭에서 GPU를 확인해요.</li>
+        </ol>
+      </aside>
+    </div>
+  );
+}
+
+// 사양을 바로 확인해 볼 게임: 찜한 PC 게임, 없으면 인기 PC 게임
+function SpecTargets() {
+  const s = useAsync(async () => {
+    const pc = (d) => d.items.filter((g) => g.platforms.includes('PC')).slice(0, 6);
+    const mine = pc(await api.wishlist());
+    return mine.length ? { mine: true, items: mine } : { mine: false, items: pc(await api.popular()) };
+  }, []);
+  if (!s.data?.items.length) return null;
+  return (
+    <section className="sec">
+      <div className="sec-h"><h2>{s.data.mine ? '찜한 게임으로 사양 확인해 보기' : '인기 게임으로 사양 확인해 보기'}</h2></div>
+      <Icons items={s.data.items} />
+    </section>
   );
 }

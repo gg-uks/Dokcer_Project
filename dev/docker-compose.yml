@@ -346,6 +346,43 @@ services:
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
+    ports: ["${CADVISOR_PORT:-8085}:8080"]      # cAdvisor 자체 화면 http://<VM>:8085 (컨테이너별 실시간 그래프)
+    networks: [dev]
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  loki:                                         # 로그 저장소 — 모든 컨테이너 로그 (7일)
+    image: grafana/loki:3.7.4
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - ./monitoring/loki/rules:/etc/loki/rules:ro     # 로그 경보 (에러 급증 · 웹 5xx · 비정상 종료)
+      - loki-data:/loki
+    networks: [dev]
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  alloy:                                        # 로그 수집기 — Docker 소켓으로 컨테이너 로그를 읽어 Loki 로
+    image: grafana/alloy:v1.22.0
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
+              "/etc/alloy/config.alloy"]
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data          # 어디까지 읽었는지 (재시작해도 중복 안 됨)
+    ports: ["${ALLOY_PORT:-12345}:12345"]       # 수집 파이프라인 상태 화면
+    depends_on: [loki]
+    networks: [dev]
+    profiles: [monitoring]
+    restart: unless-stopped
+
+  portainer:                                    # 컨테이너 관리 화면 (상태 · 로그 · 재시작 · 콘솔) https://<VM>:9443
+    image: portainer/portainer-ce:2.45.4        # LTS. 처음 접속 5분 안에 관리자 계정을 만들어야 한다
+    command: ["-H", "unix:///var/run/docker.sock"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer-data:/data
+    ports: ["${PORTAINER_PORT:-9443}:9443"]
     networks: [dev]
     profiles: [monitoring]
     restart: unless-stopped
@@ -393,6 +430,7 @@ services:
       STATUS_REPORT_MIN: ${STATUS_REPORT_MIN:-0}
       # AI 추가 기능: ① 장애 보고서 저장 폴더 · ③ 가격 이상값 점검(읽기 전용 SELECT)
       AI_MONITOR_DATA_DIR: /state                # 이미지에 app 소유로 만들어 둔 폴더
+      LOKI_URL: http://loki:3100                 # ② 오류 로그를 Loki 에서 (Alloy 가 이미 가림 처리)
       MARIADB_READ_HOST: mariadb-re
       MARIADB_PORT: "3306"
       MARIADB_DB: gamenuri
@@ -413,8 +451,15 @@ services:
     image: grafana/grafana:11.3.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_dev}
+      # 첫 화면 = 00 관제 현황판 · 대시보드 7개는 dev/monitoring/grafana/dashboards (build_dashboards.py 로 생성)
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/00-noc.json
+      # 시계 패널 · JSON API 데이터 출처(장애 현황 표). 처음 시작할 때 인터넷에서 받는다
+      GF_INSTALL_PLUGINS: grafana-clock-panel,yesoreyeram-infinity-datasource
+      GF_USERS_DEFAULT_THEME: dark
     volumes:
-      - ../deploy/config/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - ./monitoring/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports: ["${GRAFANA_PORT:-3001}:3000"]   # 3000 은 같은 VM 의 운영 stack grafana 가 씀
     networks: [dev]
@@ -434,5 +479,8 @@ volumes:
   collector-state: {}
   prometheus-data: {}
   grafana-data: {}
+  loki-data: {}
+  alloy-data: {}
+  portainer-data: {}
   frontend-node-modules: {}
   ai-monitor-data: {}

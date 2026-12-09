@@ -1,0 +1,810 @@
+{
+ "uid": "gamenuri-logs",
+ "title": "05 로그 · 에러",
+ "description": "모든 컨테이너 로그를 한곳에서. 에러가 어느 서비스에서 언제 늘었는지, 그 내용이 무엇인지.",
+ "tags": [
+  "gamenuri",
+  "logs"
+ ],
+ "timezone": "browser",
+ "refresh": "30s",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "schemaVersion": 39,
+ "editable": true,
+ "graphTooltip": 1,
+ "panels": [
+  {
+   "type": "text",
+   "title": "",
+   "options": {
+    "mode": "markdown",
+    "content": "**보는 순서** ① 위 숫자에서 에러가 늘었는지 → ② *서비스별 에러* 그래프에서 언제 · 어디서 → ③ 아래 *최근 에러 로그*에서 내용 (줄을 누르면 컨테이너 · 시각 등 자세히). 위 **서비스 · 레벨 · 검색어**로 좁힌다. 비밀번호 · 토큰은 수집할 때 [가림] 으로 바뀐다. 레벨은 로그 내용(error · warn · traceback 등)으로 자동 분류."
+   },
+   "id": 1,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 2
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "지금 (최근 5분)",
+   "id": 2,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 2,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "stat",
+   "title": "에러 로그",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({service=~\"$service\", level=\"error\"} [5m])) or vector(0)",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 1,
+        "color": "orange"
+       },
+       {
+        "value": 20,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 3,
+   "gridPos": {
+    "x": 0,
+    "y": 3,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "경고 로그",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({service=~\"$service\", level=\"warn\"} [5m])) or vector(0)",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 20,
+        "color": "orange"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 4,
+   "gridPos": {
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "에러 낸 서비스",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(sum by (service) (count_over_time({service=~\"$service\", level=\"error\"} [5m]))) or vector(0)",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 1,
+        "color": "orange"
+       },
+       {
+        "value": 3,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 5,
+   "gridPos": {
+    "x": 12,
+    "y": 3,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "전체 로그 (줄/분)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate({service=~\"$service\"} [5m])) * 60",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 6,
+   "gridPos": {
+    "x": 18,
+    "y": 3,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "추이",
+   "id": 7,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "서비스별 에러 로그 (1분)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (service) (count_over_time({service=~\"$service\", level=\"error\"} [1m]))",
+     "legendFormat": "{{service}}",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "bars",
+      "lineWidth": 2,
+      "fillOpacity": 60,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 8,
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "레벨별 로그 양 (1분)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (level) (count_over_time({service=~\"$service\"} [1m]))",
+     "legendFormat": "{{level}}",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "bars",
+      "lineWidth": 2,
+      "fillOpacity": 60,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 9,
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "에러 많은 서비스 (선택 기간)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, sum by (service) (count_over_time({service=~\"$service\", level=\"error\"} [$__range])))",
+     "legendFormat": "{{service}}",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "orange"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 10,
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 8,
+    "h": 9
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "table",
+   "title": "비정상 종료 로그 (Traceback · panic · OOM)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (service) (count_over_time({service=~\"$service\"} |~ \"(?i)(traceback \\(most recent call last\\)|panic:|out of memory|fatal error)\" [$__range]))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "includeByName": {
+       "service": true,
+       "Value": true
+      },
+      "renameByName": {
+       "service": "서비스",
+       "Value": "건수"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "없음"
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 11,
+   "gridPos": {
+    "x": 8,
+    "y": 16,
+    "w": 8,
+    "h": 9
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "로그 많이 내는 서비스 (선택 기간)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, sum by (service) (count_over_time({service=~\"$service\"} [$__range])))",
+     "legendFormat": "{{service}}",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 12,
+   "gridPos": {
+    "x": 16,
+    "y": 16,
+    "w": 8,
+    "h": 9
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "로그 내용",
+   "id": 13,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 25,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "logs",
+   "title": "최근 에러 로그",
+   "description": "줄을 누르면 컨테이너 · 스택 · stream 등이 보인다",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{service=~\"$service\", level=\"error\"} |~ \"(?i)$search\"",
+     "queryType": "range",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "showLabels": false,
+    "showCommonLabels": false,
+    "wrapLogMessage": true,
+    "prettifyLogMessage": false,
+    "enableLogDetails": true,
+    "dedupStrategy": "none",
+    "sortOrder": "Descending"
+   },
+   "id": 14,
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 24,
+    "h": 12
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "logs",
+   "title": "전체 로그 검색",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{service=~\"$service\", level=~\"$level\"} |~ \"(?i)$search\"",
+     "queryType": "range",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "showLabels": false,
+    "showCommonLabels": false,
+    "wrapLogMessage": true,
+    "prettifyLogMessage": false,
+    "enableLogDetails": true,
+    "dedupStrategy": "none",
+    "sortOrder": "Descending"
+   },
+   "id": 15,
+   "gridPos": {
+    "x": 0,
+    "y": 38,
+    "w": 24,
+    "h": 12
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  }
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "service",
+    "label": "서비스",
+    "type": "query",
+    "datasource": {
+     "type": "loki",
+     "uid": "loki"
+    },
+    "query": {
+     "label": "service",
+     "refId": "v",
+     "stream": "",
+     "type": 1
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".+",
+    "current": {
+     "selected": true,
+     "text": "All",
+     "value": "$__all"
+    },
+    "sort": 1
+   },
+   {
+    "name": "level",
+    "label": "레벨",
+    "type": "query",
+    "datasource": {
+     "type": "loki",
+     "uid": "loki"
+    },
+    "query": {
+     "label": "level",
+     "refId": "v",
+     "stream": "",
+     "type": 1
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".+",
+    "current": {
+     "selected": true,
+     "text": "All",
+     "value": "$__all"
+    },
+    "sort": 1
+   },
+   {
+    "name": "search",
+    "label": "검색어",
+    "type": "textbox",
+    "query": "",
+    "current": {
+     "value": ""
+    }
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
+   "title": "01 전체 현황",
+   "type": "link",
+   "url": "/d/gamenuri-overview",
+   "icon": "dashboard"
+  },
+  {
+   "title": "02 데이터 파이프라인",
+   "type": "link",
+   "url": "/d/gamenuri-pipeline",
+   "icon": "dashboard"
+  },
+  {
+   "title": "03 노드 · 컨테이너",
+   "type": "link",
+   "url": "/d/gamenuri-nodes",
+   "icon": "dashboard"
+  },
+  {
+   "title": "04 AI 모니터링",
+   "type": "link",
+   "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
+   "icon": "dashboard"
+  }
+ ],
+ "annotations": {
+  "list": []
+ }
+}

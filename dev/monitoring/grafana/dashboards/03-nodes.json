@@ -1,0 +1,909 @@
+{
+ "uid": "gamenuri-nodes",
+ "title": "03 노드 · 컨테이너",
+ "description": "서버(노드)별 CPU · 메모리 · 디스크 · 네트워크와 컨테이너별 사용량. 무엇이 자원을 먹는지.",
+ "tags": [
+  "gamenuri",
+  "nodes",
+  "containers"
+ ],
+ "timezone": "browser",
+ "refresh": "30s",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "schemaVersion": 39,
+ "editable": true,
+ "graphTooltip": 1,
+ "panels": [
+  {
+   "type": "row",
+   "title": "4대 리소스 (노드별)",
+   "id": 1,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "CPU 사용률",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "1 - avg by (instance) (rate(node_cpu_seconds_total{job=\"node\",instance=~\"$node\",mode=\"idle\"}[5m]))",
+     "legendFormat": "{{instance}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      },
+      "spanNulls": true,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "noValue": "측정 안 함",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.75,
+        "color": "orange"
+       },
+       {
+        "value": 0.9,
+        "color": "red"
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 2,
+   "gridPos": {
+    "x": 0,
+    "y": 1,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "메모리 사용률",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "1 - node_memory_MemAvailable_bytes{job=\"node\",instance=~\"$node\"} / node_memory_MemTotal_bytes{job=\"node\",instance=~\"$node\"}",
+     "legendFormat": "{{instance}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      },
+      "spanNulls": true,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "noValue": "측정 안 함",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.8,
+        "color": "orange"
+       },
+       {
+        "value": 0.9,
+        "color": "red"
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 3,
+   "gridPos": {
+    "x": 12,
+    "y": 1,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "디스크 사용률",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "1 - node_filesystem_avail_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / node_filesystem_size_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"}",
+     "legendFormat": "{{instance}} {{mountpoint}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      },
+      "spanNulls": true,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "noValue": "측정 안 함",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.8,
+        "color": "orange"
+       },
+       {
+        "value": 0.9,
+        "color": "red"
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 4,
+   "gridPos": {
+    "x": 0,
+    "y": 9,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "네트워크 처리량 · 오류",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (instance) (rate(node_network_receive_bytes_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
+     "legendFormat": "{{instance}} 받음",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "sum by (instance) (rate(node_network_transmit_bytes_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
+     "legendFormat": "{{instance}} 보냄",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "sum by (instance) (rate(node_network_receive_errs_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]) + rate(node_network_receive_drop_total{job=\"node\",instance=~\"$node\",device!~\"lo|veth.*|docker.*|br-.*|vxlan.*\"}[5m]))",
+     "legendFormat": "{{instance}} 오류·드롭",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 5,
+   "gridPos": {
+    "x": 12,
+    "y": 9,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "디스크가 가득 찰 때까지 (지난 6시간 추세)",
+   "description": "30일 안에 가득 찰 곳만 보인다. 비어 있으면 여유 있음",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(node_filesystem_avail_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"} / clamp_min(-deriv(node_filesystem_avail_bytes{job=\"node\",instance=~\"$node\",fstype!~\"tmpfs|overlay|squashfs|nsfs\",mountpoint=~\"/|/var/lib/docker|/BACKUP.*\"}[6h]), 1e-9)) / 86400 < 30",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "includeByName": {
+       "instance": true,
+       "mountpoint": true,
+       "Value": true
+      },
+      "renameByName": {
+       "instance": "노드",
+       "mountpoint": "위치",
+       "Value": "남은 일수"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "없음"
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 6,
+   "gridPos": {
+    "x": 0,
+    "y": 17,
+    "w": 12,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "가동 시간 (가장 짧은 노드)",
+   "description": "최근에 재부팅된 노드가 있는지",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "min(time() - node_boot_time_seconds{job=\"node\",instance=~\"$node\"})",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 7,
+   "gridPos": {
+    "x": 12,
+    "y": 17,
+    "w": 6,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "노드 수",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(node_uname_info{job=\"node\",instance=~\"$node\"})",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 8,
+   "gridPos": {
+    "x": 18,
+    "y": 17,
+    "w": 6,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "row",
+   "title": "컨테이너",
+   "id": 9,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "bargauge",
+   "title": "메모리 많이 쓰는 컨테이너",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
+     "legendFormat": "{{svc}}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 10,
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "CPU 많이 쓰는 컨테이너",
+   "description": "단위: 코어 (1 = CPU 1개를 꽉 씀)",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",name!=\"\"}[5m])), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
+     "legendFormat": "{{svc}}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 11,
+   "gridPos": {
+    "x": 12,
+    "y": 24,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "메모리 한도 대비 사용률",
+   "description": "한도(limit)를 정한 컨테이너만. 90%를 넘으면 OOM 직전",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"}) / sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_spec_memory_limit_bytes{job=\"cadvisor\",name!=\"\"} > 0), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
+     "legendFormat": "{{svc}}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.8,
+        "color": "orange"
+       },
+       {
+        "value": 0.9,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 12,
+   "gridPos": {
+    "x": 0,
+    "y": 33,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "최근 1시간 OOM (메모리 한도 초과로 재시작)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (increase(container_oom_events_total{job=\"cadvisor\",name!=\"\"}[1h])) > 0, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\")",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "includeByName": {
+       "svc": true,
+       "Value": true
+      },
+      "renameByName": {
+       "svc": "컨테이너",
+       "Value": "횟수"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "없음"
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 13,
+   "gridPos": {
+    "x": 12,
+    "y": 33,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "컨테이너 메모리 추이 (상위 5)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(5, label_replace(label_replace(sum by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"))",
+     "legendFormat": "{{svc}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 14,
+   "gridPos": {
+    "x": 0,
+    "y": 42,
+    "w": 24,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  }
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "node",
+    "label": "노드",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "query": {
+     "query": "label_values(node_uname_info{job=\"node\"}, instance)",
+     "refId": "v"
+    },
+    "definition": "label_values(node_uname_info{job=\"node\"}, instance)",
+    "refresh": 2,
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".*",
+    "current": {
+     "selected": true,
+     "text": "All",
+     "value": "$__all"
+    },
+    "sort": 1
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
+   "title": "01 전체 현황",
+   "type": "link",
+   "url": "/d/gamenuri-overview",
+   "icon": "dashboard"
+  },
+  {
+   "title": "02 데이터 파이프라인",
+   "type": "link",
+   "url": "/d/gamenuri-pipeline",
+   "icon": "dashboard"
+  },
+  {
+   "title": "04 AI 모니터링",
+   "type": "link",
+   "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  },
+  {
+   "title": "06 웹 접속 로그",
+   "type": "link",
+   "url": "/d/gamenuri-web",
+   "icon": "dashboard"
+  }
+ ],
+ "annotations": {
+  "list": []
+ }
+}

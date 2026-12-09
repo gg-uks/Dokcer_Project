@@ -1,0 +1,1049 @@
+{
+ "uid": "gamenuri-web",
+ "title": "06 웹 접속 로그",
+ "description": "nginx(게이트웨이 · 프론트) 접속 로그 — 누가 무엇을 요청했고, 얼마나 빨랐고, 어떤 오류가 났는지.",
+ "tags": [
+  "gamenuri",
+  "web",
+  "logs"
+ ],
+ "timezone": "browser",
+ "refresh": "30s",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "schemaVersion": 39,
+ "editable": true,
+ "graphTooltip": 1,
+ "panels": [
+  {
+   "type": "text",
+   "title": "",
+   "options": {
+    "mode": "markdown",
+    "content": "**접속 로그** nginx 가 요청 하나마다 남기는 기록 (시각 · 경로 · 상태 코드 · 응답 시간 · 받은 백엔드). dev 는 JSON 형식(`dev/nginx.conf`), 운영 기본 형식이면 응답 시간 없이 경로 · 상태만 나온다. 쿼리스트링은 남기지 않는다(개인정보)."
+   },
+   "id": 1,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 2
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "지금 (최근 5분)",
+   "id": 2,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 2,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "stat",
+   "title": "요청 (분당)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({log_type=\"access\"} [5m])) / 5",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 3,
+   "gridPos": {
+    "x": 0,
+    "y": 3,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "5xx 비율",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(sum(count_over_time({log_type=\"access\", status_class=\"5xx\"} [5m])) or vector(0)) / sum(count_over_time({log_type=\"access\"} [5m]))",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.01,
+        "color": "orange"
+       },
+       {
+        "value": 0.05,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 4,
+   "gridPos": {
+    "x": 4,
+    "y": 3,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "4xx 비율",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(sum(count_over_time({log_type=\"access\", status_class=\"4xx\"} [5m])) or vector(0)) / sum(count_over_time({log_type=\"access\"} [5m]))",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.1,
+        "color": "orange"
+       },
+       {
+        "value": 0.3,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 5,
+   "gridPos": {
+    "x": 8,
+    "y": 3,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "p95 응답 시간",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "quantile_over_time(0.95, {log_type=\"access\"} | unwrap request_time [5m]) by ()",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.5,
+        "color": "orange"
+       },
+       {
+        "value": 1.5,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 6,
+   "gridPos": {
+    "x": 12,
+    "y": 3,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "평균 응답 시간",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg_over_time({log_type=\"access\"} | unwrap request_time [5m]) by ()",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.3,
+        "color": "orange"
+       },
+       {
+        "value": 1,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 7,
+   "gridPos": {
+    "x": 16,
+    "y": 3,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "stat",
+   "title": "요청한 경로 수",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count(sum by (path) (count_over_time({log_type=\"access\"} [5m])))",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "측정 안 함",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto"
+   },
+   "id": 8,
+   "gridPos": {
+    "x": 20,
+    "y": 3,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "추이",
+   "id": 9,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "상태 코드별 요청 (1분)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (status_class) (count_over_time({log_type=\"access\"} [1m]))",
+     "legendFormat": "{{status_class}}",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "bars",
+      "lineWidth": 2,
+      "fillOpacity": 60,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 10,
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "응답 시간 (p50 · p95 · p99)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "quantile_over_time(0.5, {log_type=\"access\"} | unwrap request_time [1m]) by ()",
+     "legendFormat": "p50",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "quantile_over_time(0.95, {log_type=\"access\"} | unwrap request_time [1m]) by ()",
+     "legendFormat": "p95",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "quantile_over_time(0.99, {log_type=\"access\"} | unwrap request_time [1m]) by ()",
+     "legendFormat": "p99",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      },
+      "spanNulls": true,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "noValue": "측정 안 함",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 1.5,
+        "color": "red"
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 11,
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "어디로",
+   "id": 12,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "bargauge",
+   "title": "많이 요청한 경로",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, sum by (path) (count_over_time({log_type=\"access\"} [$__range])))",
+     "legendFormat": "{{path}}",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "blue"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 13,
+   "gridPos": {
+    "x": 0,
+    "y": 17,
+    "w": 8,
+    "h": 10
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "느린 경로 (평균 응답 시간)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, avg_over_time({log_type=\"access\"} | unwrap request_time [$__range]) by (path))",
+     "legendFormat": "{{path}}",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "green"
+       },
+       {
+        "value": 0.5,
+        "color": "orange"
+       },
+       {
+        "value": 1.5,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 14,
+   "gridPos": {
+    "x": 8,
+    "y": 17,
+    "w": 8,
+    "h": 10
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "오류 응답이 많은 경로 (4xx · 5xx)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(10, sum by (path, status) (count_over_time({log_type=\"access\", status_class=~\"4xx|5xx\"} [$__range])))",
+     "legendFormat": "{{status}} {{path}}",
+     "instant": true,
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "value": null,
+        "color": "red"
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "id": 15,
+   "gridPos": {
+    "x": 16,
+    "y": 17,
+    "w": 8,
+    "h": 10
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "받은 백엔드별 요청 (1분)",
+   "description": "게이트웨이가 /api 요청을 넘긴 도메인 서비스 (user · game · price · review · event)",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (api_svc) (count_over_time({log_type=\"access\"} |= \"/api/\" [1m]))",
+     "legendFormat": "{{api_svc}}",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "bars",
+      "lineWidth": 2,
+      "fillOpacity": 60,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 16,
+   "gridPos": {
+    "x": 0,
+    "y": 27,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "메서드별 요청 (1분)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (method) (count_over_time({log_type=\"access\"} [1m]))",
+     "legendFormat": "{{method}}",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "bars",
+      "lineWidth": 2,
+      "fillOpacity": 60,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 17,
+   "gridPos": {
+    "x": 12,
+    "y": 27,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "row",
+   "title": "접속 로그 내용",
+   "id": 18,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 35,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "logs",
+   "title": "오류 응답 (4xx · 5xx)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{log_type=\"access\", status_class=~\"4xx|5xx\"}",
+     "queryType": "range",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "showLabels": false,
+    "showCommonLabels": false,
+    "wrapLogMessage": true,
+    "prettifyLogMessage": false,
+    "enableLogDetails": true,
+    "dedupStrategy": "none",
+    "sortOrder": "Descending"
+   },
+   "id": 19,
+   "gridPos": {
+    "x": 0,
+    "y": 36,
+    "w": 24,
+    "h": 10
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  },
+  {
+   "type": "logs",
+   "title": "전체 접속 로그",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{log_type=\"access\"}",
+     "queryType": "range",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "showLabels": false,
+    "showCommonLabels": false,
+    "wrapLogMessage": true,
+    "prettifyLogMessage": false,
+    "enableLogDetails": true,
+    "dedupStrategy": "none",
+    "sortOrder": "Descending"
+   },
+   "id": 20,
+   "gridPos": {
+    "x": 0,
+    "y": 46,
+    "w": 24,
+    "h": 10
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   }
+  }
+ ],
+ "templating": {
+  "list": []
+ },
+ "links": [
+  {
+   "title": "00 관제 현황판",
+   "type": "link",
+   "url": "/d/gamenuri-noc",
+   "icon": "dashboard"
+  },
+  {
+   "title": "01 전체 현황",
+   "type": "link",
+   "url": "/d/gamenuri-overview",
+   "icon": "dashboard"
+  },
+  {
+   "title": "02 데이터 파이프라인",
+   "type": "link",
+   "url": "/d/gamenuri-pipeline",
+   "icon": "dashboard"
+  },
+  {
+   "title": "03 노드 · 컨테이너",
+   "type": "link",
+   "url": "/d/gamenuri-nodes",
+   "icon": "dashboard"
+  },
+  {
+   "title": "04 AI 모니터링",
+   "type": "link",
+   "url": "/d/gamenuri-ai",
+   "icon": "dashboard"
+  },
+  {
+   "title": "05 로그 · 에러",
+   "type": "link",
+   "url": "/d/gamenuri-logs",
+   "icon": "dashboard"
+  }
+ ],
+ "annotations": {
+  "list": []
+ }
+}

@@ -1,0 +1,26 @@
+# 로그 기반 경보 (Loki ruler). auth 를 끈 Loki 의 테넌트 이름이 "fake" 라서 폴더 이름이 fake.
+# service 라벨이 있어서 ai-monitor 가 그 서비스 재시작 버튼 · 오류 로그 분석을 그대로 붙인다.
+groups:
+  - name: logs
+    rules:
+      - alert: ErrorLogSpike
+        expr: sum by (service) (count_over_time({level="error", service!=""}[5m])) > 20
+        for: 2m
+        labels: { severity: warning, source: loki }
+        annotations:
+          summary: "{{ $labels.service }} 에러 로그 급증"
+          description: "최근 5분 에러 로그 {{ $value }}줄 (기준 20줄). Grafana '05 로그 · 에러'에서 내용 확인"
+      - alert: WebHigh5xx
+        expr: sum by (service) (count_over_time({log_type="access", status_class="5xx"}[5m])) > 10
+        for: 2m
+        labels: { severity: warning, source: loki }
+        annotations:
+          summary: "{{ $labels.service }} 웹 5xx 응답 급증"
+          description: "최근 5분 5xx 응답 {{ $value }}건 (기준 10건). Grafana '06 웹 접속 로그' 확인"
+      - alert: ContainerCrashLog
+        expr: sum by (service) (count_over_time({service!=""} |~ "(?i)(traceback \\(most recent call last\\)|panic:|out of memory|fatal error)" [5m])) > 3
+        for: 1m
+        labels: { severity: critical, source: loki }
+        annotations:
+          summary: "{{ $labels.service }} 비정상 종료로 보이는 로그"
+          description: "최근 5분 Traceback · panic · OOM 로그 {{ $value }}건"

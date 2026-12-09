@@ -76,6 +76,7 @@ class MonitorSettings(Settings):
     ai_logs: bool = True
     ai_log_lines: int = 30  # 오류 줄 최대 개수
     ai_log_window_min: int = 15  # 이 시간 안의 로그만
+    loki_url: str = ""  # 있으면 로그를 Loki 에서 읽는다 (예: http://loki:3100), 없으면 Docker 소켓
 
     # ③ 데이터 파이프라인 이상 탐지
     pipeline_check_min: int = 30  # 점검 간격 (0 이면 끔)

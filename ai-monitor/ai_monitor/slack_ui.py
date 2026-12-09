@@ -158,6 +158,23 @@ def link_threads(first: str, others: list[str]) -> None:
 
 
 def _register(app) -> None:  # noqa: ANN001
+    @app.middleware
+    async def log_incoming(body, next) -> None:  # noqa: ANN001, A002 — 무엇이 들어오는지 한 줄씩
+        kind = body.get("type", "?")
+        if kind == "event_callback":
+            ev = body.get("event", {})
+            print(f"[slack] 이벤트 받음: {ev.get('type')} (채널 {ev.get('channel')})")
+        elif kind == "block_actions":
+            acts = [a.get("action_id") for a in body.get("actions", [])]
+            print(f"[slack] 버튼 받음: {acts}")
+        else:
+            print(f"[slack] 받음: {kind}")
+        await next()
+
+    @app.error
+    async def on_error(error, body) -> None:  # noqa: ANN001 — 처리 중 오류를 감추지 않는다
+        print(f"[slack] 처리 오류 {type(error).__name__}: {error} · {str(body)[:200]}")
+
     @app.action("pick")
     async def on_pick(ack) -> None:  # noqa: ANN001 — 체크만 하는 동작은 응답만
         await ack()
@@ -227,12 +244,17 @@ def _register(app) -> None:  # noqa: ANN001
     async def on_mention(event, client) -> None:  # noqa: ANN001 — ④ 질문 응답
         from ai_monitor import qa
 
+        print(f"[qa] 질문 받음: {event.get('text', '')[:80]}")
         thread = event.get("thread_ts") or event["ts"]
         await client.chat_postMessage(
             channel=event["channel"], thread_ts=thread, text="🔎 지표를 찾아보는 중…"
         )
         reply = await qa.answer(event.get("text", ""))
         await client.chat_postMessage(channel=event["channel"], thread_ts=thread, text=reply[:3800])
+
+    @app.event("message")
+    async def on_message(ack) -> None:  # noqa: ANN001 — message 구독이 켜져 있어도 경고 없이 무시
+        await ack()
 
     @app.action("dismiss")
     async def on_dismiss(ack, body, client) -> None:  # noqa: ANN001

@@ -3,13 +3,16 @@
   - 최근 AI_LOG_WINDOW_MIN 분 · 오류로 보이는 줄만 · 최대 AI_LOG_LINES 줄 · 같은 줄은 ×N 으로 합침
   - 이메일 · IP · 토큰 · 비밀번호 · URL 쿼리 · 긴 숫자(카드 · 전화)는 [가림]으로 바꾼다
   - 사용자 데이터(리뷰 원문 등)가 섞이지 않도록 줄 길이를 자르고, 오류 줄 외에는 보내지 않는다
-Docker 소켓으로 읽는다 (compose: 같은 프로젝트 컨테이너, swarm: 서비스 로그 — manager 노드에서만).
+LOKI_URL 이 있으면 Loki 에서 읽는다 (Alloy 가 모은 로그 · swarm 의 어느 노드든 · 이미 가림 처리됨).
+없으면 Docker 소켓으로 읽는다 (compose: 같은 프로젝트 컨테이너, swarm: manager 노드에서만).
 """
 
 import asyncio
 import re
 import time
 from collections import Counter
+
+import httpx
 
 from ai_monitor import actions
 from ai_monitor.config import get_settings
@@ -74,10 +77,31 @@ def _read(svc: str, since: int) -> str:
     return "\n".join(parts)
 
 
+async def _read_loki(svc: str, since: int) -> str:
+    """Loki 에서 그 서비스의 최근 로그 (오류 후보만 서버에서 거른다)."""
+    s = get_settings()
+    words = "error|exception|traceback|critical|fatal|panic|refused|timeout"
+    query = f'{{service="{svc}"}} |~ "(?i)({words})"'
+    async with httpx.AsyncClient() as client:
+        r = await client.get(
+            f"{s.loki_url}/loki/api/v1/query_range",
+            params={
+                "query": query,
+                "start": f"{since}000000000",
+                "limit": 1000,
+                "direction": "forward",
+            },
+            timeout=15,
+        )
+        r.raise_for_status()
+    lines = [v[1] for stream in r.json()["data"]["result"] for v in stream["values"]]
+    return "\n".join(lines)
+
+
 async def collect(services: list[str]) -> str:
     """서비스 최대 2개의 오류 로그 요약. 조치 모드가 off 거나 실패하면 빈 문자열."""
     s = get_settings()
-    if not s.ai_logs or s.action_mode == "off":
+    if not s.ai_logs or (s.action_mode == "off" and not s.loki_url):
         return ""
     since = int(time.time()) - s.ai_log_window_min * 60
     out: list[str] = []
@@ -85,7 +109,10 @@ async def collect(services: list[str]) -> str:
         if svc not in actions.services():  # 허용 목록 밖(DB 등)은 읽지 않는다
             continue
         try:
-            text = await asyncio.to_thread(_read, svc, since)
+            if s.loki_url:
+                text = await _read_loki(svc, since)
+            else:
+                text = await asyncio.to_thread(_read, svc, since)
         except Exception as e:  # noqa: BLE001
             out.append(f"## {svc}: 로그를 읽지 못함 ({type(e).__name__})")
             continue

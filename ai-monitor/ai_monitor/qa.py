@@ -64,6 +64,7 @@ INTERNAL = {
     "status": "지금 종합 점검 결과 (4대 리소스 · 경로)",
     "incidents": "최근 장애 기록",
     "deploys": "최근 배포 기록",
+    "error_logs": "서비스별 에러 로그 수와 최근 에러 줄 (최근 1시간, Loki)",
 }
 WINDOWS = {"now", "1h", "6h", "24h", "7d"}
 
@@ -167,12 +168,56 @@ async def _internal(name: str) -> str:
             )
             or "  (기록 없음)"
         )
+    if name == "error_logs":
+        return await _error_logs()
     if name == "deploys":
         rows = store.load("deploys", [])[-5:]
         return "\n".join(
             f"  {d['at_kst']} {d['service']} {d.get('version', '')}" for d in rows
         ) or ("  (기록 없음)")
     return "  (알 수 없음)"
+
+
+async def _error_logs() -> str:
+    url = get_settings().loki_url
+    if not url:
+        return "  (Loki 없음 — LOKI_URL 미설정)"
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                f"{url}/loki/api/v1/query",
+                params={"query": 'sum by (service) (count_over_time({level="error"}[1h]))'},
+                timeout=15,
+            )
+            r.raise_for_status()
+            counts = sorted(
+                (
+                    (x["metric"].get("service", "?"), float(x["value"][1]))
+                    for x in r.json()["data"]["result"]
+                ),
+                key=lambda kv: -kv[1],
+            )[:5]
+            lines = [f"  {svc}: {v:.0f}줄" for svc, v in counts] or [
+                "  (최근 1시간 에러 로그 없음)"
+            ]
+            if counts:
+                r2 = await client.get(
+                    f"{url}/loki/api/v1/query_range",
+                    params={
+                        "query": f'{{level="error", service="{counts[0][0]}"}}',
+                        "limit": 5,
+                        "start": f"{int(time.time()) - 3600}000000000",
+                    },
+                    timeout=15,
+                )
+                r2.raise_for_status()
+                recent = [v[1][:200] for st in r2.json()["data"]["result"] for v in st["values"]][
+                    :5
+                ]
+                lines += [f"  최근 줄({counts[0][0]}): {ln}" for ln in recent]
+        return "\n".join(lines)
+    except Exception as e:  # noqa: BLE001
+        return f"  (Loki 조회 실패 {type(e).__name__})"
 
 
 async def gather(plan: list[dict]) -> str:

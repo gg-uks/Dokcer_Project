@@ -45,10 +45,11 @@ jobs:
       - id: f
         name: 바뀐 경로 판정
         run: |
+          # core.quotepath=false: 기본값이면 한글 경로가 따옴표 + 8진수 이스케이프로 나와서 아래 case 규칙에 하나도 안 맞는다
           py=true; fe=true; all=true; t=""
           add() { case " $t " in *" $1 "*) ;; *) t="$t $1" ;; esac; }
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            if files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ]; then
+            if files=$(git -c core.quotepath=false diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ]; then
               py=false; fe=false; all=false
               while IFS= read -r f; do
                 case "$f" in

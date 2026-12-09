@@ -1,5 +1,5 @@
 # 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
-#   PR        : 검사(ruff · pytest)만
+#   PR        : 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) 또는 frontend(npm build). 문서만 바뀌면 아무것도 안 돈다
 #   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
 #               ※ swarm 배포 · 상태 확인(deploy job)은 지금 꺼 둠
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
@@ -26,8 +26,63 @@ env:
   REGISTRY: harbor.gamenuri.internal:8443
 
 jobs:
-  test:
+  changes:
+    # PR 이 건드린 경로를 보고 어떤 검사를 돌릴지 정한다. main push 는 항상 전부 돈다 (이미지를 전부 만든다).
+    # 판정이 실패하거나 알 수 없으면 전부 돈다 (놓치는 것보다 더 도는 편이 낫다).
+    #   python   : Python 검사 잡(test)을 돌릴지
+    #   tests    : pytest 로 돌릴 시험 폴더. all = 전부 · none = 시험은 건너뜀(ruff 만) · 그 외 = 공백으로 구분한 폴더 목록
+    #   frontend : frontend 빌드 검사를 돌릴지
     runs-on: self-hosted
+    outputs:
+      python: ${{ steps.f.outputs.python }}
+      tests: ${{ steps.f.outputs.tests }}
+      frontend: ${{ steps.f.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: f
+        name: 바뀐 경로 판정
+        run: |
+          py=true; fe=true; all=true; t=""
+          add() { case " $t " in *" $1 "*) ;; *) t="$t $1" ;; esac; }
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            if files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ]; then
+              py=false; fe=false; all=false
+              while IFS= read -r f; do
+                case "$f" in
+                  .gitea/*) py=true; fe=true; all=true ;;                        # CI 자신
+                  frontend/*) fe=true ;;
+                  # 모든 Python 서비스가 함께 쓰는 것: shared, 계약(시험이 erd.sql · 메시지 형식을 읽음), deploy(nginx 설정)
+                  shared/*|docs/contracts/*|deploy/*) py=true; all=true ;;
+                  backend/*) py=true; add backend/tests ;;
+                  collector/*) py=true; add collector/tests ;;
+                  pipeline/*|infra/kafka/*) py=true; add pipeline/tests ;;       # pipeline 시험이 infra/kafka/create-topics.sh 를 읽는다
+                  ai-monitor/*) py=true; add ai-monitor/tests ;;
+                  docs/*|devops/*|dev/*|scripts/*|.github/*|.claude/*|.serena/*|.vscode/*) ;;
+                  */*) py=true ;;                                                # analysis/ · 그 밖의 infra/ 등: 시험은 없고 ruff 만
+                  *.md) ;;                                                       # 루트의 README · CLAUDE.md
+                  *) py=true; all=true ;;                                        # 루트의 그 밖의 파일 (pyproject.toml 등)
+                esac
+              done < <(printf '%s\n' "$files")
+            fi
+          fi
+          if [ "$all" = true ]; then tests=all
+          elif [ -n "$t" ]; then tests="${t# }"
+          else tests=none; fi
+          echo "python=$py" >> "$GITHUB_OUTPUT"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "frontend=$fe" >> "$GITHUB_OUTPUT"
+          echo "검사 대상: python=$py tests=$tests frontend=$fe"
+
+  test:
+    needs: changes
+    # 값이 비어 있어도(출력 전달 실패) 돈다: 'false' 로 명시된 때만 건너뛴다
+    if: needs.changes.outputs.python != 'false'
+    runs-on: self-hosted
+    env:
+      TESTS: ${{ needs.changes.outputs.tests }}
     steps:
       - uses: actions/checkout@v4
       - name: 검사 (ruff · unittest · pytest, python:3.12 컨테이너 안에서)
@@ -38,18 +93,45 @@ jobs:
           mkdir -p "$PIP_CACHE"
           docker run --rm --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_CACHE_DIR=/pip-cache -e UV_CACHE_DIR=/pip-cache/uv \
+            -e TESTS="$TESTS" \
             -v "$PIP_CACHE":/pip-cache \
             -v "$PWD":/w -w /w \
             $REGISTRY/dockerhub/library/python:3.12-slim bash -euxc '
+              # TESTS: all(또는 비어 있음) = 전부 · none = ruff 만 · 그 외 = 시험 폴더 목록 (예: "backend/tests collector/tests")
+              case "${TESTS:-all}" in
+                all) sel=""; dirs="collector pipeline backend ai-monitor" ;;
+                none) sel=none; dirs="" ;;
+                *) sel="$TESTS"; dirs=""; for t in $TESTS; do dirs="$dirs ${t%/tests}"; done ;;
+              esac
               python -m venv /tmp/v && . /tmp/v/bin/activate
               # 설치는 uv 로 (pip 은 캐시가 있어도 매번 압축을 풀고 의존성을 계산해 설치만 약 20초 걸렸다).
               pip install -q uv
               uv pip install -q ruff
               ruff check . && ruff format --check .
-              reqs=""; for d in collector pipeline backend ai-monitor; do reqs="$reqs -r $d/requirements.txt"; done
+              reqs=""; for d in $dirs; do reqs="$reqs -r $d/requirements.txt"; done
               uv pip install -q pytest -r deploy/targets/requirements.txt -e shared $reqs
               python -m unittest discover -s deploy/targets -p "test_*.py"
-              pytest -q -p no:cacheprovider
+              if [ "$sel" != none ]; then pytest -q -p no:cacheprovider $sel; fi
+            '
+
+  frontend-build:
+    # PR 에서만: 프론트 컴파일 오류를 머지 전에 잡는다. (main push 는 build 잡의 이미지 빌드가 같은 일을 한다)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.frontend != 'false'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 빌드 (npm ci · npm run build, node:20 컨테이너 안에서)
+        run: |
+          NPM_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/gamenuri-ci-npm
+          mkdir -p "$NPM_CACHE"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e npm_config_cache=/npm-cache -e VITE_API_MODE=real \
+            -v "$NPM_CACHE":/npm-cache \
+            -v "$PWD":/w -w /w/frontend \
+            $REGISTRY/dockerhub/library/node:20-alpine sh -euxc '
+              npm ci --no-audit --no-fund
+              npm run build
             '
 
   trivy-db:

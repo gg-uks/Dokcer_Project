@@ -121,3 +121,33 @@ Slack 에서 바로 부르기: 앱 설정 **Slash Commands** 에 `/gamenuri-stat
 - Prometheus 경보 규칙(Alertmanager)은 그대로 따로 돈다. 규칙이 없는 항목(디스크 24시간 예측 · 요청 경로 등)도 감시가 잡는다.
 - AI 는 알림을 보낼 때만, 같은 이상 조합은 `AI_COOLDOWN_MIN` 안에 한 번만 부른다.
 - 정상일 때 주기 보고도 받고 싶으면 `STATUS_REPORT_MIN` (예: 60 → 1시간마다 🟢 정상 작동 중).
+
+## AI 추가 기능 ①~⑥
+
+모두 **숫자 지표 · 가린 오류 줄만** AI 에 보내고, 응답은 JSON, AI 가 없거나 실패해도 규칙만으로 동작한다.
+하루 AI 호출은 `AI_DAILY_LIMIT`(200)까지.
+
+| # | 기능 | 언제 | 결과 | 끄기 |
+|---|---|---|---|---|
+| ① | **장애 보고서** | 감지(경보 · 자동 감시) → 조치 → 복구까지 타임라인을 모으고, 복구되면 | 처음 경보 스레드에 📝 보고서 (요약 · 원인 · 영향 · 타임라인 · 재발 방지 · 후속 확인) + `/state/incidents/<id>.md`, `GET /incidents` | `INCIDENT_REPORT=false` |
+| ② | **로그 원인 분석** | 경보 · 자동 감시 알림 때 | 문제 서비스의 최근 15분 **오류 줄 30줄**(이메일 · IP · 토큰 · 비밀번호 · 긴 숫자 가림, 같은 줄 ×N)을 AI 에 함께 → 원인 정확도 ↑ | `AI_LOGS=false` |
+| ③ | **데이터 파이프라인 이상** | 30분마다 | 수집(raw.* 어제 같은 시간 대비 급감 · 멈춤) → 정제(refined 0 · 매칭 실패 급증) → 저장(가격이 직전의 10% 미만 · 3배 초과 · 0원)을 찾고, AI 가 "수집기 문제 / 정제 문제 / 실제 세일" 판단. 수집기 · refiner 재시작 버튼 | `PIPELINE_CHECK_MIN=0` |
+| ④ | **Slack 질문** | `@Gamenuri Alert 어제 밤에 왜 느렸어?` | AI 가 정해진 질의 목록에서 고름 → ai-monitor 가 실행 → 조회 값만 근거로 답 (스레드) | `QA_DAILY_LIMIT=0` |
+| ⑤ | **배포 전후 비교** | CI 가 `POST /deploys` 를 보내면 10분 뒤 | p95 · 5xx · 요청 · 메모리 · CPU · OOM 전→후 표 + AI "괜찮음 / 지켜보기 / 롤백 검토" | 호출 안 하면 없음 |
+| ⑥ | **주간 용량 보고** | 매주 월 09:05 KST | 디스크 가득까지 남은 일수 · 메모리/CPU 7일 최대 · 메모리 많이 는 컨테이너 + AI 증설 · 정리 계획 | `CAPACITY_REPORT_WEEKDAY=-1` |
+
+바로 시험 (VM, `dev/scripts/ai.sh`):
+```bash
+./dev/scripts/ai.sh incidents                      # ① 장애 기록 목록 (incident <id> 로 보고서)
+./dev/scripts/ai.sh pipeline                       # ③ 파이프라인 점검 (화면) · pipeline-report 는 Slack
+./dev/scripts/ai.sh ask "지금 메모리 제일 많이 쓰는 게 뭐야?"   # ④
+./dev/scripts/ai.sh deploy api test                # ⑤ 10분 뒤 Slack 에 전후 비교
+./dev/scripts/ai.sh capacity                       # ⑥ 주간 용량 보고 → Slack
+```
+
+Slack 앱(Gamenuri Alert) 추가 설정 — ④ 질문 응답:
+1. **OAuth & Permissions** → Bot Token Scopes 에 `app_mentions:read` 추가 → **Reinstall to Workspace**
+2. **Event Subscriptions** → On → *Subscribe to bot events* 에 `app_mention` 추가 → Save (Socket Mode 라 URL 없음)
+
+CI 에서 ⑤ 쓰기 (배포 job 끝에): `curl -fsS -X POST http://ai-monitor:8000/deploys -H 'Content-Type: application/json' -d '{"service":"price-svc","version":"'$CI_COMMIT_SHA'"}' || true`
+(CI 설정은 devops 담당 파일이라 ai-monitor 쪽에서는 고치지 않는다.)

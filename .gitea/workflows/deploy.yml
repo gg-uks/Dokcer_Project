@@ -1,6 +1,6 @@
 # 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
 #   PR        : 검사(ruff · pytest)만
-#   main push : 검사 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
+#   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
 #               ※ swarm 배포 · 상태 확인(deploy job)은 지금 꺼 둠
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
 name: deploy
@@ -33,9 +33,38 @@ jobs:
               pytest -q -p no:cacheprovider
             '
 
-  build:
+  trivy-db:
+    # Trivy DB 를 여기서 한 번만 받고, 취약한 것이 분명한 이미지(canary)로 DB 가 비어 있지 않은지 확인한다.
+    # (2026-12-09: 병렬 잡이 같은 trivy-cache 볼륨에 동시에 받다가 trivy.db 가 16KiB 로 깨졌는데,
+    #  metadata.json 만 정상이라 Trivy 가 다시 받지 않고 모든 이미지를 "취약점 0" 으로 통과시켰다.)
     if: github.event_name == 'push'
     needs: test
+    runs-on: self-hosted
+    steps:
+      - name: Trivy DB 받기 + 검증 (비어 있으면 중단)
+        run: |
+          set -eu
+          T=$REGISTRY/dockerhub/aquasec/trivy:0.56.2
+          CANARY=$REGISTRY/dockerhub/library/alpine:3.21.3     # 오래된 openssl 등이 있어 반드시 취약점이 나온다
+          trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$T" "$@"; }
+          fetch() { trivy image --download-db-only && trivy image --download-java-db-only; }
+          check() {
+            docker pull -q "$CANARY" >/dev/null
+            trivy image --skip-db-update --skip-java-db-update --scanners vuln --format json -q "$CANARY" | grep -q '"VulnerabilityID"'
+          }
+          exec 9>/tmp/trivy-cache.lock; flock 9                # 잡 두 개가 동시에 받지 않게
+          fetch
+          if ! check; then
+            echo "Trivy DB 검증 실패: DB 를 지우고 다시 받는다"
+            trivy clean --vuln-db --java-db
+            fetch
+            check || { echo "Trivy DB 가 여전히 비어 있다. trivy-cache 볼륨과 네트워크를 확인할 것"; exit 1; }
+          fi
+          echo "Trivy DB 정상"
+
+  build:
+    if: github.event_name == 'push'
+    needs: [test, trivy-db]
     runs-on: self-hosted
     strategy:
       fail-fast: true
@@ -65,12 +94,12 @@ jobs:
       - name: Trivy report (HIGH/CRITICAL including unfixed)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --exit-code 0 --severity HIGH,CRITICAL \
+            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --skip-db-update --skip-java-db-update --exit-code 0 --severity HIGH,CRITICAL \
             $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            $REGISTRY/dockerhub/aquasec/trivy:0.56.2 image --skip-db-update --skip-java-db-update --exit-code 1 --severity CRITICAL --ignore-unfixed \
             $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
       - name: push
         run: |

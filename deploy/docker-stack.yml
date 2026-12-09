@@ -706,6 +706,7 @@ services:
     deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
 
   cadvisor:                                    # 노드마다 1개 (node-exporter · Fluent Bit 은 호스트에 직접 설치)
+    # v0.54 이상이어야 한다: Docker 29 기본 containerd 이미지 저장소를 v0.49 는 못 읽어 컨테이너 지표가 비었다 (12/09)
     image: ${CADVISOR_IMAGE}
     command: ["--docker_only=true", "--housekeeping_interval=15s", "--store_container_labels=false",
               "--whitelisted_container_labels=com.docker.swarm.service.name,com.docker.swarm.node.id"]

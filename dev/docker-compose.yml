@@ -413,8 +413,12 @@ services:
     image: grafana/grafana:11.3.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_dev}
+      # 첫 화면 = 01 전체 현황 · 대시보드 4개는 dev/monitoring/grafana/dashboards (build_dashboards.py 로 생성)
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/01-overview.json
     volumes:
-      - ../deploy/config/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - ./monitoring/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports: ["${GRAFANA_PORT:-3001}:3000"]   # 3000 은 같은 VM 의 운영 stack grafana 가 씀
     networks: [dev]

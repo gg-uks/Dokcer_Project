@@ -136,3 +136,19 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitorin
 | 덤프가 안 들어감 | DB 볼륨이 이미 있으면 초기화가 안 돈다 → `restore-dump.sh` 또는 `down -v` |
 | 화면이 안 바뀜 (Windows) | 레포를 WSL 안(`~/…`)에 두기 · Ctrl+F5 |
 | `api` 가 DB 접속 실패 | `logs mariadb` 로 덤프 넣는 중인지 확인 (끝나면 자동 연결) |
+
+## Grafana 대시보드 (`--profile monitoring`)
+
+http://localhost:3001 · `admin` / `admin_dev` (`GRAFANA_PASSWORD`) → 왼쪽 **Dashboards → 겜누리** 폴더
+
+| 대시보드 | 보는 것 |
+|---|---|
+| 01 겜누리 전체 현황 (첫 화면) | 살아 있는 백엔드 · 초당 요청 · p95 · 5xx · 울리는 경보 · 4대 리소스 · API 순위 · 수집 대상 상태 |
+| 02 데이터 파이프라인 | 수집(raw.*) → 정제(refined.*) → 저장(Connect · DB) 흐름 · 어제 대비 · 밀린 메시지 |
+| 03 노드 · 컨테이너 | 노드별 CPU/메모리/디스크/네트워크 · 디스크 가득 찰 날 · 컨테이너 메모리/CPU 순위 · 한도 대비 · OOM |
+| 04 AI 모니터링 | 받은 경보 · 자동 감시 알림/복구 · AI 호출/실패 · Slack 조치 실행/실패/거부 |
+
+대시보드는 **코드로 관리**한다 (`dev/monitoring/grafana/build_dashboards.py` → `dashboards/*.json`).
+화면에서 고친 건 Grafana 재시작 때 되돌아가니, 파이썬 파일을 고치고 `python dev/monitoring/grafana/build_dashboards.py` 로
+JSON 을 다시 만든 뒤 커밋한다 (30초 안에 Grafana 가 다시 읽음).
+개발 환경에 없는 exporter(kafka · connect · mysqld · mongodb) 패널은 '측정 안 함'으로 보인다.

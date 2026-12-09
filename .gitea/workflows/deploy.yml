@@ -112,10 +112,10 @@ jobs:
               reqs=""; for d in $dirs; do reqs="$reqs -r $d/requirements.txt"; done
               uv pip install -q pytest -r deploy/targets/requirements.txt -e shared $reqs
               python -m unittest discover -s deploy/targets -p "test_*.py"
-              if [ "$sel" != none ]; then pytest -q -p no:cacheprovider $sel; fi
+              if [ "$sel" != none ]; then pytest -q -p no:cacheprovider --durations=8 $sel; fi
             '
 
-  frontend-build:
+  frontend-check:
     # PR 에서만: 프론트 컴파일 오류를 머지 전에 잡는다. (main push 는 build 잡의 이미지 빌드가 같은 일을 한다)
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.frontend != 'false'

@@ -70,7 +70,7 @@ DB 문제와는 별개로, 낡은 Trivy가 Go 표준 라이브러리 취약점�
 | `trivy-db` 선행 잡: DB·Java DB를 한 번만 받고(`flock`), canary(`alpine:3.21.3`)로 빈 DB 검증, 스캔 단계는 `--skip-*-update` | 머지 (PR #17), 검증 버그 수정 (PR #20) |
 | CI Trivy 0.56.2 → 0.76.2 | 머지 (PR #21) |
 | `--cache-from` 제거 | 머지 (PR #23) |
-| 수정한 CI 검증 (main 실행 #35, `9ef2f499be`) | backend·collector·ai-monitor·refiner: 빌드·Trivy·push 통과. frontend·kafka-connect·ops-tools: 게이트에서 실패(의도한 동작). 세 이미지의 실패 단계는 화면 시간과 러너에서 같은 옵션으로 돌린 결과(exit 1)로 판단했고, 로그를 직접 열어 확인하지는 않았다 |
+| 수정한 CI 검증 (main 실행 #35, `9ef2f499be`) | backend·collector·ai-monitor·refiner: 빌드·Trivy·push 통과. frontend·kafka-connect·ops-tools: 게이트에서 실패(의도한 동작). kafka-connect는 main 실행 #42(`f7d621ef74`)의 단계 화면에서 `Trivy 스캔` 단계 실패와 `push` 건너뜀을 직접 확인했다. frontend·ops-tools는 같은 실행의 비슷한 실패 시간과 러너에서 같은 옵션으로 돌린 결과(exit 1)로 판단했고, 단계 화면은 확인하지 않았다 |
 | 이미 Harbor에 올라간 취약 이미지 | 첫 push의 7개(`:b0f073a…`·`:main`)와, 0.56.2가 통과시킨 ops-tools(`:1700c1da…`). 취약한 상태 그대로 (Harbor 스캔이 기준) |
 
 CI 수정에서 남는 한계: 선행 잡과 다른 실행의 스캔이 겹치면 DB를 지우고 다시 받는 순간과 부딪칠 수 있다.

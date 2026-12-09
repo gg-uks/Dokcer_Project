@@ -32,22 +32,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: 검사 (ruff · unittest · pytest, python:3.12 컨테이너 안에서)
         run: |
-          # pip 내려받기 캐시를 러너 호스트 폴더에 둔다 (컨테이너는 --rm 이라 매번 PyPI 에서 새로 받았다).
+          # pip·uv 내려받기 캐시를 러너 호스트 폴더에 둔다 (컨테이너는 --rm 이라 매번 PyPI 에서 새로 받았다).
           # 첫 실행은 캐시를 채우는 중이라 그대로고, 그 뒤부터 빨라진다. 폴더는 실행 사용자 소유라 --user 와 맞는다.
           PIP_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/gamenuri-ci-pip
           mkdir -p "$PIP_CACHE"
           docker run --rm --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_CACHE_DIR=/pip-cache \
+            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_CACHE_DIR=/pip-cache -e UV_CACHE_DIR=/pip-cache/uv \
             -v "$PIP_CACHE":/pip-cache \
             -v "$PWD":/w -w /w \
             $REGISTRY/dockerhub/library/python:3.12-slim bash -euxc '
               python -m venv /tmp/v && . /tmp/v/bin/activate
-              pip install -q ruff pytest
+              # 설치는 uv 로 (pip 은 캐시가 있어도 매번 압축을 풀고 의존성을 계산해 설치만 약 20초 걸렸다).
+              pip install -q uv
+              uv pip install -q ruff
               ruff check . && ruff format --check .
-              pip install -q -r deploy/targets/requirements.txt
+              reqs=""; for d in collector pipeline backend ai-monitor; do reqs="$reqs -r $d/requirements.txt"; done
+              uv pip install -q pytest -r deploy/targets/requirements.txt -e shared $reqs
               python -m unittest discover -s deploy/targets -p "test_*.py"
-              pip install -q -e shared
-              for d in collector pipeline backend ai-monitor; do pip install -q -r $d/requirements.txt; done
               pytest -q -p no:cacheprovider
             '
 

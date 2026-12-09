@@ -390,11 +390,19 @@ services:
       PATH_KAFKA_BROKERS: "1"                   # dev Kafka 는 1대
       PATH_SKIP: ${PATH_SKIP:-es}               # 기본 프로필엔 ES 가 없다. --profile search 면 .env 에 PATH_SKIP= (빈 값)
       STATUS_REPORT_MIN: ${STATUS_REPORT_MIN:-0}
+      # AI 추가 기능: ① 장애 보고서 저장 폴더 · ③ 가격 이상값 점검(읽기 전용 SELECT)
+      AI_MONITOR_DATA_DIR: /state                # 이미지에 app 소유로 만들어 둔 폴더
+      MARIADB_READ_HOST: mariadb-re
+      MARIADB_PORT: "3306"
+      MARIADB_DB: gamenuri
+      MARIADB_USER: ${DB_USER:-gamenuri_app}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-gamenuri_dev}
     # 컨테이너 재시작에 Docker API 가 필요하다. 앱 계정(app)이 소켓을 쓰도록 소켓의 그룹을 붙인다
     #   DOCKER_GID 확인: stat -c %g /var/run/docker.sock
     group_add: ["${DOCKER_GID:-988}"]
     volumes: ["../ai-monitor:/app/ai-monitor", "../shared:/app/shared",
-              "/var/run/docker.sock:/var/run/docker.sock"]
+              "/var/run/docker.sock:/var/run/docker.sock",
+              "ai-monitor-data:/state"]           # 장애 보고서(incidents/*.md) · 배포 기록 · 질문 횟수
     ports: ["${AI_MONITOR_PORT:-8001}:8000"]    # http://localhost:8001/docs · /health
     networks: [dev]
     profiles: [monitoring]
@@ -426,3 +434,4 @@ volumes:
   prometheus-data: {}
   grafana-data: {}
   frontend-node-modules: {}
+  ai-monitor-data: {}

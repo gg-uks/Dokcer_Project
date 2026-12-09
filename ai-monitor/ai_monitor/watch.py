@@ -46,8 +46,8 @@ def decide(now: dict[str, str], prev: dict[str, str], last_alert: float, t: floa
 
 async def tick() -> str:
     """점검 1번. 무엇을 했는지 돌려준다 (테스트 · 로그용)."""
-    from ai_monitor import report
-    from ai_monitor.main import _ai_once, send  # 순환 import 방지
+    from ai_monitor import incidents, logs, report, slack_ui
+    from ai_monitor.main import _ai_once, post_incident_report, send  # 순환 import 방지
 
     stats["watch_runs"] += 1
     d = await diagnose.run()
@@ -58,7 +58,9 @@ async def tick() -> str:
         _state["streak"] += 1
     else:
         _state["pending"], _state["streak"] = now, 1
-    if now and _state["streak"] < get_settings().watch_confirm:
+    # 🔴(백엔드 다운 · DB 쓰기 실패 등)는 첫 감지에 바로, 🟡는 WATCH_CONFIRM 번 연속일 때
+    crit_now = diagnose.CRIT in now.values() and get_settings().watch_crit_immediate
+    if now and not crit_now and _state["streak"] < get_settings().watch_confirm:
         return ""
 
     action = decide(now, _state["problems"], _state["alerted_at"], time.time())
@@ -72,10 +74,16 @@ async def tick() -> str:
             FINGERPRINT,
             resolved=True,
         )
+        if inc := incidents.close(FINGERPRINT, title):  # ① 장애 보고서
+            asyncio.create_task(post_incident_report(inc))
     elif action in ("alert", "remind"):
         stats["watch_alerts"] += 1
+        log_text = await logs.collect([p.target for p in d.proposals if p.action == "restart"])
         ai = await _ai_once(
-            "watch:" + ",".join(sorted(now)), "자동 점검에서 이상이 보인다.", d.as_metrics()
+            "watch:" + ",".join(sorted(now)),
+            "자동 점검에서 이상이 보인다.",
+            d.as_metrics(),
+            log_text,
         )
         prefix = "겜누리 아직" if action == "remind" else "겜누리"
         title = report.title_for(d, prefix)
@@ -86,6 +94,12 @@ async def tick() -> str:
             blocks=report.blocks(d, title, "", ai),
         )
         _state["alerted_at"] = time.time()
+        # ① 장애 기록: 처음이면 열고, 악화 · 재알림이면 타임라인에 추가
+        if _state["problems"]:
+            incidents.event(FINGERPRINT, "악화" if action == "alert" else "재알림", title)
+        else:
+            incidents.open_incident(FINGERPRINT, title, d.findings, ai)
+        incidents.link_thread(FINGERPRINT, slack_ui.thread_of(FINGERPRINT))
     _state["problems"] = now
     return action
 

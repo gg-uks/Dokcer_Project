@@ -42,26 +42,29 @@ PROMPT = """너는 겜누리(게임 가격 비교 서비스)의 운영 도우미
 """
 
 
-async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
+_usage = {"day": "", "count": 0}  # 하루 AI 호출 수 (KST 날짜 기준, AI_DAILY_LIMIT)
+
+
+def _within_limit() -> bool:
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d")
+    if _usage["day"] != today:
+        _usage.update(day=today, count=0)
+    if _usage["count"] >= get_settings().ai_daily_limit:
+        print(f"[llm] 하루 상한 {get_settings().ai_daily_limit}회 도달 → AI 없이 보냄")
+        return False
+    _usage["count"] += 1
+    return True
+
+
+async def ask(prompt: str, required: str) -> dict | None:
+    """Gemini 에 JSON 으로 묻는다. required 키가 없거나 실패하면 None (부르는 쪽이 AI 없이 처리)."""
     s = get_settings()
-    if not (s.gemini_api_key and s.ai_model):
+    if not (s.gemini_api_key and s.ai_model) or not _within_limit():
         return None
     body = {
-        "contents": [
-            {
-                "parts": [
-                    {
-                        "text": PROMPT.format(
-                            environment=s.ai_environment,
-                            services=s.ai_services,
-                            catalog=actions.catalog_text(),
-                            alert=alert_text,
-                            metrics="\n".join(f"- {k}: {v}" for k, v in metrics.items()),
-                        )
-                    }
-                ]
-            }
-        ],
+        "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
     }
     try:
@@ -72,7 +75,7 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
                     API.format(model=s.ai_model),
                     params={"key": s.gemini_api_key},
                     json=body,
-                    timeout=30,
+                    timeout=40,
                 )
                 if r.status_code not in (429, 503) or not wait:
                     break
@@ -81,7 +84,7 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         data = json.loads(text)
-        if isinstance(data, dict) and "cause" in data:
+        if isinstance(data, dict) and required in data:
             return data
         print(f"[llm] 응답 형식이 다름: {text[:200]}")
         return None
@@ -91,3 +94,30 @@ async def analyze(alert_text: str, metrics: dict[str, str]) -> dict | None:
     except Exception as e:  # noqa: BLE001 — AI 실패는 경보 전달을 막지 않는다
         print(f"[llm] 호출 실패 {type(e).__name__}: {str(e)[:200]}")
         return None
+
+
+def header() -> str:
+    """모든 프롬프트 앞에 붙는 공통 설명 (환경 · 서비스 이름)."""
+    s = get_settings()
+    return (
+        "너는 겜누리(게임 가격 비교 서비스)의 운영 도우미다. 한국어로 답한다.\n"
+        f"[실행 환경] {s.ai_environment}\n[서비스 이름] {s.ai_services}\n"
+        "주어진 자료만 근거로 판단하고, 모르면 추측하지 말고 '확인 필요'라고 쓴다.\n"
+    )
+
+
+async def analyze(alert_text: str, metrics: dict[str, str], logs: str = "") -> dict | None:
+    s = get_settings()
+    prompt = PROMPT.format(
+        environment=s.ai_environment,
+        services=s.ai_services,
+        catalog=actions.catalog_text(),
+        alert=alert_text,
+        metrics="\n".join(f"- {k}: {v}" for k, v in metrics.items()),
+    )
+    if logs:
+        prompt += (
+            "\n[문제 서비스의 최근 오류 로그 (민감정보는 가림)]\n"
+            "지표로 알 수 없는 원인이 로그에 보이면 cause 에 반영한다.\n" + logs[:6000]
+        )
+    return await ask(prompt, "cause")

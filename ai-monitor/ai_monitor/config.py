@@ -57,11 +57,40 @@ class MonitorSettings(Settings):
     path_kafka_brokers: int = 3  # 정상 브로커 수
     # ── 자동 감시 (ai_monitor/watch.py): 이상이 생기면 바로, 복구되면 스레드에 ✅ ──
     watch_interval_sec: int = 60  # 점검 간격 (0 이면 끔)
-    watch_confirm: int = 2  # 같은 이상이 이 횟수 연속이어야 알림 (순간 튐 무시)
+    watch_confirm: int = 2  # 같은 🟡 이상이 이 횟수 연속이어야 알림 (순간 튐 무시)
+    watch_crit_immediate: bool = True  # 🔴 는 첫 감지에 바로 알림
     watch_remind_min: int = 30  # 이상이 계속되면 이 간격으로 다시 알림 (0 이면 안 함)
     # 이 간격(분)마다 '정상 작동 중' 상태 보고 (0 이면 끔)
     # 이상이 있으면 간격과 상관없이 Prometheus 경보로 온다
     status_report_min: int = 0
+
+    # ── AI 추가 기능 공통 ──
+    ai_daily_limit: int = 200  # 하루 AI 호출 상한 (넘으면 AI 없이 보냄)
+    # 장애 보고서 · 배포 기록 저장 폴더 (이미지가 app 소유로 만들어 둔 /state)
+    ai_monitor_data_dir: str = "/state"
+
+    # ① 장애 보고서: 복구되면 AI 가 타임라인 · 원인 · 재발 방지책을 쓴다
+    incident_report: bool = True
+
+    # ② 로그 원인 분석: 문제 서비스의 최근 오류 로그를 가려서 AI 에 함께 보낸다
+    ai_logs: bool = True
+    ai_log_lines: int = 30  # 오류 줄 최대 개수
+    ai_log_window_min: int = 15  # 이 시간 안의 로그만
+
+    # ③ 데이터 파이프라인 이상 탐지
+    pipeline_check_min: int = 30  # 점검 간격 (0 이면 끔)
+    pipeline_drop_ratio: float = 0.2  # 어제 같은 시간 대비 이 비율 아래면 '급감'
+    pipeline_price_check: bool = True  # MariaDB 읽기 전용으로 가격 이상값 확인
+
+    # ④ Slack 질문 응답 (@Gamenuri Alert 질문)
+    qa_daily_limit: int = 50  # 하루 질문 수 상한
+
+    # ⑤ 배포 전후 비교: POST /deploys 후 이 시간 뒤 비교
+    deploy_compare_min: int = 10
+
+    # ⑥ 주간 용량 보고: 이 요일(0=월) · 시각(KST)에 보냄. 요일 -1 이면 끔
+    capacity_report_weekday: int = 0
+    capacity_report_hour_kst: int = 9
 
     # 같은 경보(fingerprint)는 이 시간 안에 AI 를 다시 부르지 않는다
     # (CLAUDE.md AI 원칙: 요청마다 부르지 않기)

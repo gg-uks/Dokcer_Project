@@ -194,6 +194,9 @@ def _register(app) -> None:  # noqa: ANN001
             blocks=closed_blocks(body, f"▶ <@{user}> 실행 중: {names}"),
         )
         results = [await actions.execute(p, user) for p in picked]
+        from ai_monitor import incidents  # ① 장애 타임라인에 조치 기록
+
+        incidents.event_by_thread(ts, "조치", f"{user} 실행: " + " / ".join(results))
         await client.chat_postMessage(
             channel=channel,
             thread_ts=ts,
@@ -219,6 +222,17 @@ def _register(app) -> None:  # noqa: ANN001
         from ai_monitor.main import post_status
 
         await post_status()
+
+    @app.event("app_mention")
+    async def on_mention(event, client) -> None:  # noqa: ANN001 — ④ 질문 응답
+        from ai_monitor import qa
+
+        thread = event.get("thread_ts") or event["ts"]
+        await client.chat_postMessage(
+            channel=event["channel"], thread_ts=thread, text="🔎 지표를 찾아보는 중…"
+        )
+        reply = await qa.answer(event.get("text", ""))
+        await client.chat_postMessage(channel=event["channel"], thread_ts=thread, text=reply[:3800])
 
     @app.action("dismiss")
     async def on_dismiss(ack, body, client) -> None:  # noqa: ANN001

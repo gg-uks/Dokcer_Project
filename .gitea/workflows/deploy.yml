@@ -85,13 +85,14 @@ jobs:
       - name: Harbor 로그인
         run: echo "${{ secrets.HARBOR_PASSWORD }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
       - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
+        # --cache-from $IMG:main 은 뺐다: 러너에 남은 이전 :main 을 캐시로 복원하다 "failed to read diff archive" 로 실패
+        # (Docker 29 containerd 저장소 + 구형 빌더). 같은 데몬이라 로컬 레이어 캐시는 그대로 쓰인다.
         run: |
           IMG=$REGISTRY/gamenuri/${{ matrix.image }}
           BA=""; [ -n "${{ matrix.args }}" ] && BA="--build-arg ${{ matrix.args }}"
           docker build -f ${{ matrix.file }} $BA \
             --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
             --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:3.8.0 \
-            --cache-from $IMG:main \
             --label org.opencontainers.image.revision=${{ github.sha }} \
             -t $IMG:${{ github.sha }} -t $IMG:main .
       - name: Trivy report (HIGH/CRITICAL including unfixed)

@@ -335,7 +335,8 @@ services:
     restart: unless-stopped
 
   cadvisor:                                     # 컨테이너별 메모리 · CPU · OOM (운영 stack 의 cadvisor 와 같은 지표)
-    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.49.1}
+    # v0.54+ 필요: Docker 29 의 containerd 이미지 저장소(기본값)를 v0.49 는 못 읽어 컨테이너 지표가 비었다
+    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.55.1}
     command: ["--docker_only=true", "--housekeeping_interval=15s"]
     privileged: true
     devices: ["/dev/kmsg"]

@@ -259,6 +259,14 @@
 `GET·PUT /api/me/specs` → `{ "cpu": "", "gpu": "", "ram_gb": null }` (`os` 추가 확정, 표 10번)
 `GET /api/games/119133/spec-check` → `{ "game_id": 119133, "verdict": "min_ok", "reason": "...", "generated_by": "ai", "cached": true }` (`verdict`: `rec_ok` | `min_ok` | `below_min`)
 
+### 챗봇
+`POST /api/chat` (로그인 불필요, game-svc) 본문 `{ "message": "엘든 링 지금 사도 돼?", "history": [ { "role": "user", "content": "..." } ] }`
+→ `{ "reply": "...", "game_id": 119133, "source": "ai", "items": [], "link": null }`
+- `message`는 1~500자, `history`는 최대 10개(`role`: `user` | `assistant`, 선택 `game_id`: 그 답 응답의 `game_id`를 그대로 돌려준다). 서버는 앞 대화를 질문의 뜻을 풀 때 쓴다("그럼 사양은?"). 게임 이름을 되묻는 답(`source: "choose"`)에 번호나 이름으로 답하는 것도 `history`로 이어 읽는다.
+- `source`: `ai`(AI가 새로 답함) | `cache`(저장한 답) | `data`(AI 키가 없어 자료만 정리) | `db`(추천·기능 안내, 답을 AI가 쓰지 않음) | `choose`(후보가 여럿이라 되물음, `items`에 후보) | `none`(게임을 못 찾음)
+- `items`: 추천 게임 `[ { "game_id": 1877, "name": "..." } ]`. `link`: 기능 안내의 바로 가기 화면 경로.
+- AI 답은 게임 1개에 대한 질문에만 쓰고 24시간 저장한다. AI 호출은 전체 분당 10회까지이며 넘으면 429 `RATE_LIMITED`. AI가 한도(429)에 걸리면 서버가 최대 약 10초씩 기다렸다 다시 시도하고, 끝내 실패하면 오류 대신 `source: "data"`로 안내 문구와 함께 가격·사양·리뷰 자료를 그대로 정리해 준다.
+
 ### 검색·운영
 `GET /api/search/trending` → `{ "window": "1h", "items": [ { "rank": 1, "query": "엘든 링", "count": 132, "change": "up", "rank_diff": 2 } ] }` (`change`: `up` | `down` | `same` | `new`. `rank_diff`: 바로 앞 1시간 순위에서 오르거나 내린 단계 수, `same`·`new`는 0)
 `GET /api/search/recent` → `{ "items": ["엘든 링", "하데스"] }`

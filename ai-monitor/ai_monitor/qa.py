@@ -38,11 +38,11 @@ QUERIES: dict[str, tuple[str, str]] = {
     ),
     "container_memory": (
         "컨테이너별 메모리(바이트) 상위",
-        f'topk(5, sum by ({SVC}) (container_memory_working_set_bytes{{job="cadvisor"}}))',
+        f"topk(5, sum by ({SVC}) (container_memory_working_set_bytes{{{diagnose.CT}}}))",
     ),
     "container_cpu": (
         "컨테이너별 CPU(코어) 상위",
-        f'topk(5, sum by ({SVC}) (rate(container_cpu_usage_seconds_total{{job="cadvisor"}}[5m])))',
+        f"topk(5, sum by ({SVC}) (rate(container_cpu_usage_seconds_total{{{diagnose.CT}}}[5m])))",
     ),
     "oom": (
         "컨테이너 OOM 횟수(1시간)",
@@ -126,13 +126,31 @@ def build_query(name: str, window: str, ago: int) -> str | None:
     return f"({expr}){off}" if off else expr
 
 
-def _fmt(result: list[dict]) -> str:
-    lines = []
-    for r in result[:10]:
-        labels = ",".join(
-            f"{k}={v}" for k, v in r["metric"].items() if k not in ("__name__", "job")
-        )
-        lines.append(f"  {labels or '전체'}: {float(r['value'][1]):.4g}")
+def _label(metric: dict[str, str]) -> str:
+    """사람이 읽는 이름: 컨테이너 라벨은 서비스 이름만, 나머지는 k=v."""
+    for key in (
+        "container_label_com_docker_swarm_service_name",
+        "container_label_com_docker_compose_service",
+    ):
+        if metric.get(key):
+            return metric[key]
+    return ",".join(f"{k}={v}" for k, v in metric.items() if k not in ("__name__", "job"))
+
+
+def _num(name: str, v: float) -> str:
+    """바이트는 GB/MB, 비율은 %, 나머지는 유효숫자 3자리."""
+    if "바이트" in name:
+        return f"{v / 1e9:.2f}GB" if v >= 1e9 else f"{v / 1e6:.0f}MB"
+    if "사용률" in name or "비율" in name:
+        return f"{v:.1%}"
+    return f"{v:.3g}"
+
+
+def _fmt(result: list[dict], name: str = "") -> str:
+    lines = [
+        f"  {_label(r['metric']) or '전체'}: {_num(name, float(r['value'][1]))}"
+        for r in result[:10]
+    ]
     return "\n".join(lines) or "  (값 없음)"
 
 
@@ -180,7 +198,8 @@ async def gather(plan: list[dict]) -> str:
                 continue
             when = f"{ago}시간 전 기준 " if ago else ""
             span = "지금" if window == "now" else f"{window} 최댓값"
-            out.append(f"[{name}] {QUERIES[name][0]} ({when}{span})\n{_fmt(result)}")
+            desc = QUERIES[name][0]
+            out.append(f"[{name}] {desc} ({when}{span})\n{_fmt(result, desc)}")
     return "\n\n".join(out)
 
 

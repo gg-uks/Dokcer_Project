@@ -167,3 +167,15 @@ def test_capacity_report_without_ai(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ops.prom, "instant", instant)
     text, blocks = asyncio.run(ops.capacity_report())
     assert "data2 12일" in text and "주간 용량 보고" in blocks[0]["text"]["text"]
+
+
+def test_qa_format_readable() -> None:
+    r = [
+        {"metric": {"container_label_com_docker_compose_service": "api"}, "value": [0, "1.267e9"]},
+        {"metric": {}, "value": [0, "5e8"]},
+    ]
+    out = qa._fmt(r, "컨테이너별 메모리(바이트) 상위")
+    assert "api: 1.27GB" in out and "전체: 500MB" in out
+    assert "75.0%" in qa._fmt(
+        [{"metric": {"instance": "dev-vm"}, "value": [0, "0.75"]}], "CPU 사용률"
+    )

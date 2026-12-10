@@ -1,6 +1,6 @@
 # Backend API 명세 (기능 명세서)
 
-- **기능 단위 38개 = 엔드포인트(메서드+경로) 47개** (요구사항: 30개 이상). 아래 번호(#1~#38)는 기능 단위이고, API 명세서(엑셀)는 메서드+경로 단위로 47행이다. 기능 명세는 `docs/features.md`.
+- **기능 단위 38개 = 엔드포인트(메서드+경로) 47개** (요구사항: 30개 이상). 아래 번호(#1~#39, #28은 제외라 비어 있음)는 기능 단위이고, API 명세서(엑셀)는 메서드+경로 단위로 47행이다. 기능 명세는 `docs/features.md`.
 - 실제 동작 명세는 FastAPI가 만드는 `/docs`(Swagger)와 일치시킨다. 경로는 구현하며 확정.
 - 기본 경로 `/api`, JSON, 키 `snake_case`, 시간 UTC ISO 8601, 금액 `price_krw`(원화 정수)
 - 인증: 구글 로그인 후 세션 쿠키 (세션은 Valkey). ✓ = 로그인 필요
@@ -36,7 +36,7 @@
 | 25 | 추천 | 짧게 끝낼 게임 추천 | `GET /api/games/short` | ④ |  |
 | 26 | 리뷰 | 리뷰 목록 | `GET /api/games/{game_id}/reviews` | ⑤ |  |
 | 27 | 리뷰 | 리뷰 요약 (ES 키워드 + AI) | `GET /api/games/{game_id}/reviews/summary` | ⑤ |  |
-| 28 | 리뷰 | 리뷰 검색 (ES) | `GET /api/reviews/search?q=` | ⑤ |  |
+| 28 | 리뷰 | ~~리뷰 검색 (ES)~~ **제외** (2026-12-10 결정, `docs/decisions.md`) | ~~`GET /api/reviews/search?q=`~~ | ⑤ |  |
 | 29 | 사양 | 게임 최소·권장 사양 | `GET /api/games/{game_id}/requirements` | ⑥ |  |
 | 30 | 사양 | 내 PC 사양 등록·조회 | `PUT·GET /api/me/specs` | ⑥ | ✓ |
 | 31 | 사양 | 사양 적합도 판정 (AI) | `GET /api/games/{game_id}/spec-check` | ⑥ | ✓ |
@@ -47,10 +47,11 @@
 | 36 | 운영 | 클릭스트림 수집 → Kafka | `POST /api/events` | 공통 |  |
 | 37 | 운영 | API 사용 순위 | `GET /api/stats/api-ranking` | ⑩ |  |
 | 38 | 운영 | 헬스체크 (HAProxy) | `GET /api/health` | 공통 |  |
+| 39 | 챗봇 | 챗봇 질문 (AI 해석 · 조건 추천 · 할인 예측) | `POST /api/chat` | – |  |
 
-분류별: 인증 4 · 게임 5 · 가격 5 · 구매 타이밍 2 · 찜·알림 6 · 추천 3 · 리뷰 3 · 사양 3 · 동접자 2 · 검색 2 · 운영 3 = **38(기능 단위)**
+분류별: 인증 4 · 게임 5 · 가격 5 · 구매 타이밍 2 · 찜·알림 6 · 추천 3 · 리뷰 2 · 사양 3 · 동접자 2 · 검색 2 · 운영 3 · 챗봇 1 = **38(기능 단위, #28 제외)**
 
-엔드포인트 수: 38 + 한 줄에 묶인 메서드·경로 9개(#1 +1, #2 +1, #3 +1, #8 +1, #17 +1, #19 +2, #22 +1, #30 +1) = **47**. 이 중 #28 리뷰 검색은 명세가 확정되지 않았고 구현 전이라, 구현된 엔드포인트는 46개다.
+엔드포인트 수: 38 + 한 줄에 묶인 메서드·경로 9개(#1 +1, #2 +1, #3 +1, #8 +1, #17 +1, #19 +2, #22 +1, #30 +1) = **47**. 리뷰 검색(#28)은 제외했고 챗봇(#39)이 추가되어, 명세 47개가 모두 구현되어 있다.
 
 ## 공통 규칙 (응답 형식은 프론트 목업 `frontend/src/api/mock/router.js`·`data.js` 기준, 2026-11-23 결정 반영)
 - 시각: UTC ISO 8601 `Z` (`2026-11-19T02:30:00Z`). 날짜만 쓰는 필드는 `YYYY-MM-DD`(UTC).
@@ -233,7 +234,7 @@
 
 ### 리뷰
 리뷰 저장은 MongoDB `reviews` → Monstache → ES `reviews`(Steam 리뷰, 한국어)이고, 요약은 MariaDB `review_summaries`다.
-목록(#26)·요약(#27)은 확정이고, **검색(#28)은 미확정**이다.
+목록(#26)·요약(#27)은 확정이다. 리뷰 검색(#28)은 2026-12-10에 범위에서 제외했다.
 
 `GET /api/games/119133/reviews?page=1&size=10&sort=helpful` (로그인 불필요) → `{ "items": [ { "review_id": "240839937", "source": "steam", "recommended": true, "text": "...", "playtime_hours": 42, "created_at": "...Z" } ], "total": 412, "page": 1, "size": 10 }`
 - `page` ≥ 1(기본 1), `size` 1~50(기본 10), `sort`: `helpful`(기본, 도움이 됐다는 반응(`votes_up`)이 많은 순, 같으면 최신순) | `recent`(최신순). 값이 틀리면 422 `INVALID_REQUEST`.
@@ -247,8 +248,6 @@
 - `positive_ratio`는 카드의 긍정률과 **같은 값**이다(`game_review_stats`의 한국어 긍정률 → 전체 언어 → `review_summaries.positive_ratio` 순, 모두 없으면 `null`).
 - **요약 행이 아직 없는 게임도 200**이다: `summary: null`, `pros: []`, `cons: []`, `generated_by: null`, `updated_at: null`(긍정률은 위 규칙대로 채워질 수 있다). 없는 `game_id`만 404 `NOT_FOUND`. `generated_by`는 `ai` | `fallback`(AI 실패 시 키워드만).
 - Backend는 AI를 부르지 않고 `review_summaries`를 읽기만 한다.
-
-`GET /api/reviews/search?q=` → 같은 형식 + `game_id`, `game_name` (**미확정**)
 
 ### 사양
 `GET /api/games/119133/requirements` — **`game_requirements` 텍스트 컬럼 그대로** (`minimum_text`, `recommended_text`, `updated_at`). 구조화(`cpu`, `gpu` 등)는 ⑥ 사양 비교 방식이 정해지면 추가한다.
@@ -290,7 +289,7 @@
 | 11 | 알림 내역 `game_id`, `game_name`, `target_price_krw`, `channel` | `alert_logs`에 없음 | `alerts`·`games` 조인으로 채우고 `channel`은 `"email"` 고정 | 결정 |
 | 12 | 알림 목록 `game_name`, `current_krw` | `alerts`에 없음 | 조인(`games`, `prices_current` 최저가)으로 채움 | 결정(구현 방식) |
 | 13 | 카드 `positive_ratio` 등 | 조인·계산 | 스키마 변경 없음 | 결정(구현 방식) |
-| 14 | 리뷰 필드 | MariaDB 테이블 없음 | 목록(#26)은 ES `reviews`, 요약(#27)은 `review_summaries`로 확정(위 '리뷰' 절). 검색(#28)만 "미확정" | 결정 |
+| 14 | 리뷰 필드 | MariaDB 테이블 없음 | 목록(#26)은 ES `reviews`, 요약(#27)은 `review_summaries`로 확정(위 '리뷰' 절). 검색(#28)은 제외 | 결정 |
 | 15 | `exchange-rates`에 `JPY` | USD·EUR·GBP | USD·EUR·GBP만, JPY는 프런트에서 뺀다 | 결정 |
 | 16 | `GET /api/me/notifications` | #22는 `PUT`만 | #22를 `GET·PUT`으로 적는다(38개 유지) | 결정 |
 | 17 | 이력 중복 제거 | 고유 키 없음 | `(game_id, store, edition, platform, item_condition, collected_at)`, UNIQUE는 넣지 않고 refiner·조회에서 처리 | 결정 |

@@ -7,7 +7,7 @@ class NetworkPolicyTest(unittest.TestCase):
     def test_modes(self):
         for mode in ("compose", "swarm"):
             with self.subTest(mode=mode):
-                spec, _prom, jobs = render(mode)
+                spec, prom, jobs = render(mode)
                 services = spec["services"]
                 self.assertNotIn("swarm-cronjob", services)
                 self.assertIn("backup", jobs)
@@ -19,6 +19,16 @@ class NetworkPolicyTest(unittest.TestCase):
                 self.assertIn("egress-net", services["ai-monitor"]["networks"])
                 self.assertIn("loki", services)
                 self.assertIn("alloy_config", spec["configs"])
+                # DB · 입구 모니터링 (07 데이터베이스)
+                self.assertIn("mon-net", services["backup"]["networks"])  # → pushgateway
+                self.assertIn("egress-net", services["blackbox-exporter"]["networks"])
+                for name in ("elasticsearch-exporter", "valkey-exporter"):
+                    self.assertIn("db-net", services[name]["networks"])
+                probe = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
+                self.assertEqual(
+                    probe["static_configs"][0]["targets"],
+                    ["https://192.168.56.126/", "https://192.168.56.254/"],
+                )
                 if mode == "compose":
                     self.assertNotIn("deploy", services["frontend"])
                     self.assertIn("frontend2", services)

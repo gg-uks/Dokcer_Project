@@ -583,11 +583,12 @@ services:
   backup:                                      # 매일 03:00 KST · Replica/Secondary 에서 덤프 → backup VM(NFS)
     image: ${REGISTRY}/gamenuri/ops-tools:${TAG}
     command: ["backup"]
-    networks: [db-net]
+    networks: [db-net, mon-net]
     environment:
       MARIADB_READ_HOST: mariadb-re
       MARIADB_BACKUP_USER: backup
       RETENTION_DAYS: 7
+      PUSHGATEWAY_URL: http://pushgateway:9091   # 결과 지표 (07 데이터베이스 · BackupFailed/Stale 경보)
     secrets:
       - { source: mariadb_backup_password, target: MARIADB_PASSWORD }
       - { source: mongo_uri_backup, target: MONGO_URI }
@@ -611,6 +612,7 @@ services:
       - { source: prometheus_yml, target: /etc/prometheus/prometheus.yml }
       - { source: rules_kafka, target: /etc/prometheus/rules/kafka.rules.yml }
       - { source: rules_platform, target: /etc/prometheus/rules/platform.rules.yml }
+      - { source: rules_replicas, target: /etc/prometheus/rules/replicas.rules.yml }   # gen_replicas.py 로 생성
     volumes: [prometheus-data:/prometheus]
     logging: *logging
     deploy:
@@ -641,6 +643,8 @@ services:
       AI_COOLDOWN_MIN: 30
       DAILY_REPORT_HOUR_KST: 9
       LOKI_URL: http://loki:3100                 # 장애 분석용 오류 로그 (Alloy 가 이미 가림)
+      RUNBOOK_BASE_URL: ${RUNBOOK_BASE_URL:-}    # Slack 경보에 대응 절차 링크 (docs/runbooks/alerts.md)
+      ALERTMANAGER_URL: http://alertmanager:9093 # Slack [조용히] → silence
       AI_MONITOR_DATA_DIR: /state                # 장애 보고서 · 배포 기록 (ai-monitor-data 볼륨)
       KAFKA_CONNECT_URL: http://kafka-connect:8083
       # Slack 체크박스 조치: 서비스 재시작은 manager 의 Docker API 가 필요하다.
@@ -688,6 +692,8 @@ services:
       - { source: gdash_04, target: /etc/grafana/dashboards/04-ai.json }
       - { source: gdash_05, target: /etc/grafana/dashboards/05-logs.json }
       - { source: gdash_06, target: /etc/grafana/dashboards/06-web.json }
+      - { source: gdash_07, target: /etc/grafana/dashboards/07-db.json }
+      - { source: gdash_08, target: /etc/grafana/dashboards/08-slo.json }
     volumes: [grafana-data:/var/lib/grafana]
     logging: *logging
     deploy:
@@ -775,12 +781,51 @@ services:
 
   mongodb-exporter:
     image: ${HUB}/percona/mongodb_exporter:0.40.0
-    command: ["--collect-all", "--compatible-mode"]
+    # collstats: games · reviews 문서 수 → ES 와 비교해 Monstache 동기화 밀림 확인 (07 데이터베이스)
+    command: ["--collect-all", "--compatible-mode", "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"]
     networks: [db-net, mon-net]
     environment:
       MONGODB_URI: ${MONGO_EXPORTER_URI}       # clusterMonitor 권한만 있는 계정 (deploy/.env)
     logging: *logging
     deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+
+  elasticsearch-exporter:                      # ES 클러스터 상태 · 인덱스별 문서 수 · 힙 · 디스크 (07 데이터베이스)
+    image: ${HUB}/prometheuscommunity/elasticsearch-exporter:v1.9.0
+    entrypoint: ["/bin/sh", "-c"]              # 비밀번호는 secret 파일에서 (환경 변수로 넘기지 않는다)
+    command: ['ES_USERNAME=elastic ES_PASSWORD="$$(cat /run/secrets/es_elastic_password)" exec /bin/elasticsearch_exporter --es.uri=http://elasticsearch:9200 --es.indices --es.timeout=5s']
+    networks: [db-net, mon-net]
+    secrets: [{ source: es_elastic_password, mode: 0444 }]
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.es == true] } }
+
+  valkey-exporter:                             # Valkey(캐시 · 세션) 생존 · 메모리 · 적중률 (redis_exporter 는 Valkey 호환)
+    image: ${HUB}/oliver006/redis_exporter:v1.67.0-alpine
+    entrypoint: ["/bin/sh", "-c"]
+    command: ['REDIS_PASSWORD="$$(cat /run/secrets/valkey_password)" exec /redis_exporter --redis.addr=redis://valkey:6379']
+    networks: [db-net, mon-net]
+    secrets: [{ source: valkey_password, mode: 0444 }]
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.valkey == true] } }
+
+  blackbox-exporter:                           # 사용자 입구(HAProxy · HTTPS)를 밖에서처럼 확인 · 인증서 만료
+    image: ${HUB}/prom/blackbox-exporter:v0.25.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    networks: [mon-net]
+    configs: [{ source: blackbox_yml, target: /etc/blackbox/blackbox.yml }]
+    logging: *logging
+    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == ops] } }
+
+  pushgateway:                                 # 1회성 작업(백업)이 끝나며 남기는 결과 지표를 받아 둔다
+    image: ${HUB}/prom/pushgateway:v1.11.0
+    command: ["--persistence.file=/data/metrics", "--persistence.interval=1m"]
+    user: "0:0"                                # 볼륨(/data)에 쓰기 위해 (재시작해도 마지막 백업 시각 유지)
+    networks: [mon-net]
+    volumes: [pushgateway-data:/data]
+    logging: *logging
+    deploy:
+      <<: *pinned
+      placement: { constraints: [node.labels.tier == ops] }
+      resources: { limits: { memory: 64M } }
 
   cadvisor:                                    # 노드마다 1개 (node-exporter · Fluent Bit 은 호스트에 직접 설치)
     # v0.54 이상이어야 한다: Docker 29 기본 containerd 이미지 저장소를 v0.49 는 못 읽어 컨테이너 지표가 비었다 (12/09)
@@ -855,6 +900,7 @@ volumes:                                       # local 볼륨 → placement 로 
   loki-data: {}
   alloy-data: {}                               # global 서비스 → 노드마다 따로 생긴다
   portainer-data: {}
+  pushgateway-data: {}
   ai-monitor-data: {}
   collector-state: {}
   backup-store:                                # backup VM 의 NFS 공유 (swarm 밖 · 다른 PC)
@@ -899,6 +945,8 @@ configs:                                       # 파일을 바꾸면 deploy.sh �
   prometheus_yml:     { name: "gamenuri_prom_${CFG_PROM}",         file: ./config/prometheus/prometheus.yml }
   rules_kafka:        { name: "gamenuri_rkafka_${CFG_RKAFKA}",     file: ./config/prometheus/rules/kafka.rules.yml }
   rules_platform:     { name: "gamenuri_rplat_${CFG_RPLAT}",       file: ./config/prometheus/rules/platform.rules.yml }
+  rules_replicas:     { name: "gamenuri_rrepl_${CFG_MON}",         file: ./config/prometheus/rules/replicas.rules.yml }
+  blackbox_yml:       { name: "gamenuri_blackbox_${CFG_MON}",      file: ./config/blackbox/blackbox.yml }
   alertmanager_yml:   { name: "gamenuri_am_${CFG_AM}",             file: ./config/alertmanager/alertmanager.yml }
   grafana_datasource: { name: "gamenuri_grafana_ds_${CFG_GDS}",    file: ./config/grafana/datasource.yml }
   monstache_toml:     { name: "gamenuri_monstache_${CFG_MONSTACHE}", file: ./config/monstache/monstache.toml }
@@ -911,6 +959,8 @@ configs:                                       # 파일을 바꾸면 deploy.sh �
   gdash_04:           { name: "gamenuri_gdash04_${CFG_MON}", file: ./config/grafana/dashboards/04-ai.json }
   gdash_05:           { name: "gamenuri_gdash05_${CFG_MON}", file: ./config/grafana/dashboards/05-logs.json }
   gdash_06:           { name: "gamenuri_gdash06_${CFG_MON}", file: ./config/grafana/dashboards/06-web.json }
+  gdash_07:           { name: "gamenuri_gdash07_${CFG_MON}", file: ./config/grafana/dashboards/07-db.json }
+  gdash_08:           { name: "gamenuri_gdash08_${CFG_MON}", file: ./config/grafana/dashboards/08-slo.json }
   loki_yml:           { name: "gamenuri_loki_${CFG_MON}",    file: ./config/loki/loki.yml }
   loki_rules:         { name: "gamenuri_rlogs_${CFG_MON}",   file: ./config/loki/logs.rules.yml }
   alloy_config:       { name: "gamenuri_alloy_${CFG_MON}",   file: ./config/alloy/config.alloy }

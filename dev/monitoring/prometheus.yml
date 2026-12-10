@@ -29,8 +29,28 @@ scrape_configs:
     static_configs:
       - { targets: ["host.docker.internal:9101"], labels: { instance: dev-vm, role: swarm } }
 
-  - job_name: cadvisor
-    static_configs: [{ targets: ["cadvisor:8080"] }]
+  - job_name: cadvisor                         # env: dev → 서비스 복제 수 경보 제외 (같은 VM 의 시험 스택 컨테이너도 보여서)
+    static_configs: [{ targets: ["cadvisor:8080"], labels: { env: dev } }]
+
+  # ── 07 데이터베이스 (운영과 같은 job 이름) ──
+  - job_name: mariadb
+    static_configs: [{ targets: ["mysqld-exporter:9104"], labels: { env: dev } }]
+
+  - job_name: valkey
+    static_configs: [{ targets: ["valkey-exporter:9121"], labels: { env: dev } }]
+
+  - job_name: pushgateway                       # 백업 결과 (dev 는 demo.sh backup-ok · backup-fail 로 흉내)
+    honor_labels: true
+    static_configs: [{ targets: ["pushgateway:9091"], labels: { env: dev } }]
+
+  # MongoDB · ES 는 그 프로필(pipeline · search · reviews)을 켤 때만 exporter 가 뜬다 → DNS 로 있을 때만 수집
+  - job_name: mongodb
+    dns_sd_configs: [{ names: ["mongodb-exporter"], type: A, port: 9216 }]
+    relabel_configs: [{ target_label: env, replacement: dev }]
+
+  - job_name: elasticsearch
+    dns_sd_configs: [{ names: ["elasticsearch-exporter"], type: A, port: 9114 }]
+    relabel_configs: [{ target_label: env, replacement: dev }]
 
   - job_name: ai-monitor                       # 1초 — 자동 점검 상태(ai_monitor_watch_level)가 배너에 바로
     scrape_interval: 1s

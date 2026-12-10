@@ -53,6 +53,25 @@ scrape_configs:
   - job_name: mongodb
     static_configs: [{ targets: ["mongodb-exporter:9216"] }]
 
+  - job_name: elasticsearch
+    static_configs: [{ targets: ["elasticsearch-exporter:9114"] }]
+
+  - job_name: valkey
+    static_configs: [{ targets: ["valkey-exporter:9121"] }]
+
+  - job_name: blackbox-https                    # 사용자 입구: 게이트웨이(HAProxy) HTTPS 응답 · 인증서 만료
+    metrics_path: /probe
+    params: { module: [https_gamenuri] }
+    static_configs: [{ targets: ["https://10.0.1.1/", "https://10.0.2.1/"] }]   # gw1 · gw2 (render.py 가 v2 IP 로)
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
+  - job_name: pushgateway                       # 백업 결과 (honor_labels: 작업이 붙인 라벨을 그대로)
+    honor_labels: true
+    static_configs: [{ targets: ["pushgateway:9091"] }]
+
   - job_name: ai-monitor
     static_configs: [{ targets: ["ai-monitor:8000"] }]
 

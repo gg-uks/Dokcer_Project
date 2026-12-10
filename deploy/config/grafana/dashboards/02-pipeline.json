@@ -97,7 +97,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함"
     },
     "overrides": []
@@ -156,7 +167,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -216,7 +238,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -284,7 +317,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -352,7 +396,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -416,7 +471,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함"
     },
     "overrides": []
@@ -883,6 +949,138 @@
     "type": "prometheus",
     "uid": "prometheus"
    }
+  },
+  {
+   "type": "row",
+   "title": "수집기별 — 토픽에 새 데이터가 들어오고 있나",
+   "id": 18,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 36,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "table",
+   "title": "raw 토픽 최근 24시간 유입 (메시지 수)",
+   "description": "0 이면 그 토픽을 채우는 수집기가 멈춘 것 (26시간 0 이면 RawTopicNoData 경보). raw.price_history 는 주 1회(일요일)라 평일엔 0 이 정상",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[24h]))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "includeByName": {
+       "topic": true,
+       "Value": true
+      },
+      "renameByName": {
+       "topic": "토픽",
+       "Value": "24시간 유입"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "없음",
+     "mappings": []
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 19,
+   "gridPos": {
+    "x": 0,
+    "y": 37,
+    "w": 8,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "raw 토픽별 유입 (1시간)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~\"raw\\\\..+\"}[1h]))",
+     "legendFormat": "{{topic}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "bars",
+      "lineWidth": 2,
+      "fillOpacity": 60,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      },
+      "spanNulls": true
+     },
+     "noValue": "측정 안 함"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 20,
+   "gridPos": {
+    "x": 8,
+    "y": 37,
+    "w": 16,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
   }
  ],
  "templating": {
@@ -924,9 +1122,50 @@
    "type": "link",
    "url": "/d/gamenuri-web",
    "icon": "dashboard"
+  },
+  {
+   "title": "07 데이터베이스",
+   "type": "link",
+   "url": "/d/gamenuri-db",
+   "icon": "dashboard"
+  },
+  {
+   "title": "08 서비스 수준 (SLO)",
+   "type": "link",
+   "url": "/d/gamenuri-slo",
+   "icon": "dashboard"
   }
  ],
  "annotations": {
-  "list": []
+  "list": [
+   {
+    "name": "배포 · 재시작",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#5794F2",
+    "expr": "max by (name, image) (container_start_time_seconds{name=~\".*(api|svc|frontend|gateway|refiner|collector|connect).*\"}) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{name}} 시작",
+    "textFormat": "이미지 {{image}} — 새 이미지면 배포, 같으면 재시작"
+   },
+   {
+    "name": "배포 기록",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#F2CC0C",
+    "expr": "max by (service, version) (ai_monitor_deploy_timestamp_seconds) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{service}} 배포",
+    "textFormat": "버전 {{version}} (POST /deploys)"
+   }
+  ]
  }
 }

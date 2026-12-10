@@ -334,6 +334,46 @@ services:
     profiles: [monitoring]
     restart: unless-stopped
 
+  # ── DB exporter (07 데이터베이스 대시보드 · DB 경보) — dev 는 비밀번호 없는 기본값 ──
+  mysqld-exporter:
+    image: prom/mysqld-exporter:v0.15.1
+    command: ["--mysqld.address=mariadb:3306", "--mysqld.username=root"]
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: ${DB_ROOT_PASSWORD:-root_dev}   # dev 전용 (운영은 exporter 계정 · secret)
+    depends_on: [mariadb]
+    profiles: [monitoring]
+    networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
+    restart: unless-stopped
+
+  valkey-exporter:
+    image: oliver006/redis_exporter:v1.67.0-alpine
+    command: ["--redis.addr=redis://valkey:6379"]
+    profiles: [monitoring]
+    networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
+    restart: unless-stopped
+
+  pushgateway:                                  # 백업 같은 1회성 작업의 결과 지표
+    image: prom/pushgateway:v1.11.0
+    profiles: [monitoring]
+    networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
+    restart: unless-stopped
+
+  mongodb-exporter:                             # mongo 와 같은 프로필일 때만
+    image: percona/mongodb_exporter:0.40.0
+    command: ["--collect-all", "--compatible-mode", "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"]
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/?directConnection=true
+    profiles: [pipeline, reviews]
+    networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
+    restart: unless-stopped
+
+  elasticsearch-exporter:                       # elasticsearch 와 같은 프로필일 때만
+    image: prometheuscommunity/elasticsearch-exporter:v1.9.0
+    command: ["--es.uri=http://elasticsearch:9200", "--es.indices"]
+    profiles: [search, reviews]
+    networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
+    restart: unless-stopped
+
   cadvisor:                                     # 컨테이너별 메모리 · CPU · OOM (운영 stack 의 cadvisor 와 같은 지표)
     # v0.54+ 필요: Docker 29 의 containerd 이미지 저장소(기본값)를 v0.49 는 못 읽어 컨테이너 지표가 비었다
     image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.55.1}
@@ -433,6 +473,7 @@ services:
       # AI 추가 기능: ① 장애 보고서 저장 폴더 · ③ 가격 이상값 점검(읽기 전용 SELECT)
       AI_MONITOR_DATA_DIR: /state                # 이미지에 app 소유로 만들어 둔 폴더
       LOKI_URL: http://loki:3100                 # ② 오류 로그를 Loki 에서 (Alloy 가 이미 가림 처리)
+      RUNBOOK_BASE_URL: ${RUNBOOK_BASE_URL:-}    # Slack 경보에 대응 절차 링크
       MARIADB_READ_HOST: mariadb-re
       MARIADB_PORT: "3306"
       MARIADB_DB: gamenuri

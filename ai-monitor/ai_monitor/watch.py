@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import time
 
-from ai_monitor import diagnose
+from ai_monitor import diagnose, ops_guard
 from ai_monitor.config import get_settings
 
 FINGERPRINT = "watch"  # 해결 알림을 처음 경보 스레드에 달 때 쓰는 키
@@ -21,7 +21,18 @@ _state: dict = {"problems": {}, "streak": 0, "pending": {}, "alerted_at": 0.0}
 stats = {"watch_runs": 0, "watch_alerts": 0, "watch_recovered": 0}
 # 마지막 점검 결과 (0 정상 · 1 주의 · 2 위험) — /metrics 로 내보내 관제 현황판 배너가 바로 바뀌게
 level = {"value": 0, "tick_sec": 0.0}
-_wake = asyncio.Event()  # 빠른 확인이 이상/복구를 보면 종합 점검을 바로 깨운다
+_wake = asyncio.Event()
+_muted_until = {
+    "t": 0.0
+}  # Slack [🔕 조용히] — 이 시각까지 이상 · 다시 알림을 보내지 않는다 (복구는 보냄)
+
+
+def mute(seconds: float) -> None:
+    _muted_until["t"] = time.time() + seconds
+
+
+def muted() -> bool:
+    return time.time() < _muted_until["t"]  # 빠른 확인이 이상/복구를 보면 종합 점검을 바로 깨운다
 
 
 def problems(d: diagnose.Diagnosis) -> dict[str, str]:
@@ -70,8 +81,9 @@ async def _ai_followup(d: diagnose.Diagnosis, now: dict[str, str], title: str) -
         incidents.set_ai(FINGERPRINT, ai)
         if ai is None:
             ai = {"severity_ko": "AI 없음", "cause": "AI 응답이 없어 규칙 판단만 표시합니다"}
+        rb = ops_guard.runbook_line("WatchAutoCheck")
         if not await slack_ui.update_alert(
-            FINGERPRINT, report.text(d, title, "", ai), d.proposals, report.blocks(d, title, "", ai)
+            FINGERPRINT, report.text(d, title, rb, ai), d.proposals, report.blocks(d, title, rb, ai)
         ):
             await send(
                 "\n".join(report._ai_lines(ai)), [], thread_ts=slack_ui.thread_of(FINGERPRINT)
@@ -115,16 +127,21 @@ async def tick() -> str:
         )
         if inc := incidents.close(FINGERPRINT, title):  # ① 장애 보고서
             asyncio.create_task(post_incident_report(inc))
+    elif action in ("alert", "remind") and muted():
+        print(f"[watch] {action} — 조용히 중이라 Slack 생략")
+        ai = None
     elif action in ("alert", "remind"):
         stats["watch_alerts"] += 1
         prefix = "겜누리 아직" if action == "remind" else "겜누리"
         title = report.title_for(d, prefix)
         # ① 규칙 판단 + 조치 체크박스를 먼저 바로 보낸다 (AI 를 기다리지 않음 — 목표 3초)
+        rb = ops_guard.runbook_line("WatchAutoCheck")
         await send(
-            report.text(d, title, "", PENDING),
+            report.text(d, title, rb, PENDING),
             d.proposals,
             FINGERPRINT,
-            blocks=report.blocks(d, title, "", PENDING),
+            blocks=report.blocks(d, title, rb, PENDING),
+            mute={"kind": "watch"},
         )
         # ② AI 해석은 뒤에서 돌려 같은 메시지에 채운다 (몇 초 뒤)
         asyncio.create_task(_ai_followup(d, now, title))

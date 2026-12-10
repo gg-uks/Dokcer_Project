@@ -58,6 +58,10 @@ PIN = {
     "ai-monitor": "mon1",
     "loki": "mon1",
     "portainer": "mon1",
+    "elasticsearch-exporter": "data2",  # ES 옆
+    "valkey-exporter": "data1",  # Valkey 옆
+    "pushgateway": "mon1",
+    "blackbox-exporter": "mon1",
 }
 GLOBAL_ALL = {"alloy", "portainer-agent"}  # 노드마다 1개 (manager 포함 · 로그 · 에이전트)
 EGRESS = {
@@ -70,6 +74,7 @@ EGRESS = {
     "alertmanager",
     "prometheus",
     "grafana",  # 플러그인(시계 · Infinity)을 처음 시작할 때 받는다
+    "blackbox-exporter",  # 게이트웨이(HAProxy) IP 로 HTTPS 확인 — 내부 overlay 밖
 }
 
 
@@ -233,6 +238,10 @@ def render(mode):
             job["static_configs"] = [
                 {"targets": [ip + ":9100"], "labels": {"instance": name}}
                 for name, ip in hosts.items()
+            ]
+        if job["job_name"] == "blackbox-https":  # v2 게이트웨이 2대 (HAProxy)
+            job["static_configs"] = [
+                {"targets": ["https://" + NODES[g] + "/" for g in ("gw-a", "gw-b")]}
             ]
         if compose and job["job_name"] == "cadvisor":
             job.pop("dns_sd_configs", None)

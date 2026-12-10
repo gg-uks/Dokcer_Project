@@ -391,7 +391,8 @@
    "fieldConfig": {
     "defaults": {
      "unit": "short",
-     "noValue": "없음"
+     "noValue": "없음",
+     "mappings": []
     },
     "overrides": []
    },
@@ -443,7 +444,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함"
     },
     "overrides": []
@@ -502,7 +514,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함"
     },
     "overrides": []
@@ -767,7 +790,8 @@
    "fieldConfig": {
     "defaults": {
      "unit": "short",
-     "noValue": "없음"
+     "noValue": "없음",
+     "mappings": []
     },
     "overrides": []
    },
@@ -846,6 +870,141 @@
     "type": "prometheus",
     "uid": "prometheus"
    }
+  },
+  {
+   "type": "row",
+   "title": "서비스 복제 수 — 떠 있어야 할 개수 vs 실행 중 (Swarm)",
+   "id": 15,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 50,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "table",
+   "title": "모자란 서비스",
+   "description": "docker-stack.yml 의 replicas 보다 적게 떠 있는 서비스 (없으면 '없음'). global · 1회성 작업은 제외. 기준값은 gen_replicas.py 가 만든 규칙",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "gamenuri:service_replicas_expected - on (service) (count by (service) (label_replace(time() - container_last_seen{container_label_com_docker_swarm_service_name=~\"gamenuri_.+\"} < 60, \"service\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"gamenuri_(.+)\")) or gamenuri:service_replicas_expected * 0) > 0",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "includeByName": {
+       "service": true,
+       "Value": true
+      },
+      "renameByName": {
+       "service": "서비스",
+       "Value": "모자란 개수"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "없음",
+     "mappings": []
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 16,
+   "gridPos": {
+    "x": 0,
+    "y": 51,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "서비스별 실행 중 컨테이너",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "count by (service) (label_replace(time() - container_last_seen{container_label_com_docker_swarm_service_name=~\"gamenuri_.+\"} < 60, \"service\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"gamenuri_(.+)\"))",
+     "instant": true,
+     "format": "table",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "includeByName": {
+       "service": true,
+       "Value": true
+      },
+      "renameByName": {
+       "service": "서비스",
+       "Value": "실행 중"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "없음",
+     "mappings": []
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "id": 17,
+   "gridPos": {
+    "x": 12,
+    "y": 51,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
   }
  ],
  "templating": {
@@ -912,9 +1071,50 @@
    "type": "link",
    "url": "/d/gamenuri-web",
    "icon": "dashboard"
+  },
+  {
+   "title": "07 데이터베이스",
+   "type": "link",
+   "url": "/d/gamenuri-db",
+   "icon": "dashboard"
+  },
+  {
+   "title": "08 서비스 수준 (SLO)",
+   "type": "link",
+   "url": "/d/gamenuri-slo",
+   "icon": "dashboard"
   }
  ],
  "annotations": {
-  "list": []
+  "list": [
+   {
+    "name": "배포 · 재시작",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#5794F2",
+    "expr": "max by (name, image) (container_start_time_seconds{name=~\".*(api|svc|frontend|gateway|refiner|collector|connect).*\"}) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{name}} 시작",
+    "textFormat": "이미지 {{image}} — 새 이미지면 배포, 같으면 재시작"
+   },
+   {
+    "name": "배포 기록",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#F2CC0C",
+    "expr": "max by (service, version) (ai_monitor_deploy_timestamp_seconds) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{service}} 배포",
+    "textFormat": "버전 {{version}} (POST /deploys)"
+   }
+  ]
  }
 }

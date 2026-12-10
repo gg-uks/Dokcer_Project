@@ -42,6 +42,9 @@ LIMITS = {  # 서비스: 메모리 한도 (로컬)
     "alloy": "160M",
     "portainer": "128M",
     "portainer-agent": "64M",
+    "elasticsearch-exporter": "64M",
+    "valkey-exporter": "32M",
+    "pushgateway": "64M",
 }
 LITE_DROP = {
     "kibana",
@@ -49,6 +52,8 @@ LITE_DROP = {
     "mysqld-exporter-pr",
     "mysqld-exporter-re",
     "mongodb-exporter",
+    "elasticsearch-exporter",
+    "valkey-exporter",
     "cadvisor",
     "loki",
     "alloy",
@@ -104,6 +109,10 @@ def localize(stack: dict, lite: bool) -> dict:
         if name == "kibana":
             svc["environment"]["NODE_OPTIONS"] = "--max-old-space-size=512"
     s["volumes"]["backup-store"] = {}
+    # 로컬은 replicas 를 줄이고 서비스를 빼므로 '복제 수 부족' 경보는 끈다
+    s["configs"]["rules_replicas"]["file"] = "./config/prometheus/replicas.off.yml"
+    # 게이트웨이(HAProxy)가 없으니 입구 확인(blackbox)도 뺀다 — 있으면 '입구 응답 없음' 이 늘 울린다
+    s["services"].pop("blackbox-exporter", None)
     # 상대 경로는 스택 파일 기준 → deploy/local/ 에서 deploy/config/ 로
     for cfg in s["configs"].values():
         cfg["file"] = "../" + cfg["file"].removeprefix("./")

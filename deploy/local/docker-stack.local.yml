@@ -1014,10 +1014,12 @@
     - "backup"
     "networks":
     - "db-net"
+    - "mon-net"
     "environment":
       "MARIADB_READ_HOST": "mariadb-re"
       "MARIADB_BACKUP_USER": "backup"
       "RETENTION_DAYS": 7
+      "PUSHGATEWAY_URL": "http://pushgateway:9091"
     "secrets":
     - "source": "mariadb_backup_password"
       "target": "MARIADB_PASSWORD"
@@ -1051,6 +1053,8 @@
       "target": "/etc/prometheus/rules/kafka.rules.yml"
     - "source": "rules_platform"
       "target": "/etc/prometheus/rules/platform.rules.yml"
+    - "source": "rules_replicas"
+      "target": "/etc/prometheus/rules/replicas.rules.yml"
     "volumes":
     - "prometheus-data:/prometheus"
     "logging": *id001
@@ -1102,6 +1106,8 @@
       "AI_COOLDOWN_MIN": 30
       "DAILY_REPORT_HOUR_KST": 9
       "LOKI_URL": "http://loki:3100"
+      "RUNBOOK_BASE_URL": "${RUNBOOK_BASE_URL:-}"
+      "ALERTMANAGER_URL": "http://alertmanager:9093"
       "AI_MONITOR_DATA_DIR": "/state"
       "KAFKA_CONNECT_URL": "http://kafka-connect:8083"
       "ACTION_MODE": "${AI_ACTION_MODE:-off}"
@@ -1169,6 +1175,10 @@
       "target": "/etc/grafana/dashboards/05-logs.json"
     - "source": "gdash_06"
       "target": "/etc/grafana/dashboards/06-web.json"
+    - "source": "gdash_07"
+      "target": "/etc/grafana/dashboards/07-db.json"
+    - "source": "gdash_08"
+      "target": "/etc/grafana/dashboards/08-slo.json"
     "volumes":
     - "grafana-data:/var/lib/grafana"
     "logging": *id001
@@ -1306,6 +1316,7 @@
     "command":
     - "--collect-all"
     - "--compatible-mode"
+    - "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"
     "networks":
     - "db-net"
     - "mon-net"
@@ -1314,6 +1325,56 @@
     "logging": *id001
     "deploy":
       "replicas": 1
+  "elasticsearch-exporter":
+    "image": "${HUB}/prometheuscommunity/elasticsearch-exporter:v1.9.0"
+    "entrypoint":
+    - "/bin/sh"
+    - "-c"
+    "command":
+    - "ES_USERNAME=elastic ES_PASSWORD=\"$$(cat /run/secrets/es_elastic_password)\" exec /bin/elasticsearch_exporter --es.uri=http://elasticsearch:9200 --es.indices --es.timeout=5s"
+    "networks":
+    - "db-net"
+    - "mon-net"
+    "secrets":
+    - "source": "es_elastic_password"
+      "mode": 292
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+  "valkey-exporter":
+    "image": "${HUB}/oliver006/redis_exporter:v1.67.0-alpine"
+    "entrypoint":
+    - "/bin/sh"
+    - "-c"
+    "command":
+    - "REDIS_PASSWORD=\"$$(cat /run/secrets/valkey_password)\" exec /redis_exporter --redis.addr=redis://valkey:6379"
+    "networks":
+    - "db-net"
+    - "mon-net"
+    "secrets":
+    - "source": "valkey_password"
+      "mode": 292
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+  "pushgateway":
+    "image": "${HUB}/prom/pushgateway:v1.11.0"
+    "command":
+    - "--persistence.file=/data/metrics"
+    - "--persistence.interval=1m"
+    "user": "0:0"
+    "networks":
+    - "mon-net"
+    "volumes":
+    - "pushgateway-data:/data"
+    "logging": *id001
+    "deploy":
+      "replicas": 1
+      "update_config": *id011
+      "restart_policy": *id012
+      "resources":
+        "limits":
+          "memory": "64M"
   "cadvisor":
     "image": "${CADVISOR_IMAGE}"
     "command":
@@ -1408,6 +1469,7 @@
   "loki-data": {}
   "alloy-data": {}
   "portainer-data": {}
+  "pushgateway-data": {}
   "ai-monitor-data": {}
   "collector-state": {}
   "backup-store": {}
@@ -1481,6 +1543,12 @@
   "rules_platform":
     "name": "gamenuri_rplat_${CFG_RPLAT}"
     "file": "../config/prometheus/rules/platform.rules.yml"
+  "rules_replicas":
+    "name": "gamenuri_rrepl_${CFG_MON}"
+    "file": "../config/prometheus/replicas.off.yml"
+  "blackbox_yml":
+    "name": "gamenuri_blackbox_${CFG_MON}"
+    "file": "../config/blackbox/blackbox.yml"
   "alertmanager_yml":
     "name": "gamenuri_am_${CFG_AM}"
     "file": "../config/alertmanager/alertmanager.yml"
@@ -1514,6 +1582,12 @@
   "gdash_06":
     "name": "gamenuri_gdash06_${CFG_MON}"
     "file": "../config/grafana/dashboards/06-web.json"
+  "gdash_07":
+    "name": "gamenuri_gdash07_${CFG_MON}"
+    "file": "../config/grafana/dashboards/07-db.json"
+  "gdash_08":
+    "name": "gamenuri_gdash08_${CFG_MON}"
+    "file": "../config/grafana/dashboards/08-slo.json"
   "loki_yml":
     "name": "gamenuri_loki_${CFG_MON}"
     "file": "../config/loki/loki.yml"

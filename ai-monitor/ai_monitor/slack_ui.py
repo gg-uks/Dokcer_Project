@@ -11,6 +11,7 @@ SLACK_BOT_TOKEN(xoxb-) · SLACK_APP_TOKEN(xapp-) · SLACK_CHANNEL 이 모두 있
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 
 from ai_monitor import actions
 from ai_monitor.actions import Proposal
@@ -19,7 +20,11 @@ from ai_monitor.config import get_settings
 log = logging.getLogger("ai_monitor.slack_ui")
 _app = None  # slack_bolt AsyncApp
 _handler = None  # AsyncSocketModeHandler
+KST = timezone(timedelta(hours=9))
 _done: set[str] = set()  # 이미 처리한 메시지 ts (중복 클릭 방지)
+_mute: dict[
+    str, dict
+] = {}  # 메시지 ts → [🔕 조용히] 대상 (ops_guard.mute_target · {"kind": "watch"})
 _threads: dict[str, str] = {}  # 경보 fingerprint → 처음 올린 메시지 ts (해결 알림을 그 스레드에)
 _channel_id: dict[str, str] = {}  # fingerprint → 그 메시지의 채널 ID (chat.update 는 ID 가 필요)
 
@@ -38,16 +43,30 @@ def allowed_users() -> set[str]:
     return {u.strip() for u in get_settings().slack_action_users.split(",") if u.strip()}
 
 
-def action_blocks(proposals: list[Proposal]) -> list[dict]:
-    """조치 체크박스 + [선택한 조치 실행] [무시] [🔄 다시 점검]. 조치가 없으면 [다시 점검]만."""
+def action_blocks(proposals: list[Proposal], mutable: bool = False) -> list[dict]:
+    """조치 체크박스 + [선택한 조치 실행] [무시] [🔄 다시 점검] (+ [🔕 조용히]).
+    조치가 없으면 [다시 점검] (+ [조용히])만."""
     recheck = {
         "type": "button",
         "action_id": "recheck",
         "text": {"type": "plain_text", "text": "🔄 다시 점검"},
         "value": "recheck",
     }
+    tail = [recheck]
+    if mutable:  # 점검 · 작업 중 경보 폭주를 막는다 (끝나면 저절로 다시 울림)
+        tail.append(
+            {
+                "type": "button",
+                "action_id": "mute",
+                "text": {
+                    "type": "plain_text",
+                    "text": f"🔕 {get_settings().mute_minutes}분 조용히",
+                },
+                "value": "mute",
+            }
+        )
     if not proposals:
-        return [{"type": "actions", "block_id": "run", "elements": [recheck]}]
+        return [{"type": "actions", "block_id": "run", "elements": tail}]
     options = [
         {"text": {"type": "plain_text", "text": p.label[:75]}, "value": p.value} for p in proposals
     ]
@@ -81,7 +100,7 @@ def action_blocks(proposals: list[Proposal]) -> list[dict]:
                     "text": {"type": "plain_text", "text": "무시"},
                     "value": "dismiss",
                 },
-                recheck,
+                *tail,
             ],
         },
     ]
@@ -116,6 +135,7 @@ async def post_alert(
     resolved: bool = False,
     blocks: list[dict] | None = None,
     thread_ts: str | None = None,
+    mute: dict | None = None,
 ) -> bool:
     """firing 은 새 메시지, 같은 경보의 resolved 는 처음 메시지의 스레드 답글(채널에도 표시)."""
     if _app is None:
@@ -132,13 +152,15 @@ async def post_alert(
                 text=text[:3000],
             )
             return bool(r.get("ok"))
-        full = (blocks or build_blocks(text, []))[:45] + action_blocks(proposals)
+        full = (blocks or build_blocks(text, []))[:45] + action_blocks(proposals, bool(mute))
         r = await _app.client.chat_postMessage(
             channel=channel,
             text=text[:3000],  # 알림 미리보기 · 블록을 못 그리는 곳용
             blocks=full,
             thread_ts=thread_ts,
         )
+        if r.get("ok") and mute:
+            _mute[r["ts"]] = mute
         if r.get("ok") and fingerprint:
             _threads[fingerprint] = r["ts"]
             _channel_id[fingerprint] = r.get("channel", channel)
@@ -162,7 +184,7 @@ async def update_alert(
             channel=_channel_id.get(fingerprint, get_settings().slack_channel),
             ts=ts,
             text=text[:3000],
-            blocks=blocks[:45] + action_blocks(proposals),
+            blocks=blocks[:45] + action_blocks(proposals, ts in _mute),
         )
         return bool(r.get("ok"))
     except Exception as e:  # noqa: BLE001
@@ -289,6 +311,47 @@ def _register(app) -> None:  # noqa: ANN001
     @app.event("message")
     async def on_message(ack) -> None:  # noqa: ANN001 — message 구독이 켜져 있어도 경고 없이 무시
         await ack()
+
+    @app.action("mute")
+    async def on_mute(ack, body, client) -> None:  # noqa: ANN001
+        await ack()
+        from ai_monitor import ops_guard, watch
+
+        user = body["user"]["id"]
+        channel, ts = body["channel"]["id"], body["message"]["ts"]
+        if user not in allowed_users():
+            await client.chat_postEphemeral(
+                channel=channel, user=user, text="조용히 할 권한이 없습니다 (SLACK_ACTION_USERS)."
+            )
+            return
+        target = _mute.get(ts)
+        minutes = get_settings().mute_minutes
+        until = (datetime.now(KST) + timedelta(minutes=minutes)).strftime("%H:%M")
+        if target is None:  # ai-monitor 재시작 등으로 대상을 잊음
+            await client.chat_postEphemeral(
+                channel=channel,
+                user=user,
+                text="대상을 찾지 못했습니다. Alertmanager 화면에서 직접 silence 하세요.",
+            )
+            return
+        try:
+            if target["kind"] == "watch":
+                watch.mute(minutes * 60)
+                what = "자동 점검 알림"
+            else:
+                sid = await ops_guard.silence(target["matchers"], minutes, user)
+                what = "경보 " + " · ".join(f"{k}={v}" for k, v in target["matchers"].items())
+                what += f" (silence `{sid[:8]}`)"
+        except Exception as e:  # noqa: BLE001
+            await client.chat_postEphemeral(
+                channel=channel, user=user, text=f"조용히 실패: {type(e).__name__}: {e}"
+            )
+            return
+        await client.chat_postMessage(
+            channel=channel,
+            thread_ts=ts,
+            text=f"🔕 <@{user}> {what} — {until} KST 까지 조용히 (끝나면 저절로 다시 울림)",
+        )
 
     @app.action("dismiss")
     async def on_dismiss(ack, body, client) -> None:  # noqa: ANN001

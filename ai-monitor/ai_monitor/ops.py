@@ -166,6 +166,15 @@ def record_deploy(service: str, version: str) -> dict:
     return item
 
 
+def recent_deploys(n: int = 20) -> list[dict]:
+    """최근 배포 n개 (지표용: 라벨 값의 따옴표 · 줄바꿈은 뺀다)."""
+    clean = lambda v: "".join(c for c in str(v) if c not in '"\\\n')[:40]  # noqa: E731
+    return [
+        {"service": clean(r["service"]), "version": clean(r["version"]), "ts": r["at"]}
+        for r in store.load("deploys", [])[-n:]
+    ]
+
+
 async def deploy_later(service: str, version: str) -> None:
     from ai_monitor.main import send  # 순환 import 방지
 

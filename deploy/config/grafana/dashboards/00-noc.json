@@ -34,7 +34,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "((count(ALERTS{alertstate=~\"firing|pending\",severity=\"critical\"}) or vector(0)) + (max(ai_monitor_watch_level) == bool 2 or vector(0))) * 1000 + (count(ALERTS{alertstate=~\"firing|pending\"}) or vector(0)) + (max(ai_monitor_watch_level) == bool 1 or vector(0)) + (max(ai_monitor_incidents_open) or vector(0))",
+     "expr": "((count(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"critical\"}) or vector(0)) + (max(ai_monitor_watch_level) == bool 2 or vector(0))) * 1000 + (count(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\"}) or vector(0)) + (max(ai_monitor_watch_level) == bool 1 or vector(0)) + (max(ai_monitor_incidents_open) or vector(0))",
      "instant": true,
      "datasource": {
       "type": "prometheus",
@@ -96,6 +96,16 @@
          "index": 2
         }
        }
+      },
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
       }
      ],
      "noValue": "측정 안 함"
@@ -146,7 +156,7 @@
     },
     {
      "refId": "B",
-     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=~\"firing|pending\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\")) or count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=~\"firing|pending\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\")) or count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
      "instant": true,
      "format": "table",
      "datasource": {
@@ -406,7 +416,7 @@
     },
     {
      "refId": "B",
-     "expr": "count(ALERTS{alertstate=~\"firing|pending\",severity=\"warning\"}) or vector(0)",
+     "expr": "count(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"warning\"}) or vector(0)",
      "legendFormat": "경고",
      "instant": true,
      "datasource": {
@@ -416,7 +426,7 @@
     },
     {
      "refId": "C",
-     "expr": "count(ALERTS{alertstate=~\"firing|pending\",severity=\"critical\"}) or vector(0)",
+     "expr": "count(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"critical\"}) or vector(0)",
      "legendFormat": "장애",
      "instant": true,
      "datasource": {
@@ -544,7 +554,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",severity=\"warning\"}[1d])) or vector(0)",
+     "expr": "count(count_over_time(ALERTS{alertname!=\"Watchdog\",alertstate=\"firing\",severity=\"warning\"}[1d])) or vector(0)",
      "legendFormat": "경고",
      "datasource": {
       "type": "prometheus",
@@ -553,7 +563,7 @@
     },
     {
      "refId": "B",
-     "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",severity=\"critical\"}[1d])) or vector(0)",
+     "expr": "count(count_over_time(ALERTS{alertname!=\"Watchdog\",alertstate=\"firing\",severity=\"critical\"}[1d])) or vector(0)",
      "legendFormat": "장애",
      "datasource": {
       "type": "prometheus",
@@ -657,7 +667,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "max by (group) (((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=~\"firing|pending\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0 + 2) or ((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=~\"firing|pending\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0 + 1) or ((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0))",
+     "expr": "max by (group) (((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0 + 2) or ((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0 + 1) or ((count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(count by (container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service) (container_last_seen{job=\"cadvisor\",name!=\"\"}), \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"container_label_com_docker_compose_service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))) * 0))",
      "instant": true,
      "format": "table",
      "datasource": {
@@ -677,7 +687,7 @@
     },
     {
      "refId": "C",
-     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=~\"firing|pending\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"warning\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
      "instant": true,
      "format": "table",
      "datasource": {
@@ -687,7 +697,7 @@
     },
     {
      "refId": "D",
-     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertstate=~\"firing|pending\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
+     "expr": "count by (group) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(ALERTS{alertname!=\"Watchdog\",alertstate=~\"firing|pending\",severity=\"critical\"}, \"svc\", \"$1\", \"container_label_com_docker_swarm_service_name\", \"(.+)\"), \"svc\", \"$1\", \"name\", \"(.+)\"), \"svc\", \"$1\", \"service\", \"(.+)\"), \"group\", \"기타\", \"svc\", \".+\"), \"group\", \"웹\", \"svc\", \"(.+_)?(frontend|gateway|haproxy|nginx.*)\"), \"group\", \"API\", \"svc\", \"(.+_)?(api|.*-svc|user|game|price|review|event)\"), \"group\", \"데이터\", \"svc\", \"(.+_)?(mariadb.*|mongo.*|valkey|redis.*|elasticsearch|elk|kibana|monstache|es-.*|backup)\"), \"group\", \"파이프라인\", \"svc\", \"(.+_)?(kafka.*|refiner|collector.*|connect.*)\"), \"group\", \"모니터링\", \"svc\", \"(.+_)?(prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter|portainer|.*exporter.*)\"))",
      "instant": true,
      "format": "table",
      "datasource": {
@@ -905,7 +915,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -965,7 +986,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -1025,7 +1057,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -1085,7 +1128,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -1327,9 +1381,50 @@
    "type": "link",
    "url": "/d/gamenuri-web",
    "icon": "dashboard"
+  },
+  {
+   "title": "07 데이터베이스",
+   "type": "link",
+   "url": "/d/gamenuri-db",
+   "icon": "dashboard"
+  },
+  {
+   "title": "08 서비스 수준 (SLO)",
+   "type": "link",
+   "url": "/d/gamenuri-slo",
+   "icon": "dashboard"
   }
  ],
  "annotations": {
-  "list": []
+  "list": [
+   {
+    "name": "배포 · 재시작",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#5794F2",
+    "expr": "max by (name, image) (container_start_time_seconds{name=~\".*(api|svc|frontend|gateway|refiner|collector|connect).*\"}) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{name}} 시작",
+    "textFormat": "이미지 {{image}} — 새 이미지면 배포, 같으면 재시작"
+   },
+   {
+    "name": "배포 기록",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#F2CC0C",
+    "expr": "max by (service, version) (ai_monitor_deploy_timestamp_seconds) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{service}} 배포",
+    "textFormat": "버전 {{version}} (POST /deploys)"
+   }
+  ]
  }
 }

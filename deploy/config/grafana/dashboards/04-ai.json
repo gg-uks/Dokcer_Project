@@ -89,7 +89,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -149,7 +160,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -209,7 +231,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -269,7 +302,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -333,7 +377,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -397,7 +452,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -457,7 +523,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -521,7 +598,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -585,7 +673,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -838,6 +937,16 @@
          "text": "동작 중"
         }
        }
+      },
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
       }
      ],
      "noValue": "측정 안 함"
@@ -902,7 +1011,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -962,7 +1082,18 @@
      "color": {
       "mode": "thresholds"
      },
-     "mappings": [],
+     "mappings": [
+      {
+       "type": "special",
+       "options": {
+        "match": "null",
+        "result": {
+         "text": "측정 안 함",
+         "color": "#56606E"
+        }
+       }
+      }
+     ],
      "noValue": "측정 안 함",
      "decimals": 0
     },
@@ -999,7 +1130,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "ALERTS{alertstate=\"firing\"}",
+     "expr": "ALERTS{alertname!=\"Watchdog\",alertstate=\"firing\"}",
      "instant": true,
      "format": "table",
      "datasource": {
@@ -1036,7 +1167,8 @@
    "fieldConfig": {
     "defaults": {
      "unit": "short",
-     "noValue": "없음"
+     "noValue": "없음",
+     "mappings": []
     },
     "overrides": []
    },
@@ -1098,9 +1230,50 @@
    "type": "link",
    "url": "/d/gamenuri-web",
    "icon": "dashboard"
+  },
+  {
+   "title": "07 데이터베이스",
+   "type": "link",
+   "url": "/d/gamenuri-db",
+   "icon": "dashboard"
+  },
+  {
+   "title": "08 서비스 수준 (SLO)",
+   "type": "link",
+   "url": "/d/gamenuri-slo",
+   "icon": "dashboard"
   }
  ],
  "annotations": {
-  "list": []
+  "list": [
+   {
+    "name": "배포 · 재시작",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#5794F2",
+    "expr": "max by (name, image) (container_start_time_seconds{name=~\".*(api|svc|frontend|gateway|refiner|collector|connect).*\"}) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{name}} 시작",
+    "textFormat": "이미지 {{image}} — 새 이미지면 배포, 같으면 재시작"
+   },
+   {
+    "name": "배포 기록",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "enable": true,
+    "iconColor": "#F2CC0C",
+    "expr": "max by (service, version) (ai_monitor_deploy_timestamp_seconds) * 1000",
+    "useValueForTime": true,
+    "step": "1m",
+    "titleFormat": "{{service}} 배포",
+    "textFormat": "버전 {{version}} (POST /deploys)"
+   }
+  ]
  }
 }

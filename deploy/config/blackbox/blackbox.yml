@@ -1,0 +1,15 @@
+# blackbox-exporter — 사용자 입구(HAProxy)를 밖에서 들어오듯 확인한다
+#   https_gamenuri: 게이트웨이 IP 로 접속하되 도메인 이름으로 인증서 · 응답을 본다
+#   → 응답 실패면 EntryDown, 인증서가 14일 안에 끝나면 CertExpiringSoon
+modules:
+  https_gamenuri:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200, 301, 302]
+      fail_if_not_ssl: true
+      headers: { Host: gamenuri.store }
+      tls_config:
+        server_name: gamenuri.store      # 인증서 이름 확인 (IP 로 붙어도 도메인 인증서로 검사)

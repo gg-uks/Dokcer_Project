@@ -27,6 +27,7 @@ from ai_monitor import (
     llm,
     logs,
     ops,
+    ops_guard,
     pipeline,
     prom,
     qa,
@@ -93,11 +94,13 @@ async def send(
     resolved: bool = False,
     blocks: list[dict] | None = None,
     thread_ts: str | None = None,
+    mute: dict | None = None,
 ) -> None:
     """대화형(블록 · 체크박스 · 버튼)이 켜져 있으면 봇으로, 아니거나 실패하면 웹훅으로.
-    같은 경보의 해결(resolved) 알림은 처음 경보 메시지의 스레드에 단다."""
+    같은 경보의 해결(resolved) 알림은 처음 경보 메시지의 스레드에 단다.
+    mute: [🔕 조용히] 버튼의 대상 (ops_guard.mute_target · {"kind": "watch"})."""
     sent = slack_ui.enabled() and await slack_ui.post_alert(
-        text, proposals, fingerprint, resolved, blocks, thread_ts
+        text, proposals, fingerprint, resolved, blocks, thread_ts, mute
     )
     if not sent and not await slack.post(text):
         _stats["slack_fail"] += 1
@@ -124,6 +127,8 @@ def alert_section(a: dict) -> str:
         lines.append(f"*대상* {target}")
     if a.get("startsAt"):
         lines.append(f"*시작* {_kst(a['startsAt'])}")
+    if rb := ops_guard.runbook_line(lb.get("alertname", "")):
+        lines.append(rb)
     return "\n".join(lines)
 
 
@@ -234,6 +239,7 @@ async def handle_group(group: list[dict]) -> None:
         proposals,
         fps[0],
         blocks=report.blocks(d, title, section, ai),
+        mute=ops_guard.mute_target(lb),
     )
     slack_ui.link_threads(fps[0], fps[1:])
     key = f"alert:{fps[0]}"
@@ -314,6 +320,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(watch.probe_loop()),  # 1초 빠른 확인 → 이상이면 점검을 바로 깨움
         asyncio.create_task(pipeline.loop()),  # ③ 데이터 파이프라인 이상 탐지
         asyncio.create_task(ops.capacity_loop()),  # ⑥ 주간 용량 보고
+        asyncio.create_task(ops_guard.watchdog_loop()),  # Prometheus · Alertmanager 감시
     ]
     await slack_ui.start()
     yield
@@ -331,9 +338,22 @@ async def alerts(req: Request) -> dict:
         payload = await req.json()
     except ValueError as e:  # 빈 본문 · 깨진 JSON → 400 (500 이 아니라)
         raise HTTPException(status_code=400, detail="Alertmanager webhook JSON 이 아님") from e
+    alerts_in = payload.get("alerts", [])
+    if any(a.get("labels", {}).get("alertname") == "Watchdog" for a in alerts_in):
+        ops_guard.heartbeat()  # 경로를 잘못 타고 와도 경보로 다루지 않는다
+        payload["alerts"] = [
+            a for a in alerts_in if a.get("labels", {}).get("alertname") != "Watchdog"
+        ]
     for group in group_alerts(payload.get("alerts", [])):
         asyncio.create_task(handle_group(group))  # Alertmanager 에는 바로 200 (재전송 폭주 방지)
     return {"received": len(payload.get("alerts", []))}
+
+
+@app.post("/heartbeat")
+async def heartbeat() -> dict:
+    """Alertmanager 가 Watchdog(늘 울리는 경보)을 1분마다 보낸다. 끊기면 Slack 직접 알림."""
+    ops_guard.heartbeat()
+    return {"ok": True}
 
 
 @app.get("/status")
@@ -455,4 +475,11 @@ async def metrics() -> str:
     out += f"ai_monitor_watch_level {watch.level['value']}\n"
     out += f"ai_monitor_watch_check_seconds {watch.level['tick_sec']}\n"
     out += f"ai_monitor_incidents_open {incidents.open_count()}\n"
+    out += f"ai_monitor_heartbeat_age_seconds {ops_guard.heartbeat_age():.0f}\n"
+    # 배포 기록 (POST /deploys) → Grafana 에 세로선 (값 = 배포 시각)
+    for row in ops.recent_deploys(20):
+        out += (
+            f'ai_monitor_deploy_timestamp_seconds{{service="{row["service"]}",'
+            f'version="{row["version"]}"}} {row["ts"]:.0f}\n'
+        )
     return out

@@ -14,7 +14,8 @@ export CFG_NGINX=$(h config/nginx/default.conf) CFG_PROM=$(h config/prometheus/p
        CFG_MONSTACHE=$(h config/monstache/monstache.toml)
 # 모니터링 · 로그 설정 전체를 한 해시로 (Grafana 대시보드 · Loki · 로그 경보 · Alloy)
 export CFG_MON=$(cat config/grafana/dashboards.yml config/grafana/dashboards/*.json config/loki/*.yml \
-                    config/alloy/config.alloy | sha256sum | cut -c1-10)
+                    config/alloy/config.alloy config/prometheus/rules/replicas.rules.yml \
+                    config/blackbox/blackbox.yml | sha256sum | cut -c1-10)
 
 STACK=docker-stack.yml
 if [[ "${TARGET_V2:-0}" == 1 ]]; then

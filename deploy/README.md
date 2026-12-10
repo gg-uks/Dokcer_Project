@@ -171,3 +171,33 @@ docker node ls                                     # 노드 · 매니저 상태
   기본은 `off` (v2 는 manager 가 drain 이라 불가). 알림 · AI 판단 · 장애 보고서 · 로그 분석 · 질문은 그대로 동작
 - 처음 배포 전: `setup-swarm.sh` 를 다시 실행해 새 secret 2개를 만든다 (있는 건 건너뜀)
 
+### 데이터베이스 · 입구 · 수집 · 복제 수 (12/10 추가)
+
+**07 데이터베이스** 대시보드와 경보로 그동안 안 보이던 곳을 채웠다 (`config/prometheus/rules/platform.rules.yml` 의 `databases` · `coverage`).
+
+| 무엇을 | 어떻게 | 경보 |
+|---|---|---|
+| **백업 성공 여부** | `backup` 이 끝나며 결과를 `pushgateway` 로 보낸다 (`PUSHGATEWAY_URL`) | BackupFailed · BackupStale(26시간) · BackupNeverReported |
+| **Elasticsearch** | `elasticsearch-exporter` (상태 · 인덱스별 문서 · 힙 · 디스크) | ElasticsearchDown · ClusterRed · HeapHigh · DiskHigh |
+| **Valkey** | `valkey-exporter` (redis_exporter) | ValkeyDown · ValkeyMemoryHigh |
+| MariaDB · MongoDB | 기존 exporter + 연결 수 · Mongo 다운 | MariaDBConnectionsHigh · MongoDBDown |
+| 노드 디스크 · CPU (전체) | node_exporter | NodeDiskLow(85%) · NodeDiskCritical(95%) · NodeCpuHigh |
+| **Monstache 동기화** | MongoDB `gamenuri_raw.games` 수(collstats) vs ES `games` 문서 수 | MonstacheSyncGap |
+| **사용자 입구 · 인증서** | `blackbox-exporter` 가 게이트웨이에 도메인 이름으로 HTTPS 접속 | EntryDown · CertExpiringSoon(14일) · CertExpiringCritical(3일) |
+| **수집기 멈춤** | raw 토픽별 유입량 (kafka-exporter) | RawTopicNoData(26시간) · 가격 이력은 8일 |
+| **서비스 복제 수** | `docker-stack.yml` 의 replicas vs cAdvisor 가 본 실행 중 컨테이너 | ServiceReplicasMissing |
+
+- **복제 수 기준값**은 `python3 config/prometheus/gen_replicas.py` 가 만든 `rules/replicas.rules.yml`. **`docker-stack.yml` 의 replicas 를 바꾸면 다시 실행**한다
+- 로컬(PC 1대) 스택은 복제 수 경보를 끄고(`replicas.off.yml`) 입구 확인(blackbox)을 뺀다
+- 처음 배포 후: `post-deploy.sh` 를 다시 실행한다 (exporter 의 `SLAVE MONITOR` 권한)
+
+### 운영 장치 (12/10 추가 — 현업 기준)
+
+| 장치 | 무엇 | 어디 |
+|---|---|---|
+| **Watchdog** | 늘 울리는 경보가 1분마다 ai-monitor `/heartbeat` 로. 끊기면(Prometheus · Alertmanager 다운) ai-monitor 가 Slack 에 **직접** 알림 | `rules/platform.rules.yml`(meta) · `alertmanager.yml`(heartbeat 경로) · `WATCHDOG_TIMEOUT_SEC` |
+| **런북** | 모든 경보의 뜻 · 확인 · 조치 · 담당. Slack 경보에 **📖 대응 절차** 링크 | `docs/runbooks/alerts.md` · `RUNBOOK_BASE_URL` |
+| **SLO** | 가용성 99.5% · 1초 안 응답 95%. 경보는 **오류 예산 소진율**(14.4배 🚨 · 6배 ⚠️) | `rules/platform.rules.yml`(slo) · Grafana **08 서비스 수준** |
+| **배포 표시** | 모든 그래프에 세로선: 앱 컨테이너 시작(배포 · 재시작) · `POST /deploys` 기록 | Grafana annotation |
+| **잠시 끄기** | Slack **[🔕 60분 조용히]** → Alertmanager silence (자동 점검은 음소거). 끝나면 저절로 다시 울림 | `MUTE_MINUTES` · `ALERTMANAGER_URL` |
+

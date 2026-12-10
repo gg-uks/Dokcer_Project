@@ -21,6 +21,7 @@ _state: dict = {"problems": {}, "streak": 0, "pending": {}, "alerted_at": 0.0}
 stats = {"watch_runs": 0, "watch_alerts": 0, "watch_recovered": 0}
 # 마지막 점검 결과 (0 정상 · 1 주의 · 2 위험) — /metrics 로 내보내 관제 현황판 배너가 바로 바뀌게
 level = {"value": 0, "tick_sec": 0.0}
+last: dict = {"d": None, "at": 0.0}  # 마지막 종합 점검 결과 (관제 화면 /noc 이 읽음)
 _wake = asyncio.Event()
 _muted_until = {
     "t": 0.0
@@ -101,6 +102,7 @@ async def tick() -> str:
     t0 = time.monotonic()
     d = await diagnose.run()
     level["tick_sec"] = round(time.monotonic() - t0, 2)  # 점검 자체에 걸린 시간 (/metrics)
+    last.update(d=d, at=time.time())
     now = problems(d)
     level["value"] = 2 if diagnose.CRIT in now.values() else 1 if now else 0
 

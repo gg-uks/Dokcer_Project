@@ -18,7 +18,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from ai_monitor import (
     actions,
@@ -26,6 +26,7 @@ from ai_monitor import (
     incidents,
     llm,
     logs,
+    noc,
     ops,
     ops_guard,
     pipeline,
@@ -347,6 +348,17 @@ async def alerts(req: Request) -> dict:
     for group in group_alerts(payload.get("alerts", [])):
         asyncio.create_task(handle_group(group))  # Alertmanager 에는 바로 200 (재전송 폭주 방지)
     return {"received": len(payload.get("alerts", []))}
+
+
+@app.get("/noc", response_class=HTMLResponse, include_in_schema=False)
+async def noc_page() -> str:
+    """직접 만든 관제 화면 (겜누리 디자인). 데이터는 /noc/data 를 2초마다 읽는다."""
+    return noc.PAGE.read_text(encoding="utf-8")
+
+
+@app.get("/noc/data")
+async def noc_data() -> dict:
+    return await noc.data()
 
 
 @app.post("/heartbeat")

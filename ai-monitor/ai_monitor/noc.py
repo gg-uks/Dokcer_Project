@@ -1,0 +1,214 @@
+"""직접 만든 관제 화면 — GET /noc (화면) · GET /noc/data (2초마다 읽는 JSON).
+
+Grafana 와 같은 데이터(Prometheus · 자동 점검 · 장애 기록)를 겜누리 디자인으로 그린다.
+흐름도의 각 칸은 '사용자 요청 경로'와 '데이터 경로'의 한 단계이고, 상태는 가장 나쁜 근거를 따른다:
+자동 점검 결과(1초 · 5~15초) → Prometheus 지표 → 지금 울리는 경보(service 라벨).
+"""
+
+import asyncio
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+from ai_monitor import diagnose, incidents, ops_guard, prom, watch
+from ai_monitor.config import get_settings
+from ai_monitor.diagnose import CRIT, NA, OK, WARN
+
+PAGE = Path(__file__).parent / "static" / "noc.html"
+RANK = {NA: 0, OK: 1, WARN: 2, CRIT: 3}
+
+# 흐름도 칸 (id, 이름, 설명) — 화면의 배치는 noc.html 이 정한다
+NODES = {
+    "user": ("사용자", "브라우저"),
+    "entry": ("입구", "HAProxy · HTTPS"),
+    "front": ("프론트", "nginx · React"),
+    "backend": ("백엔드", "API 5개"),
+    "mariadb": ("MariaDB", "가격 · 게임 · 사용자"),
+    "valkey": ("Valkey", "세션 · 캐시"),
+    "es": ("Elasticsearch", "검색"),
+    "collector": ("수집기", "ITAD · IGDB · Steam · 다나와"),
+    "kafka": ("Kafka", "raw → refined"),
+    "refiner": ("정제", "중복 · 원화 · ID 통합"),
+    "connect": ("Kafka Connect", "DB 로 저장"),
+    "mongo": ("MongoDB", "원본 JSON · 리뷰"),
+    "monstache": ("Monstache", "Mongo → ES"),
+}
+
+# 경보의 service · name 라벨 → 흐름도 칸
+ALERT_NODE = [
+    ("haproxy", "entry"),
+    ("frontend", "front"),
+    ("gateway", "front"),
+    ("backend", "backend"),
+    ("-svc", "backend"),
+    ("user", "backend"),
+    ("game", "backend"),
+    ("price", "backend"),
+    ("review", "backend"),
+    ("event", "backend"),
+    ("mariadb", "mariadb"),
+    ("valkey", "valkey"),
+    ("elasticsearch", "es"),
+    ("monstache", "monstache"),
+    ("mongo", "mongo"),
+    ("collector", "collector"),
+    ("refiner", "refiner"),
+    ("connect", "connect"),
+    ("kafka", "kafka"),
+]
+
+QUERIES = {
+    "entry": 'min(probe_success{job="blackbox-https"})',
+    "mysql": "min(mysql_up)",
+    "mongo": "min(mongodb_up)",
+    "valkey": "min(redis_up)",
+    "es": 'max(elasticsearch_cluster_health_status{color="yellow"})'
+    ' + 2 * max(elasticsearch_cluster_health_status{color="red"})',
+    "es_up": "min(elasticsearch_cluster_health_up)",
+    "gap": 'max(mongodb_collstats_storageStats_count{collection="games"})'
+    ' - max(elasticsearch_indices_docs_primary{index="games"})',
+    "raw24h": 'sum(increase(kafka_topic_partition_current_offset{topic=~"raw\\\\..+"}[24h]))',
+    "avail": "1 - sum(increase(" + prom.REQ_5XX + "[7d])) / sum(increase(" + prom.REQ + "[7d]))",
+    "rps": "sum(rate(" + prom.REQ + "[2m]))",
+    "err": "(sum(rate(" + prom.REQ_5XX + "[2m])) or vector(0)) / sum(rate(" + prom.REQ + "[2m]))",
+    "p95": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))",
+    "containers": "count(time() - container_last_seen{name!=''} < 60)",
+    "nodes": 'count(up{job="node"} == 1)',
+    "alerts": 'ALERTS{alertstate="firing", alertname!="Watchdog"}',
+}
+
+_cache: dict = {"at": 0.0, "data": None}
+_lock = asyncio.Lock()
+
+
+def _worse(a: str, b: str) -> str:
+    return a if RANK[a] >= RANK[b] else b
+
+
+def _num(rows: list[dict] | None) -> float | None:
+    try:
+        v = float(rows[0]["value"][1]) if rows else None
+    except (KeyError, IndexError, ValueError):
+        return None
+    return None if v != v else v  # NaN → 없음
+
+
+async def _metrics() -> dict[str, list[dict] | None]:
+    async with httpx.AsyncClient() as client:
+
+        async def one(q: str) -> list[dict] | None:
+            try:
+                return await prom.instant(client, q)
+            except Exception:  # noqa: BLE001 — 한 칸이 실패해도 화면은 그린다
+                return None
+
+        rows = await asyncio.gather(*(one(q) for q in QUERIES.values()))
+    return dict(zip(QUERIES, rows, strict=True))
+
+
+async def _diagnosis() -> tuple[diagnose.Diagnosis, float]:
+    """자동 점검의 마지막 결과 (없거나 20초 넘게 지났으면 지금 점검)."""
+    last = watch.last
+    if last["d"] is not None and time.time() - last["at"] < 20:
+        return last["d"], last["at"]
+    d = await diagnose.run()
+    return d, time.time()
+
+
+def _flow(d: diagnose.Diagnosis, m: dict) -> dict[str, dict]:
+    flow = {k: {"label": n, "sub": s, "status": NA, "detail": ""} for k, (n, s) in NODES.items()}
+
+    def put(node: str, status: str, detail: str) -> None:
+        f = flow[node]
+        if RANK[status] >= RANK[f["status"]]:
+            f["detail"] = detail or f["detail"]
+        f["status"] = _worse(f["status"], status)
+
+    flow["user"].update(status=OK, detail="")
+    items = {i.name: i for i in d.request_path + d.data_path}
+    for name, node in (
+        ("프론트", "front"),
+        ("백엔드", "backend"),
+        ("MariaDB 쓰기", "mariadb"),
+        ("MariaDB 읽기", "mariadb"),
+        ("Valkey", "valkey"),
+        ("Elasticsearch", "es"),
+        ("Kafka", "kafka"),
+        ("밀린 메시지", "refiner"),
+        ("Connect", "connect"),
+    ):
+        if (i := items.get(name)) and i.status != NA:
+            put(node, i.status, i.summary)
+
+    if (v := _num(m["entry"])) is not None:
+        put("entry", OK if v == 1 else CRIT, "HTTPS 정상" if v == 1 else "HTTPS 응답 없음")
+    if (v := _num(m["mysql"])) is not None:
+        put("mariadb", OK if v == 1 else CRIT, "동작 중" if v == 1 else "응답 없음")
+    if (v := _num(m["mongo"])) is not None:
+        put("mongo", OK if v == 1 else CRIT, "동작 중" if v == 1 else "응답 없음")
+    if (v := _num(m["valkey"])) is not None:
+        put("valkey", OK if v == 1 else CRIT, "동작 중" if v == 1 else "응답 없음")
+    if _num(m["es_up"]) == 0:
+        put("es", CRIT, "응답 없음")
+    elif (v := _num(m["es"])) is not None:
+        put("es", (OK, WARN, CRIT)[int(v)], ("green", "yellow", "red")[int(v)])
+    if (v := _num(m["gap"])) is not None:
+        put("monstache", OK if v <= 100 else WARN, f"검색에 없는 게임 {max(v, 0):.0f}개")
+    if (v := _num(m["raw24h"])) is not None:
+        put("collector", OK if v > 0 else WARN, f"24시간 {v:,.0f}건 수집")
+
+    for a in m["alerts"] or []:
+        lb = a["metric"]
+        target = " ".join(lb.get(k, "") for k in ("service", "name", "job")).lower()
+        node = next((n for key, n in ALERT_NODE if key in target), None)
+        if node:
+            sev = CRIT if lb.get("severity") == "critical" else WARN
+            put(node, sev, incidents.ALERT_KO.get(lb.get("alertname", ""), lb.get("alertname")))
+    return flow
+
+
+async def data() -> dict:
+    """화면 한 장에 필요한 것 전부 (2초 캐시 — 여러 화면이 열려도 Prometheus 를 덜 두드림)."""
+    async with _lock:
+        if _cache["data"] and time.time() - _cache["at"] < 2:
+            return _cache["data"]
+        (d, checked_at), m = await asyncio.gather(_diagnosis(), _metrics())
+        flow = _flow(d, m)
+        level = max(RANK[f["status"]] for f in flow.values())
+        level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
+        alerts = [
+            {
+                "name": incidents.ALERT_KO.get(a["metric"].get("alertname", ""), "")
+                or a["metric"].get("alertname", ""),
+                "severity": a["metric"].get("severity", ""),
+                "target": a["metric"].get("service") or a["metric"].get("instance", ""),
+            }
+            for a in (m["alerts"] or [])
+        ]
+        out = {
+            "now": datetime.now(UTC).isoformat(),
+            "env": get_settings().ai_environment.split(".")[0][:60],
+            "level": {1: "ok", 2: "warn", 3: "crit"}.get(level, "ok"),
+            "headline": d.headline,
+            "findings": d.findings[:4],
+            "flow": flow,
+            "resources": [
+                {"name": i.name, "status": i.status, "summary": i.summary} for i in d.resources
+            ],
+            "kpi": {
+                "avail": _num(m["avail"]),
+                "rps": _num(m["rps"]),
+                "err": _num(m["err"]),
+                "p95": _num(m["p95"]),
+                "containers": _num(m["containers"]),
+                "nodes": _num(m["nodes"]),
+            },
+            "alerts": sorted(alerts, key=lambda a: a["severity"] != "critical")[:8],
+            "incidents": incidents.board(8),
+            "checked_ago": round(time.time() - checked_at, 1),
+            "heartbeat_age": round(ops_guard.heartbeat_age()),
+        }
+        _cache.update(at=time.time(), data=out)
+        return out

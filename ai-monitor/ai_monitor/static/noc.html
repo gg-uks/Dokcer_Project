@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>겜누리 관제실</title>
+<style>
+  :root {
+    --ink: #0f1a2b; --panel: #172539; --panel-2: #1d2e47; --line: #263a57;
+    --req: #4c8ef0; --data: #f0a63a;
+    --ok: #3ccb8a; --warn: #f2c14e; --crit: #ff5c61; --na: #5b6b84;
+    --text: #e7eef8; --muted: #8c9db5;
+    --font: 'Pretendard', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font: 15px/1.5 var(--font); font-variant-numeric: tabular-nums; }
+  body { display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh; }
+
+  /* 맨 위: 지금 상태 한 문장 + 시계 */
+  header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 32px; padding: 22px 36px 18px; border-bottom: 1px solid var(--line); }
+  .brand { font-size: 22px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+  .brand b { color: var(--req); font-weight: 800; }
+  .brand small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .state { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .state > div { min-width: 0; }
+  .lamp { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 6px rgba(60, 203, 138, .14); }
+  .state h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state p { margin: 2px 0 0; color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-level="warn"] .lamp { background: var(--warn); box-shadow: 0 0 0 6px rgba(242, 193, 78, .16); }
+  body[data-level="crit"] .lamp { background: var(--crit); box-shadow: 0 0 0 6px rgba(255, 92, 97, .2); animation: beat 1.2s ease-in-out infinite; }
+  body[data-level="crit"] header { background: linear-gradient(90deg, rgba(255, 92, 97, .16), transparent 70%); }
+  body[data-level="warn"] header { background: linear-gradient(90deg, rgba(242, 193, 78, .12), transparent 70%); }
+  .clock { text-align: right; }
+  .clock .t { font-size: 40px; font-weight: 300; letter-spacing: -.02em; line-height: 1; }
+  .clock .d { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 0; min-height: 0; }
+
+  /* 노선도 */
+  .map { padding: 18px 28px 8px 36px; min-width: 0; display: flex; flex-direction: column; }
+  .legend { display: flex; gap: 22px; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 22px; height: 6px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
+  .legend .r::before { background: var(--req); } .legend .d::before { background: var(--data); }
+  svg { width: 100%; height: auto; max-height: 660px; margin: auto 0; }
+  .track { fill: none; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+  .track.req { stroke: var(--req); } .track.data { stroke: var(--data); }
+  .track.cut { stroke-dasharray: 2 16; opacity: .55; }
+  .train { r: 5; fill: #fff; }
+  .train.off { display: none; }
+  .st circle.ring { fill: var(--ink); stroke: #fff; stroke-width: 5; }
+  .st.transfer circle.ring { stroke-width: 6; }
+  .st circle.dot { r: 7; }
+  .st.ok circle.dot { fill: var(--ok); } .st.warn circle.dot { fill: var(--warn); } .st.crit circle.dot { fill: var(--crit); } .st.na circle.dot { fill: var(--na); }
+  .st.crit circle.halo { fill: none; stroke: var(--crit); stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: halo 1.4s ease-out infinite; }
+  .st:not(.crit) circle.halo { display: none; }
+  .st text { fill: var(--text); font: 600 17px var(--font); }
+  .st text.sub { fill: var(--muted); font-weight: 400; font-size: 13px; }
+  .st.warn text.sub { fill: var(--warn); } .st.crit text.sub { fill: var(--crit); }
+  .st.crit text.name { fill: var(--crit); }
+
+  /* 오른쪽: 경보 · 장애 기록 */
+  aside { border-left: 1px solid var(--line); padding: 18px 24px; display: flex; flex-direction: column; gap: 22px; min-height: 0; overflow: hidden; }
+  aside h2 { margin: 0 0 10px; font-size: 15px; font-weight: 700; color: var(--muted); }
+  .alerts, .incidents { list-style: none; margin: 0; padding: 0; }
+  .alerts li { display: grid; grid-template-columns: 8px 1fr; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .alerts li i { width: 8px; height: 8px; border-radius: 50%; margin-top: 8px; background: var(--warn); }
+  .alerts li.critical i { background: var(--crit); }
+  .alerts strong { display: block; font-size: 16px; }
+  .alerts small, .incidents small { color: var(--muted); }
+  .alerts li.empty, .incidents li.empty { display: block; color: var(--muted); padding: 10px 0; }
+  .incidents li { padding: 9px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: baseline; }
+  .incidents .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .incidents .what { grid-column: 2 / 4; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+  .tag.open { background: rgba(255, 92, 97, .18); color: var(--crit); }
+
+  /* 아래: 사용자 기준 숫자 + 자원 */
+  footer { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(0, 2.2fr); border-top: 1px solid var(--line); }
+  .k { padding: 16px 20px 18px; border-right: 1px solid var(--line); }
+  .k:first-child { padding-left: 36px; }
+  .k .v { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+  .k .v small { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .k .l { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .k.bad .v { color: var(--crit); } .k.mid .v { color: var(--warn); }
+  .res { padding: 14px 36px 14px 20px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 22px; align-content: center; }
+  .res div { display: grid; grid-template-columns: 70px 1fr; gap: 10px; align-items: center; font-size: 13px; }
+  .res b { font-weight: 600; } .res span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .res .warn span { color: var(--warn); } .res .crit span { color: var(--crit); }
+  .stale { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--crit); color: #fff; padding: 8px 16px; border-radius: 8px; font-weight: 600; display: none; }
+  body.stale-data .stale { display: block; }
+
+  @keyframes beat { 50% { box-shadow: 0 0 0 12px rgba(255, 92, 97, .05); } }
+  @keyframes halo { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
+  @media (prefers-reduced-motion: reduce) {
+    .lamp, .st circle.halo { animation: none !important; }
+    .train { display: none; }
+  }
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; } aside { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
+    footer { grid-template-columns: repeat(3, 1fr); } .res { grid-column: 1 / -1; }
+    header { grid-template-columns: 1fr auto; } .brand { grid-column: 1 / -1; }
+    .state h1 { font-size: 24px; white-space: normal; }
+  }
+  @media (max-width: 700px) {
+    header { grid-template-columns: 1fr; gap: 12px; padding: 16px 20px; }
+    .clock { text-align: left; } .clock .t { font-size: 28px; }
+    .state p { white-space: normal; }
+    .map { padding: 14px 16px; } aside { padding: 16px 20px; }
+    footer { grid-template-columns: repeat(2, 1fr); } .k:first-child { padding-left: 20px; } .res { padding: 14px 20px; grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body data-level="ok">
+<header>
+  <div class="brand">겜<b>누리</b><small>관제실</small></div>
+  <div class="state" role="status" aria-live="polite">
+    <span class="lamp" aria-hidden="true"></span>
+    <div><h1 id="headline">상태를 불러오는 중</h1><p id="subline"></p></div>
+  </div>
+  <div class="clock"><div class="t" id="time">--:--:--</div><div class="d" id="date"></div></div>
+</header>
+
+<main>
+  <section class="map" aria-label="서비스 노선도">
+    <div class="legend"><span class="r">사용자 요청</span><span class="d">데이터 수집과 저장</span></div>
+    <svg id="map" viewBox="0 -20 1240 560" role="img" aria-label="요청 경로와 데이터 경로의 각 단계 상태"></svg>
+  </section>
+  <aside>
+    <section><h2>지금 울리는 경보</h2><ul class="alerts" id="alerts"></ul></section>
+    <section><h2>장애 기록</h2><ul class="incidents" id="incidents"></ul></section>
+  </aside>
+</main>
+
+<footer>
+  <div class="k" id="k-avail"><div class="v">-</div><div class="l">가용성 7일 (목표 99.5%)</div></div>
+  <div class="k" id="k-rps"><div class="v">-</div><div class="l">초당 요청</div></div>
+  <div class="k" id="k-err"><div class="v">-</div><div class="l">오류율 2분</div></div>
+  <div class="k" id="k-p95"><div class="v">-</div><div class="l">응답 시간 p95</div></div>
+  <div class="k" id="k-ct"><div class="v">-</div><div class="l">실행 중 컨테이너</div></div>
+  <div class="k" id="k-nodes"><div class="v">-</div><div class="l">노드</div></div>
+  <div class="res" id="res"></div>
+</footer>
+<div class="stale">데이터를 받지 못하고 있습니다. ai-monitor 를 확인하세요.</div>
+
+<script>
+// 역(station) 위치. MariaDB 와 Elasticsearch 는 두 노선이 만나는 환승역
+const ST = {
+  user:     [110, 120, 'up'],  entry:   [250, 120, 'up'],   front:   [430, 120, 'up'],
+  backend:  [620, 120, 'up'], valkey:  [800, 40, 'right'], es:      [1150, 120, 'up'],
+  mariadb:  [840, 290, 'right'],
+  collector:[120, 470, 'down'], kafka:  [270, 470, 'down'], refiner: [470, 470, 'down'],
+  connect:  [670, 470, 'down'], mongo: [900, 470, 'down'], monstache: [1080, 470, 'down'],
+};
+const TRANSFER = new Set(['mariadb', 'es']);
+// 구간: [노선, 출발, 도착, SVG 경로]
+const SEG = [
+  ['req', 'user', 'entry'], ['req', 'entry', 'front'], ['req', 'front', 'backend'],
+  ['req', 'backend', 'valkey', 'M620 120 C700 120 700 40 800 40'],
+  ['req', 'backend', 'es', 'M620 120 L1150 120'],
+  ['req', 'backend', 'mariadb', 'M620 120 C620 230 700 290 840 290'],
+  ['data', 'collector', 'kafka'], ['data', 'kafka', 'refiner'], ['data', 'refiner', 'connect'],
+  ['data', 'connect', 'mariadb', 'M670 470 C760 470 760 290 840 290'],
+  ['data', 'connect', 'mongo'], ['data', 'mongo', 'monstache'],
+  ['data', 'monstache', 'es', 'M1080 470 C1150 470 1150 400 1150 300 L1150 120'],
+];
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+
+function drawMap() {
+  const svg = document.getElementById('map');
+  const tracks = el('g', {}, svg), trains = el('g', {}, svg), stations = el('g', {}, svg);
+  SEG.forEach(([line, a, b, d], i) => {
+    const [x1, y1] = ST[a], [x2, y2] = ST[b];
+    const path = d || `M${x1} ${y1} L${x2} ${y2}`;
+    el('path', { d: path, class: `track ${line}`, id: `seg${i}` }, tracks);
+    const t = el('circle', { class: 'train', 'data-seg': i }, trains);
+    const m = el('animateMotion', { dur: `${3.2 + (i % 4) * 0.5}s`, repeatCount: 'indefinite', begin: `${(i % 5) * -0.7}s` }, t);
+    el('mpath', { href: `#seg${i}` }, m);
+  });
+  for (const [id, [x, y, side]] of Object.entries(ST)) {
+    const g = el('g', { class: `st na${TRANSFER.has(id) ? ' transfer' : ''}`, id: `st-${id}`, tabindex: 0 }, stations);
+    el('circle', { cx: x, cy: y, r: 16, class: 'halo' }, g);
+    el('circle', { cx: x, cy: y, r: TRANSFER.has(id) ? 20 : 15, class: 'ring' }, g);
+    el('circle', { cx: x, cy: y, class: 'dot' }, g);
+    const pos = { up: [x, y - 52, 'middle'], down: [x, y + 46, 'middle'], right: [x + 32, y - 4, 'start'] }[side];
+    const name = el('text', { x: pos[0], y: pos[1], 'text-anchor': pos[2], class: 'name' }, g);
+    const sub = el('text', { x: pos[0], y: pos[1] + 20, 'text-anchor': pos[2], class: 'sub' }, g);
+    el('title', {}, g);
+    g._name = name; g._sub = sub;
+  }
+}
+
+const fmt = {
+  pct: (v, d = 2) => v == null ? '-' : (v * 100).toFixed(d) + '<small>%</small>',
+  num: (v) => v == null ? '-' : (v >= 100 ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(1)),
+  int: (v) => v == null ? '-' : Math.round(v).toLocaleString('ko-KR'),
+  sec: (v) => v == null ? '-' : (v < 1 ? Math.round(v * 1000) + '<small>ms</small>' : v.toFixed(2) + '<small>s</small>'),
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function render(d) {
+  document.body.dataset.level = d.level;
+  const bad = Object.values(d.flow).filter((f) => f.status === 'crit' || f.status === 'warn');
+  document.getElementById('headline').textContent =
+    d.level === 'ok' ? '모든 구간 정상 운행 중'
+    : (d.level === 'crit' ? '장애: ' : '주의: ') + bad.map((f) => f.label).join(', ');
+  document.getElementById('subline').textContent =
+    d.findings[0] || `자동 점검 ${d.checked_ago}초 전, 감시 신호 ${d.heartbeat_age}초 전`;
+
+  for (const [id, f] of Object.entries(d.flow)) {
+    const g = document.getElementById(`st-${id}`);
+    if (!g) continue;
+    g.setAttribute('class', `st ${f.status}${TRANSFER.has(id) ? ' transfer' : ''}`);
+    g._name.textContent = f.label;
+    g._sub.textContent = f.status === 'ok' || f.status === 'na' ? f.sub : f.detail || f.sub;
+    g.querySelector('title').textContent = `${f.label}: ${f.detail || f.sub}`;
+  }
+  // 고장 난 역에 닿는 구간은 운행을 멈춘다 (점선 · 열차 없음)
+  SEG.forEach(([, a, b], i) => {
+    const down = [a, b].some((s) => d.flow[s]?.status === 'crit');
+    document.getElementById(`seg${i}`).classList.toggle('cut', down);
+    document.querySelector(`.train[data-seg="${i}"]`).classList.toggle('off', down);
+  });
+
+  const al = document.getElementById('alerts');
+  al.innerHTML = d.alerts.length ? d.alerts.map((a) =>
+    `<li class="${esc(a.severity)}"><i></i><div><strong>${esc(a.name)}</strong><small>${esc(a.target)}</small></div></li>`).join('')
+    : '<li class="empty">없음. 모든 경보 규칙이 조용합니다.</li>';
+  const inc = document.getElementById('incidents');
+  inc.innerHTML = d.incidents.length ? d.incidents.map((i) =>
+    `<li><small>${esc(i.ago)}</small><span class="who">${esc(i.service)}</span>`
+    + `<span class="tag ${i.state === '처리 중' ? 'open' : ''}">${esc(i.state)}</span>`
+    + `<span class="what">${esc(i.title)}</span></li>`).join('')
+    : '<li class="empty">기록된 장애가 없습니다.</li>';
+
+  const k = d.kpi;
+  const set = (id, html, cls = '') => { const e = document.getElementById(id); e.className = `k ${cls}`; e.querySelector('.v').innerHTML = html; };
+  set('k-avail', fmt.pct(k.avail, 2), k.avail == null ? '' : k.avail < 0.995 ? 'bad' : '');
+  set('k-rps', fmt.num(k.rps));
+  set('k-err', fmt.pct(k.err, 1), k.err == null ? '' : k.err > 0.05 ? 'bad' : k.err > 0.01 ? 'mid' : '');
+  set('k-p95', fmt.sec(k.p95), k.p95 == null ? '' : k.p95 > 1.5 ? 'bad' : k.p95 > 1 ? 'mid' : '');
+  set('k-ct', fmt.int(k.containers));
+  set('k-nodes', fmt.int(k.nodes));
+  document.getElementById('res').innerHTML = d.resources.map((r) =>
+    `<div class="${esc(r.status)}"><b>${esc(r.name)}</b><span>${esc(r.summary)}</span></div>`).join('');
+}
+
+function tick() {
+  const now = new Date();
+  document.getElementById('time').textContent = now.toLocaleTimeString('ko-KR', { hour12: false });
+  document.getElementById('date').textContent = now.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
+}
+
+let lastOk = Date.now();
+async function poll() {
+  try {
+    const r = await fetch(window.NOC_DATA_URL || location.pathname.replace(/\/?$/, '') + '/data', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+    lastOk = Date.now();
+  } catch (e) { /* 아래에서 오래 못 받으면 알림 */ }
+  document.body.classList.toggle('stale-data', Date.now() - lastOk > 10000);
+}
+
+drawMap(); tick(); poll();
+setInterval(tick, 1000);
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

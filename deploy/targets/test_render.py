@@ -29,6 +29,9 @@ class NetworkPolicyTest(unittest.TestCase):
                     probe["static_configs"][0]["targets"],
                     ["https://192.168.56.126/", "https://192.168.56.254/"],
                 )
+                vip = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
+                own = [c["labels"]["name"] for c in vip["static_configs"] if c["labels"]["own"] == "true"]
+                self.assertEqual(own, ["Single 입구 VIP .244" if mode == "compose" else "Swarm 입구 VIP .243"])
                 if mode == "compose":
                     self.assertNotIn("deploy", services["frontend"])
                     self.assertIn("frontend2", services)

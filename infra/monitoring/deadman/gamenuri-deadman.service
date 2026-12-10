@@ -1,0 +1,7 @@
+[Unit]
+Description=겜누리 바깥 감시 — 모니터링 노드(mon1) 확인
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/game-nuri/repo/infra/monitoring/deadman/deadman.sh

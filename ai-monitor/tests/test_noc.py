@@ -107,3 +107,28 @@ def test_apply_containers_counts_and_dead():
     assert "kafka2" in flow["kafka"]["detail"]
     assert flow["connect"]["status"] == "ok"
     assert flow["collector"]["status"] == "na" and flow["collector"]["count"] == "작업 1개 대기"
+
+
+def test_apply_more_exporter_vip_jobs_kafka():
+    from ai_monitor import noc
+
+    flow = {
+        k: {"label": n, "sub": s, "status": "ok", "detail": ""} for k, (n, s) in noc.NODES.items()
+    }
+    flow["kafka"]["count"] = "5/5 실행"
+    more = {
+        "exporters": [{"node": "mariadb", "name": "mysqld-exporter", "up": False}],
+        "kafka": {"brokers": 2, "want": 3},
+        "probes": [
+            {"job": "blackbox-vip", "name": "Swarm 입구 VIP .243", "own": "true", "ok": False},
+            {"job": "blackbox-vip", "name": "Single 입구 VIP .244", "own": "false", "ok": False},
+        ],
+        "jobs": [{"name": "collector-igdb", "late": True, "ago": 140000}],
+    }
+    noc._apply_more(flow, more)
+    assert flow["mariadb"]["status"] == "warn" and "mysqld-exporter" in flow["mariadb"]["detail"]
+    assert (
+        flow["kafka"]["count"] == "브로커 2/3, 노드 5/5 실행" and flow["kafka"]["status"] == "warn"
+    )
+    assert flow["entry"]["status"] == "crit" and ".243" in flow["entry"]["detail"]
+    assert flow["collector"]["status"] == "warn" and "collector-igdb" in flow["collector"]["detail"]

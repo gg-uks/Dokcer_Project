@@ -457,6 +457,36 @@ def _apply_containers(flow: dict[str, dict], cts: list[dict]) -> None:
             f["boot"] = min(b)
 
 
+def _apply_more(flow: dict[str, dict], more: dict) -> None:
+    """측정 도구가 죽었으면 '왜 모르는지', Kafka broker 수, 입구 VIP, 늦은 작업을 칸에 반영."""
+    for e in more.get("exporters", []):
+        if not e["up"] and e["node"] in flow:
+            _put(flow[e["node"]], WARN, f"측정 도구 {e['name']} 응답 없음 (실제 상태를 알 수 없음)")
+    k = more.get("kafka") or {}
+    if k.get("brokers") is not None and k.get("want"):
+        b, w = int(k["brokers"]), int(k["want"])
+        f = flow["kafka"]
+        f["count"] = f"브로커 {b}/{w}" + (f", 노드 {f['count']}" if f.get("count") else "")
+        if b < w:
+            _put(f, CRIT if b == 0 else WARN, f"브로커 {b}/{w} (데이터를 받는 Kafka 가 모자람)")
+    vips = [p for p in more.get("probes", []) if p["job"] == "blackbox-vip"]
+    if vips:
+        f = flow["entry"]
+        f["vip"] = [{"name": p["name"], "ok": p["ok"], "own": p["own"] == "true"} for p in vips]
+        for p in vips:
+            if not p["ok"] and p["own"] == "true":
+                _put(f, CRIT, f"{p['name']} 응답 없음 (사용자가 못 들어옴)")
+    for j in more.get("jobs", []):
+        if not j["late"]:
+            continue
+        node = (
+            "collector"
+            if j["name"].startswith("collector")
+            else ("backup" if j["name"] == "backup" else "backend")
+        )
+        _put(flow[node], WARN, f"{j['name']} 예정 시각에 안 돎 (마지막 {j['ago'] // 3600}시간 전)")
+
+
 def _put(f: dict, status: str, detail: str) -> None:
     if RANK[status] >= RANK[f["status"]]:
         f["detail"] = detail or f["detail"]
@@ -540,6 +570,7 @@ async def _refresh() -> dict:
         elif ops["backup_age_h"] is not None:
             age = ops["backup_age_h"]
             _put(flow["backup"], WARN if age > 26 else OK, f"{age:.0f}시간 전 성공")
+        _apply_more(flow, more)
         gws = [h for h in infra["hosts"] if h["name"].startswith("gw")]
         if gws:
             up = sum(1 for h in gws if h["up"] == 1)

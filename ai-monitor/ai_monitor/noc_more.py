@@ -17,6 +17,18 @@ from ai_monitor import incidents, ops_guard, prom
 from ai_monitor.config import get_settings
 
 SERVICES = ["user", "game", "price", "review", "event"]
+# Prometheus job → (관제 칸, 측정 도구 이름)
+EXPORTERS = {
+    "mariadb": ("mariadb", "mysqld-exporter"),
+    "mongodb": ("mongo", "mongodb-exporter"),
+    "kafka": ("kafka", "kafka-exporter"),
+    "kafka-connect": ("connect", "connect-exporter"),
+    "elasticsearch": ("es", "elasticsearch-exporter"),
+    "valkey": ("valkey", "valkey-exporter"),
+    "pushgateway": ("backup", "pushgateway"),
+    "alloy": ("loki", "alloy"),
+    "cadvisor": ("", "cadvisor"),
+}
 SVC_KO = {"user": "회원", "game": "게임", "price": "가격", "review": "리뷰", "event": "이벤트"}
 HIST = "http_request_duration_seconds_bucket{" + prom.USER_REQ + "}"
 
@@ -41,8 +53,30 @@ QUERIES = {
     "mysql_sql": "min(mysql_slave_status_slave_sql_running)",
     "mongo_ok": "count(mongodb_rs_members_health == 1)",
     "mongo_all": "count(mongodb_rs_members_health)",
+    # 바깥 확인(blackbox): 게이트웨이 · VIP · CI/CD
+    "probe_ok": 'probe_success{job=~"blackbox-.+"}',
+    "probe_ms": 'probe_duration_seconds{job=~"blackbox-.+"}',
+    "probe_cert": '(probe_ssl_earliest_cert_expiry{job=~"blackbox-.+"} - time()) / 86400',
+    # 측정 도구(exporter) — 죽으면 그 칸은 '모름' 이 된다
+    "exp_up": 'up{job=~"' + "|".join(EXPORTERS) + '"}',
+    # 정해진 작업 (platform.rules.yml jobs · replicas.rules.yml jobs-expected)
+    "job_last": "gamenuri:job_last_seen_timestamp",
+    "job_int": "gamenuri:job_interval_seconds",
+    # Kafka: 데이터를 받는 broker 수 (controller 전용 노드는 빼고)
+    "brokers": "max(kafka_brokers)",
+    "brokers_want": "max(gamenuri:kafka_brokers_expected)",
 }
-FAST_KEYS = {"svc_up", "svc_all", "svc_rps", "svc_err", "svc_p95", "lag"}  # 나머지는 30초에 한 번
+FAST_KEYS = {
+    "svc_up",
+    "svc_all",
+    "svc_rps",
+    "svc_err",
+    "svc_p95",
+    "lag",
+    "probe_ok",
+    "exp_up",
+    "brokers",
+}  # 나머지는 30초에 한 번
 SLOW_SEC = 30
 _slow: dict = {"at": 0.0, "m": {}}
 SLO_ERR = 0.005  # 오류 예산: 7일 5xx 비율 0.5% (platform.rules.yml 의 SLO 와 같음)
@@ -156,13 +190,77 @@ def _ops(m: dict) -> dict:
     }
 
 
+def _probes(m: dict) -> list[dict]:
+    ms = {r["metric"].get("instance"): float(r["value"][1]) for r in m.get("probe_ms") or []}
+    cert = {r["metric"].get("instance"): float(r["value"][1]) for r in m.get("probe_cert") or []}
+    out = []
+    for r in m.get("probe_ok") or []:
+        lb, inst = r["metric"], r["metric"].get("instance", "")
+        out.append(
+            {
+                "job": lb.get("job", ""),
+                "name": lb.get("name") or inst,
+                "target": inst,
+                "own": lb.get("own", ""),
+                "ok": float(r["value"][1]) == 1,
+                "ms": round(ms[inst] * 1000) if inst in ms else None,
+                "cert_days": round(cert[inst]) if inst in cert else None,
+            }
+        )
+    order = {"blackbox-vip": 0, "blackbox-https": 1, "blackbox-devops": 2}
+    return sorted(out, key=lambda p: (order.get(p["job"], 9), p["name"]))
+
+
+def _exporters(m: dict) -> list[dict]:
+    out = []
+    for r in m.get("exp_up") or []:
+        job = r["metric"].get("job", "")
+        node, name = EXPORTERS.get(job, ("", job))
+        out.append(
+            {
+                "job": job,
+                "name": name,
+                "node": node,
+                "instance": r["metric"].get("instance", ""),
+                "up": float(r["value"][1]) == 1,
+            }
+        )
+    return sorted(out, key=lambda e: (e["up"], e["name"], e["instance"]))
+
+
+def _jobs(m: dict) -> list[dict]:
+    last = _by(m.get("job_last"), "service")
+    now = time.time()
+    out = []
+    for name, sec in sorted(_by(m.get("job_int"), "service").items()):
+        ago = now - last[name] if name in last else None
+        out.append(
+            {
+                "name": name,
+                "interval": sec,
+                "ago": round(ago) if ago is not None else None,
+                "late": ago is not None and ago > sec * 1.5 + 900,
+            }
+        )
+    return out
+
+
 async def extras(gap: float | None) -> dict:
     slow = time.time() - _slow["at"] > SLOW_SEC
     m = await _query([k for k in QUERIES if slow or k in FAST_KEYS])
     if slow:
         _slow.update(at=time.time(), m={k: v for k, v in m.items() if k not in FAST_KEYS})
     m = {**_slow["m"], **m}
-    return {"services": _services(m), "pipeline": _pipeline(m, gap), "ai": _ai(), "ops": _ops(m)}
+    return {
+        "services": _services(m),
+        "pipeline": _pipeline(m, gap),
+        "ai": _ai(),
+        "ops": _ops(m),
+        "probes": _probes(m),
+        "exporters": _exporters(m),
+        "jobs": _jobs(m),
+        "kafka": {"brokers": _num(m.get("brokers")), "want": _num(m.get("brokers_want"))},
+    }
 
 
 # ── 인프라(노드) 탭 ────────────────────────────────────────────────

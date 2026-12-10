@@ -248,6 +248,23 @@ groups:
           summary: "사용자 입구 {{ $labels.instance }} 응답 없음 (HTTPS)"
           description: "게이트웨이 HAProxy · 인증서 · 뒤쪽 frontend 확인. 안에서는 멀쩡해도 사용자는 못 들어온다"
 
+      - alert: EntryVipDown
+        # 사용자가 실제로 들어오는 VIP (keepalived). own="true" = 이 환경(Swarm .243 · Single .244)의 입구
+        expr: probe_success{job="blackbox-vip", own="true"} == 0
+        for: 1m
+        labels: {severity: critical, service: haproxy}
+        annotations:
+          summary: "입구 VIP {{ $labels.name }} 응답 없음 (HTTPS)"
+          description: "gw 두 대는 살아 있어도 VIP 가 안 넘어갔을 수 있다: 두 gw 에서 ip -br a (VIP 가 어디 있나) · keepalived 로그"
+
+      - alert: DevopsServiceDown
+        expr: probe_success{job="blackbox-devops"} == 0
+        for: 5m
+        labels: {severity: warning, service: devops}
+        annotations:
+          summary: "CI/CD 서버 {{ $labels.name }} 응답 없음"
+          description: "devops VM(192.168.56.10)의 Gitea · Harbor. 서비스는 그대로 돌지만 배포 · 이미지 pull 이 안 된다"
+
       - alert: CertExpiringSoon
         expr: (probe_ssl_earliest_cert_expiry{job="blackbox-https"} - time()) / 86400 < 14
         for: 10m
@@ -308,6 +325,29 @@ groups:
 
   # 감시 시스템 자체 감시 — 늘 울린다. Alertmanager 가 1분마다 ai-monitor /heartbeat 로 보내고,
   # 끊기면(Prometheus · Alertmanager 가 죽음) ai-monitor 가 Slack 에 직접 알린다. 관제 화면 집계에서는 뺀다.
+  # 정해진 때만 도는 작업(수집기 8 · backend-alerts · backup): 예정 간격의 1.5배 + 15분이 지나도 안 돌았으면
+  # 실행 간격은 replicas.rules.yml 의 gamenuri:job_interval_seconds (gen_replicas.py 가 cron 에서 계산)
+  - name: jobs
+    interval: 1m
+    rules:
+      - record: gamenuri:job_last_seen_timestamp
+        expr: >-
+          max by (service) (
+            label_replace(last_over_time(container_last_seen{name=~".*(collector-|backup|backend-alerts|connect-apply).*"}[8d]),
+              "service", "$1", "name", "(?:gamenuri-[a-z]+-)?(collector-[a-z-]+?|backup|backend-alerts|connect-apply)(?:-run-[0-9a-f]+|-[0-9]+)?")
+            or
+            label_replace(last_over_time(container_last_seen{container_label_com_docker_swarm_service_name=~"gamenuri_(collector-.+|backup|backend-alerts|connect-apply)"}[8d]),
+              "service", "$1", "container_label_com_docker_swarm_service_name", "gamenuri_(.+)")
+          )
+
+      - alert: JobMissed
+        expr: (time() - gamenuri:job_last_seen_timestamp) > on (service) (gamenuri:job_interval_seconds * 1.5 + 900)
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "정해진 작업 {{ $labels.service }} 이 예정 시각에 안 돌았다 ({{ $value | humanizeDuration }} 전이 마지막)"
+          description: "실행 담당 호스트의 cron (run-job.sh) · docker service ps gamenuri_{{ $labels.service }} 확인"
+
   - name: meta
     rules:
       - alert: Watchdog

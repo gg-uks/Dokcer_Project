@@ -209,9 +209,9 @@
   .host h4 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
   .host h4 .dotl { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
   .host .role { color: var(--muted); font-size: 12px; } .host .up { position: absolute; top: 9px; right: 10px; font-size: 12px; color: var(--muted); }
-  .host .hb { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; align-items: center; font-size: 11px; margin: 3px 0; }
-  .host .hb .tr { height: 7px; background: rgba(255, 255, 255, .06); } .host .hb .tr i { display: block; height: 100%; background: var(--cyan); }
-  .host .hb.warn .tr i { background: var(--warn); } .host .hb.crit .tr i { background: var(--crit); }
+  .hb { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; align-items: center; font-size: 11px; margin: 3px 0; }
+  .hb .tr { height: 7px; background: rgba(255, 255, 255, .06); } .host .hb .tr i { display: block; height: 100%; background: var(--cyan); }
+  .hb.warn .tr i { background: var(--warn); } .hb.crit .tr i { background: var(--crit); }
   .host .chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
   .chip { font-size: 11px; padding: 1px 6px; border: 1px solid rgba(60, 240, 160, .45); color: #bff5dc; white-space: nowrap; }
   .chip.crit { border-color: var(--crit); background: rgba(255, 75, 92, .35); color: #fff; } .chip.warn { border-color: var(--warn); color: var(--warn); }
@@ -219,6 +219,8 @@
   .host.down { border-color: var(--crit); background: rgba(120, 20, 34, .55); animation: blink 1.1s steps(2) infinite; }
   .host.down h4 .dotl { background: var(--crit); box-shadow: 0 0 8px var(--crit); }
   .host.bad { border-color: var(--warn); }
+  .host.info { cursor: default; }
+  table.mini td { font-size: 12px; font-weight: 500; text-align: left; padding: 2px 4px; border-bottom: 1px solid rgba(34, 227, 208, .08); white-space: nowrap; }
 
   /* 장애 원인 상자 */
   .cause { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 4; background: rgba(40, 6, 14, .92); border: 1px solid var(--crit);
@@ -232,11 +234,17 @@
 
   /* 상세 창 */
   .drawer { position: absolute; top: 46px; right: 10px; bottom: 10px; width: min(440px, 60%); z-index: 6; overflow: auto;
-    background: rgba(2, 20, 26, .97); border: 1px solid var(--cyan); box-shadow: -8px 0 24px rgba(0, 0, 0, .5); padding: 12px 14px; }
+    background: #03161c; border: 1px solid var(--cyan); box-shadow: -8px 0 24px rgba(0, 0, 0, .5); padding: 12px 14px; }
   .drawer h3 { margin: 0 24px 2px 0; font-size: 18px; } .drawer .st { font-size: 13px; margin-bottom: 8px; }
   .drawer h4 { margin: 12px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid rgba(34, 227, 208, .2); padding-bottom: 2px; }
   .drawer ul { margin: 0; padding-left: 16px; font-size: 13px; line-height: 1.55; }
-  .drawer .x { position: absolute; top: 8px; right: 10px; background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .drawer .x { position: sticky; top: 0; float: right; z-index: 2; margin: -4px -6px 0 8px; font: inherit; font-size: 13px; font-weight: 700;
+    color: #021a1a; background: var(--cyan); border: 0; padding: 3px 10px; cursor: pointer; }
+  .drawer .x:hover { background: #7ff9ee; }
+  /* 스크롤은 되지만 옆의 스크롤 막대는 안 보이게 (관제 화면) */
+  .drawer, .cause, .cts, .infra, .ltable, .logs { scrollbar-width: none; }
+  .drawer::-webkit-scrollbar, .cause::-webkit-scrollbar, .cts::-webkit-scrollbar, .infra::-webkit-scrollbar,
+  .ltable::-webkit-scrollbar, .logs::-webkit-scrollbar { display: none; }
   .drawer .lg { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #cfeee9; white-space: pre-wrap; word-break: break-all; margin: 3px 0; padding: 3px 6px; background: rgba(255, 255, 255, .03); border-left: 2px solid var(--warn); }
   .drawer .lg.error { border-left-color: var(--crit); }
   .drawer .muted { color: var(--muted); font-size: 12px; }
@@ -896,6 +904,7 @@ function renderInfra(d) {
       + `<div class="role" style="margin-top:4px">컨테이너 ${cs.length}${bad ? ` <b class="c-crit">멈춤 ${bad}</b>` : ''}</div>`
       + `<div class="chips">${cs.map(chipOf).join('') || '<span class="muted">이 노드에서 확인된 컨테이너 없음</span>'}</div></div>`;
   });
+  cards.unshift(...infoCards(d));
   if (inf.unplaced.length) {
     cards.push(`<div class="host"><h4>배치 모름</h4><div class="role">로그에 노드 정보가 없는 컨테이너 (최근 3시간 로그 없음)</div>`
       + `<div class="chips">${inf.unplaced.map((n) => byName[n]).filter(Boolean).map(chipOf).join('')}</div></div>`);
@@ -903,6 +912,42 @@ function renderInfra(d) {
   $('v-infra').innerHTML = cards.join('') || '<p class="c-muted">노드 정보를 받지 못했습니다 (node-exporter 확인).</p>';
   $('v-infra').querySelectorAll('.host[data-host]').forEach((e) => { e.onclick = () => openHost(e.dataset.host); });
   $('v-infra').querySelectorAll('.chip').forEach((e) => { e.onclick = (ev) => { ev.stopPropagation(); openContainer(e.title.split(' ')[0]); }; });
+}
+
+// 인프라 탭 맨 앞 카드 3장: 바깥 확인(HTTPS) · 정해진 작업 · 측정 도구
+const every = (s) => s >= 604800 ? '매주' : s >= 86400 ? '매일' : s >= 3600 ? `${Math.round(s / 3600)}시간마다` : `${Math.round(s / 60)}분마다`;
+const agoTxt = (s) => s == null ? '기록 없음' : s < 3600 ? `${Math.max(1, Math.round(s / 60))}분 전` : s < 172800 ? `${Math.round(s / 3600)}시간 전` : `${Math.round(s / 86400)}일 전`;
+function infoCards(d) {
+  const out = [];
+  const P = d.probes || [];
+  if (P.length) {
+    // 다른 환경의 VIP(예: Swarm 에서 본 Single 입구)는 꺼져 있을 수 있어 경고로 치지 않음
+    const other = (p) => p.job === 'blackbox-vip' && p.own !== 'true';
+    const bad = P.filter((p) => !p.ok && !other(p)).length;
+    out.push(`<div class="host info ${bad ? 'bad' : ''}"><h4><span class="dotl" style="${bad ? 'background:var(--crit)' : ''}"></span>바깥에서 확인</h4>`
+      + `<div class="role">사용자 · 개발자가 들어오는 주소를 HTTPS 로 직접 확인</div><table class="mini">`
+      + P.map((p) => `<tr><td>${esc(p.name)}${p.own === 'true' ? ' <span class="muted">(이 환경)</span>' : ''}</td>`
+        + `<td class="${p.ok ? 'c-ok' : other(p) ? 'muted' : 'c-crit'}">${p.ok ? '정상' : other(p) ? '꺼짐 (다른 환경)' : '응답 없음'}</td><td>${p.ms == null ? '' : p.ms + 'ms'}</td>`
+        + `<td class="${p.cert_days != null && p.cert_days < 14 ? 'c-warn' : 'muted'}">${p.cert_days == null ? '' : `인증서 ${p.cert_days}일`}</td></tr>`).join('')
+      + '</table></div>');
+  }
+  const J = d.jobs || [];
+  if (J.length) {
+    const late = J.filter((j) => j.late).length;
+    out.push(`<div class="host info ${late ? 'bad' : ''}"><h4><span class="dotl" style="${late ? 'background:var(--warn)' : ''}"></span>정해진 작업 ${J.length}개</h4>`
+      + `<div class="role">수집기 · 백업 · 알림 메일 (호스트 cron → run-job.sh)</div><table class="mini">`
+      + J.map((j) => `<tr><td>${esc(j.name.replace('collector-', '수집 '))}</td><td class="muted">${every(j.interval)}</td>`
+        + `<td>${agoTxt(j.ago)}</td><td class="${j.late ? 'c-warn' : j.ago == null ? 'muted' : 'c-ok'}">${j.late ? '늦음' : j.ago == null ? '-' : '정상'}</td></tr>`).join('')
+      + '</table></div>');
+  }
+  const E = d.exporters || [];
+  if (E.length) {
+    const down = E.filter((e) => !e.up);
+    out.push(`<div class="host info ${down.length ? 'bad' : ''}"><h4><span class="dotl" style="${down.length ? 'background:var(--warn)' : ''}"></span>측정 도구 ${E.length - down.length}/${E.length}</h4>`
+      + '<div class="role">죽으면 그 구성요소의 상태를 알 수 없게 됨</div><div class="chips">'
+      + E.map((e) => `<span class="chip ${e.up ? '' : 'crit'}" title="${esc(e.instance)}">${esc(e.name)}</span>`).join('') + '</div></div>');
+  }
+  return out;
 }
 
 /* ── 장애 원인 상자 ── */
@@ -933,7 +978,7 @@ function openDrawer({ title, status, detail, why = [], rx = '', node = '', host 
   const cts = (d.containers || []).filter((c) => (names ? names.includes(c.name) : re && re.test(c.name)));
   const alerts = (d.alerts || []).filter((a) => re && (re.test(a.target) || why.some((w) => w.includes(a.name))));
   const lamp = { crit: 'c-crit', warn: 'c-warn', ok: 'c-ok', na: 'c-muted' }[status] || '';
-  dr.innerHTML = '<button class="x" title="닫기">×</button>'
+  dr.innerHTML = '<button class="x" title="닫기 (Esc)">닫기 ✕</button>'
     + `<h3>${esc(title)}</h3><div class="st"><b class="${lamp}">${ST_KO[status] || ''}</b> ${esc(detail || '')}</div>`
     + (host ? `<h4>노드 자원</h4>${host.up === 0 ? '<div class="c-crit">노드가 응답하지 않습니다. VM 이 꺼졌거나 네트워크가 끊겼는지 확인하세요.</div>'
       : pctBar('CPU', host.cpu) + pctBar('메모리', host.mem) + pctBar('디스크', host.disk) + `<div class="muted">켜진 지 ${dur(host.boot) || '-'}</div>`}` : '')
@@ -944,7 +989,8 @@ function openDrawer({ title, status, detail, why = [], rx = '', node = '', host 
       + `${c.nodes?.length ? ` <span class="muted">@ ${c.nodes.map(esc).join(', ')}</span>` : ''}</li>`).join('') || '<li class="muted">연결된 컨테이너 없음</li>'}</ul>`
     + '<h4>최근 1시간 오류 · 경고 로그</h4><div id="dr-logs" class="muted">불러오는 중</div>';
   dr.hidden = false;
-  dr.querySelector('.x').onclick = () => { dr.hidden = true; };
+  dr.querySelector('.x').onclick = closeDrawer;
+  dr.scrollTop = 0;
   const base = window.NOC_DATA_URL ? window.NOC_DATA_URL.replace(/\/data$/, '') : location.pathname.replace(/\/?$/, '');
   const svc = names ? names.map((n) => n.replace(/[^\w.-]/g, '')).join('|') : rx;
   const q = new URLSearchParams({ kind: 'bad', limit: '8', ...(svc ? { service: svc } : {}), ...(node ? { node } : {}) });
@@ -957,11 +1003,21 @@ function openDrawer({ title, status, detail, why = [], rx = '', node = '', host 
     $('dr-logs').className = '';
   }).catch(() => { if ($('dr-logs')) $('dr-logs').textContent = '로그를 받지 못했습니다.'; });
 }
+function closeDrawer() { $('drawer').hidden = true; drawerReq++; }
+// Esc 로 닫기 · 창 바깥을 누르면 닫기 (다른 블록을 누르면 그 블록 상세로 바뀜)
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('drawer').hidden) closeDrawer(); });
+document.addEventListener('click', (e) => {
+  const dr = $('drawer');
+  if (dr.hidden || dr.contains(e.target) || e.target.closest('.click, .host, .ct, .chip, .cause a')) return;
+  closeDrawer();
+});
+
 function openNode(id) {
   const f = (lastData?.flow || {})[id]; if (!f) return;
   const why = [];
   if (f.detail && f.status !== 'ok') why.push(f.detail);
   for (const x of lastData.findings || []) if (x.includes(f.label)) why.push(x);
+  for (const v of f.vip || []) why.push(`${v.name}${v.own ? ' (이 환경)' : ''}: ${v.ok ? '정상' : '응답 없음'}`);
   openDrawer({ title: f.label, status: f.boot != null ? 'ok' : f.status, detail: f.boot != null ? `부팅 중 ${f.boot}초` : `${f.sub}${f.count ? ` (${f.count})` : ''}`, why: [...new Set(why)], rx: f.rx });
 }
 function openGroup(g) {

@@ -159,3 +159,47 @@ groups:
     expr: vector(1)
     labels:
       service: valkey-exporter
+- name: jobs-expected
+  rules:
+  - record: gamenuri:job_interval_seconds
+    expr: vector(3600)
+    labels:
+      service: backend-alerts
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: backup
+  - record: gamenuri:job_interval_seconds
+    expr: vector(21600)
+    labels:
+      service: collector-danawa
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-igdb
+  - record: gamenuri:job_interval_seconds
+    expr: vector(604800)
+    labels:
+      service: collector-itad-history
+  - record: gamenuri:job_interval_seconds
+    expr: vector(21600)
+    labels:
+      service: collector-itad-price
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-steam-details
+  - record: gamenuri:job_interval_seconds
+    expr: vector(3600)
+    labels:
+      service: collector-steam-players
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-steam-review-summary
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-steam-reviews
+  - record: gamenuri:kafka_brokers_expected
+    expr: vector(3)

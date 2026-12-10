@@ -68,6 +68,28 @@ scrape_configs:
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: "blackbox-exporter:9115" }
 
+  - job_name: blackbox-vip                      # 사용자가 실제로 들어오는 VIP (keepalived) — 두 환경 다 본다
+    metrics_path: /probe
+    params: { module: [https_gamenuri] }
+    static_configs:                             # render.py 가 v2 주소로 (own="true" = 이 환경의 입구 → EntryVipDown)
+      - { targets: ["https://192.168.0.243/"], labels: { name: "Swarm 입구 VIP .243", own: "true" } }
+      - { targets: ["https://192.168.0.244/"], labels: { name: "Single 입구 VIP .244", own: "false" } }
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
+  - job_name: blackbox-devops                   # CI/CD (devops VM): Gitea · Harbor — 죽으면 배포 · 이미지 pull 불가
+    metrics_path: /probe
+    params: { module: [http_any] }
+    static_configs:
+      - { targets: ["https://192.168.56.10:3000/api/healthz"], labels: { name: "Gitea" } }
+      - { targets: ["https://192.168.56.10/api/v2.0/health"], labels: { name: "Harbor" } }
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
   - job_name: pushgateway                       # 백업 결과 (honor_labels: 작업이 붙인 라벨을 그대로)
     honor_labels: true
     static_configs: [{ targets: ["pushgateway:9091"] }]

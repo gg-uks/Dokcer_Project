@@ -30,6 +30,13 @@ NODES = {
     "gw-a": "192.168.56.126",
     "gw-b": "192.168.56.254",
 }
+# 사용자 입구 VIP (강의실 LAN · keepalived) — 1. 인프라 설계도
+VIPS = {"swarm": "192.168.0.243", "single": "192.168.0.244"}
+# devops VM 의 CI/CD — 바깥 확인(blackbox) 주소. 실제 포트 · 경로가 다르면 여기만 고친다
+DEVOPS_PROBES = {
+    "Gitea": "https://192.168.56.10:3000/api/healthz",
+    "Harbor": "https://192.168.56.10/api/v2.0/health",
+}
 PIN = {
     "kafka1": "data1",
     "kafka2": "data2",
@@ -242,6 +249,22 @@ def render(mode):
         if job["job_name"] == "blackbox-https":  # v2 게이트웨이 2대 (HAProxy)
             job["static_configs"] = [
                 {"targets": ["https://" + NODES[g] + "/" for g in ("gw-a", "gw-b")]}
+            ]
+        if job["job_name"] == "blackbox-vip":  # 두 입구 다 보되, 이 환경의 입구만 own="true" (경보)
+            own = "single" if compose else "swarm"
+            job["static_configs"] = [
+                {
+                    "targets": ["https://" + ip + "/"],
+                    "labels": {
+                        "name": ("Swarm" if k == "swarm" else "Single") + " 입구 VIP ." + ip.split(".")[-1],
+                        "own": str(k == own).lower(),
+                    },
+                }
+                for k, ip in VIPS.items()
+            ]
+        if job["job_name"] == "blackbox-devops":
+            job["static_configs"] = [
+                {"targets": [url], "labels": {"name": name}} for name, url in DEVOPS_PROBES.items()
             ]
         if compose and job["job_name"] == "cadvisor":
             job.pop("dns_sd_configs", None)

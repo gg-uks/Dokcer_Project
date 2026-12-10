@@ -88,3 +88,22 @@ def test_page_version_and_no_cache():
     assert len(v) == 10 and v == noc.page_version()
     r = TestClient(app).get("/noc")
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_apply_containers_counts_and_dead():
+    from ai_monitor import noc
+
+    flow = {
+        k: {"label": n, "sub": s, "status": "na", "detail": ""} for k, (n, s) in noc.NODES.items()
+    }
+    cts = [
+        {"name": "kafka1", "status": "ok", "running": 1, "want": 1, "note": ""},
+        {"name": "kafka2", "status": "crit", "running": 0, "want": 1, "note": "멈춤 2분 전"},
+        {"name": "kafka-connect", "status": "ok", "running": 1, "want": 1, "note": ""},
+        {"name": "collector-igdb", "status": "na", "running": 0, "want": None, "note": "대기"},
+    ]
+    noc._apply_containers(flow, cts)
+    assert flow["kafka"]["count"] == "1/2 실행" and flow["kafka"]["status"] == "warn"
+    assert "kafka2" in flow["kafka"]["detail"]
+    assert flow["connect"]["status"] == "ok"
+    assert flow["collector"]["status"] == "na" and flow["collector"]["count"] == "작업 1개 대기"

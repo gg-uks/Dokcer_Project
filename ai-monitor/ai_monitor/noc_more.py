@@ -165,6 +165,97 @@ async def extras(gap: float | None) -> dict:
     return {"services": _services(m), "pipeline": _pipeline(m, gap), "ai": _ai(), "ops": _ops(m)}
 
 
+# ── 인프라(노드) 탭 ────────────────────────────────────────────────
+
+HOST_Q = {
+    "up": 'up{job="node"}',
+    "cpu": '100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])))',
+    "mem": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
+    "disk": '100 * (1 - node_filesystem_avail_bytes{mountpoint="/"}'
+    ' / node_filesystem_size_bytes{mountpoint="/"})',
+    "boot": "time() - node_boot_time_seconds",
+}
+HOST_ROLE = [
+    (r"^gw", "게이트웨이 (HAProxy)"),
+    (r"^mgr", "Swarm 매니저"),
+    (r"^app", "앱 (웹 · API · 정제)"),
+    (r"^data", "데이터 (DB · Kafka · 검색)"),
+    (r"^(mon|ops)", "모니터링"),
+    (r"^backup", "백업 저장소"),
+    (r"^devops", "DevOps (CI · 레지스트리)"),
+    (r"^dev", "개발 VM (전부 한 대)"),
+]
+_place: dict = {"at": 0.0, "map": {}}  # 서비스 → 노드 (Loki 로그 라벨에서, 30초 캐시)
+
+
+async def _placement() -> dict[str, list[str]]:
+    """Alloy 가 로그에 붙이는 node 라벨로 서비스가 도는 노드를 알아낸다 (최근 3시간)."""
+    url = get_settings().loki_url
+    if not url or time.time() - _place["at"] < 30:
+        return _place["map"]
+    now = int(time.time())
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.get(
+                f"{url}/loki/api/v1/series",
+                params={
+                    "match[]": '{service=~".+", node=~".+"}',
+                    "start": now - 3 * 3600,
+                    "end": now,
+                },
+            )
+            r.raise_for_status()
+        out: dict[str, set[str]] = {}
+        for lb in r.json().get("data", []):
+            out.setdefault(lb.get("service", ""), set()).add(lb.get("node", ""))
+        _place.update(at=time.time(), map={k: sorted(v) for k, v in out.items()})
+    except Exception:  # noqa: BLE001 — 못 읽으면 지난 값 (또는 노드 1대면 전부 그 노드)
+        _place["at"] = time.time()
+    return _place["map"]
+
+
+async def infra(cts: list[dict]) -> dict:
+    """노드(VM)별 상태 · CPU · 메모리 · 디스크 · 그 노드에 뜬 컨테이너."""
+    async with httpx.AsyncClient() as client:
+
+        async def one(q: str) -> list[dict]:
+            try:
+                return await prom.instant(client, q)
+            except Exception:  # noqa: BLE001
+                return []
+
+        rows, place = await asyncio.gather(
+            asyncio.gather(*(one(q) for q in HOST_Q.values())), _placement()
+        )
+    m = dict(zip(HOST_Q, rows, strict=True))
+    vals = {k: _by(m[k], "instance") for k in ("cpu", "mem", "disk", "boot")}
+    hosts = []
+    for r in m["up"]:
+        name = r["metric"].get("instance", "?")
+        role = next((t for rx, t in HOST_ROLE if re.search(rx, name)), r["metric"].get("role", ""))
+        hosts.append(
+            {
+                "name": name,
+                "role": role,
+                "up": int(float(r["value"][1])),
+                **{k: (round(v[name], 1) if name in v else None) for k, v in vals.items()},
+                "containers": [],
+            }
+        )
+    hosts.sort(key=lambda h: re.sub(r"\d+", lambda x: x.group().zfill(4), h["name"]))
+    by = {h["name"]: h for h in hosts}
+    single = hosts[0]["name"] if len(hosts) == 1 else None
+    unplaced = []
+    for c in cts:
+        nodes = [n for n in place.get(c["name"], []) if n in by] or ([single] if single else [])
+        c["nodes"] = nodes
+        for n in nodes:
+            by[n]["containers"].append(c["name"])
+        if not nodes:
+            unplaced.append(c["name"])
+    return {"hosts": hosts, "unplaced": unplaced}
+
+
 # ── 로그 탭 ────────────────────────────────────────────────────────
 
 KINDS = {
@@ -245,10 +336,27 @@ def _access(stream: dict, text: str) -> dict:
     }
 
 
-async def logs(kind: str) -> dict:
-    """로그 탭: 1시간 집계 + 고른 종류의 최근 줄 60개 (3초 캐시)."""
+SAFE_RX = re.compile(r"^[A-Za-z0-9_.|()^$*+?\\-]{1,200}$")
+
+
+def _narrow(selector: str, service: str, node: str) -> str:
+    """{...} 안에 service · node 조건을 더한다 (상세 창: 그 구성요소 · 그 노드의 로그만)."""
+    extra = []
+    if service and SAFE_RX.match(service):
+        extra.append(f'service=~"{service}"')
+    if node and re.match(r"^[A-Za-z0-9_.-]{1,60}$", node):
+        extra.append(f'node="{node}"')
+    if not extra:
+        return selector
+    head, rest = selector.split("}", 1)
+    return head + ", " + ", ".join(extra) + "}" + rest
+
+
+async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) -> dict:
+    """로그 탭: 1시간 집계 + 고른 종류의 최근 줄 (3초 캐시). service · node 로 좁힐 수 있다."""
     kind = kind if kind in KINDS else "bad"
-    if (hit := _logs_cache.get(kind)) and time.time() - hit[0] < 3:
+    key = f"{kind}|{service}|{node}|{limit}"
+    if (hit := _logs_cache.get(key)) and time.time() - hit[0] < 3:
         return hit[1]
     url = get_settings().loki_url
     if not url:
@@ -278,9 +386,9 @@ async def logs(kind: str) -> dict:
                 r = await client.get(
                     f"{url}/loki/api/v1/query_range",
                     params={
-                        "query": KINDS[kind],
+                        "query": _narrow(KINDS[kind], service, node),
                         "start": f"{now - 3600}000000000",
-                        "limit": 60,
+                        "limit": min(max(limit, 1), 200),
                         "direction": "backward",
                     },
                 )
@@ -293,7 +401,7 @@ async def logs(kind: str) -> dict:
                 for ts, text in st["values"]
             ]
             rows.sort(key=lambda x: x[0], reverse=True)
-            return [_line(st, ts, text, kind) for ts, st, text in rows[:60]]
+            return [_line(st, ts, text, kind) for ts, st, text in rows[:limit]]
 
         results = await asyncio.gather(*(instant(q) for q in metric_q.values()), lines())
     agg = dict(zip(metric_q, results[:-1], strict=True))
@@ -315,5 +423,7 @@ async def logs(kind: str) -> dict:
     }
     out["err_svc"].sort(key=lambda x: -x["n"])
     out["ips"].sort(key=lambda x: -x["n"])
-    _logs_cache[kind] = (time.time(), out)
+    if len(_logs_cache) > 50:
+        _logs_cache.clear()
+    _logs_cache[key] = (time.time(), out)
     return out

@@ -411,7 +411,7 @@ services:
       - ../deploy/config/alloy/config.alloy:/etc/alloy/config.alloy:ro   # 운영과 같은 파일
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data          # 어디까지 읽었는지 (재시작해도 중복 안 됨)
-    environment: { ALLOY_ENV: dev }             # 로그 라벨 env="dev" (운영은 prod)
+    environment: { ALLOY_ENV: dev, ALLOY_NODE: dev-vm }   # 로그 라벨 env · node (운영은 prod · 노드 이름)
     ports: ["${ALLOY_PORT:-12345}:12345"]       # 수집 파이프라인 상태 화면
     depends_on: [loki]
     networks: [dev]

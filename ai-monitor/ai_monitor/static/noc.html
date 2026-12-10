@@ -67,7 +67,7 @@
   .tabs label { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--muted); display: flex; gap: 5px; align-items: center; cursor: pointer; }
   button:focus-visible, .tabs label:focus-within { outline: 2px solid var(--cyan); outline-offset: 2px; }
   .view { position: absolute; inset: 46px 10px 10px; }
-  .view[hidden] { display: none !important; }
+  .view[hidden], .cause[hidden], .drawer[hidden] { display: none !important; }
   /* 평면도: 상자를 불투명하게 (뒤로 지나가는 선이 이름을 가리지 않게) */
   #arch.flat .obj .f1 { fill: rgba(8, 58, 62, .96); } #arch.flat .obj.warn .f1 { fill: rgba(150, 96, 8, .96); }
   #arch.flat .obj.crit .f1 { fill: rgba(170, 30, 45, .96); } #arch.flat .obj.na .f1 { fill: rgba(52, 62, 64, .96); }
@@ -198,6 +198,49 @@
   .lv.error { background: var(--crit); color: #fff; } .lv.warn { background: var(--warn); color: #2a1d00; } .lv.info { background: rgba(34, 227, 208, .2); color: var(--cyan); }
   .code { font-weight: 800; } .code.s2 { color: var(--ok); } .code.s3 { color: var(--cyan); } .code.s4 { color: var(--warn); } .code.s5 { color: var(--crit); }
 
+  .click { cursor: pointer; }
+  .wire.mon { stroke: #b46bff; } .glow.mon { stroke: #b46bff; }
+  .ct.na { border-left-color: var(--na); opacity: .75; } .ct { cursor: pointer; }
+
+  /* 인프라(노드) 탭 */
+  .infra { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; align-content: start; }
+  .host { background: rgba(34, 227, 208, .05); border: 1px solid rgba(34, 227, 208, .35); padding: 8px 10px; cursor: pointer; position: relative; }
+  .host:hover, .ct:hover { border-color: var(--cyan); }
+  .host h4 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .host h4 .dotl { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .host .role { color: var(--muted); font-size: 12px; } .host .up { position: absolute; top: 9px; right: 10px; font-size: 12px; color: var(--muted); }
+  .host .hb { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; align-items: center; font-size: 11px; margin: 3px 0; }
+  .host .hb .tr { height: 7px; background: rgba(255, 255, 255, .06); } .host .hb .tr i { display: block; height: 100%; background: var(--cyan); }
+  .host .hb.warn .tr i { background: var(--warn); } .host .hb.crit .tr i { background: var(--crit); }
+  .host .chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+  .chip { font-size: 11px; padding: 1px 6px; border: 1px solid rgba(60, 240, 160, .45); color: #bff5dc; white-space: nowrap; }
+  .chip.crit { border-color: var(--crit); background: rgba(255, 75, 92, .35); color: #fff; } .chip.warn { border-color: var(--warn); color: var(--warn); }
+  .chip.na { border-color: var(--na); color: var(--muted); } .chip.boot { border-color: var(--boot); border-style: dashed; color: var(--boot); }
+  .host.down { border-color: var(--crit); background: rgba(120, 20, 34, .55); animation: blink 1.1s steps(2) infinite; }
+  .host.down h4 .dotl { background: var(--crit); box-shadow: 0 0 8px var(--crit); }
+  .host.bad { border-color: var(--warn); }
+
+  /* 장애 원인 상자 */
+  .cause { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 4; background: rgba(40, 6, 14, .92); border: 1px solid var(--crit);
+    padding: 8px 12px 10px; display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; gap: 14px; max-height: 40%; overflow: auto; }
+  .cause.warn { border-color: var(--warn); background: rgba(40, 26, 4, .92); }
+  .cause h5 { margin: 0 0 4px; font-size: 12px; color: #ffb3ba; } .cause.warn h5 { color: #ffd98a; }
+  .cause ul { margin: 0; padding-left: 16px; font-size: 13px; line-height: 1.5; } .cause li b { font-weight: 800; }
+  .cause .ai { font-size: 13px; line-height: 1.5; } .cause .ai em { font-style: normal; font-size: 11px; background: var(--open); color: #fff; padding: 0 5px; margin-right: 6px; }
+  .cause .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; }
+  .cause a { color: var(--cyan); cursor: pointer; text-decoration: underline; }
+
+  /* 상세 창 */
+  .drawer { position: absolute; top: 46px; right: 10px; bottom: 10px; width: min(440px, 60%); z-index: 6; overflow: auto;
+    background: rgba(2, 20, 26, .97); border: 1px solid var(--cyan); box-shadow: -8px 0 24px rgba(0, 0, 0, .5); padding: 12px 14px; }
+  .drawer h3 { margin: 0 24px 2px 0; font-size: 18px; } .drawer .st { font-size: 13px; margin-bottom: 8px; }
+  .drawer h4 { margin: 12px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid rgba(34, 227, 208, .2); padding-bottom: 2px; }
+  .drawer ul { margin: 0; padding-left: 16px; font-size: 13px; line-height: 1.55; }
+  .drawer .x { position: absolute; top: 8px; right: 10px; background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .drawer .lg { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #cfeee9; white-space: pre-wrap; word-break: break-all; margin: 3px 0; padding: 3px 6px; background: rgba(255, 255, 255, .03); border-left: 2px solid var(--warn); }
+  .drawer .lg.error { border-left-color: var(--crit); }
+  .drawer .muted { color: var(--muted); font-size: 12px; }
+
   .stale { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); background: var(--crit); padding: 8px 16px; font-weight: 700; display: none; z-index: 5; }
   body.stale-data .stale { display: block; }
   @keyframes run { to { stroke-dashoffset: -22; } }
@@ -262,6 +305,7 @@
         <span class="tabs" role="tablist">
           <button role="tab" id="tab-sum" aria-selected="true" aria-controls="v-sum">종합</button>
           <button role="tab" id="tab-arch" aria-selected="false" aria-controls="v-arch">아키텍처</button>
+          <button role="tab" id="tab-infra" aria-selected="false" aria-controls="v-infra">인프라 <span id="host-count"></span></button>
           <button role="tab" id="tab-cts" aria-selected="false" aria-controls="v-cts">전체 컨테이너 <span id="ct-count"></span></button>
           <button role="tab" id="tab-logs" aria-selected="false" aria-controls="v-logs">로그 <span id="log-count"></span></button>
           <label><input type="checkbox" id="rotate"> 20초마다 번갈아 보기</label>
@@ -273,7 +317,10 @@
         <div class="mode" id="arch-mode"><button data-mode="3d" aria-pressed="true">3D</button><button data-mode="flat" aria-pressed="false">평면도</button></div>
         <svg id="arch" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg>
       </div>
+      <div class="view infra" id="v-infra" role="tabpanel" hidden></div>
       <div class="view cts" id="v-cts" role="tabpanel" hidden></div>
+      <div class="cause" id="cause" hidden></div>
+      <aside class="drawer" id="drawer" hidden aria-label="상세"></aside>
       <div class="view logs" id="v-logs" role="tabpanel" hidden>
         <div class="lsum">
           <div><h4>최근 1시간 로그</h4><div class="big" id="l-levels"></div></div>
@@ -373,9 +420,9 @@ function cylinders(g, x, y, r, ry, h, n) {     // 화면 좌표 기준 DB 원통
 const GROUPS = [
   { id: '웹', t: 180, kind: 'bld', nodes: ['entry', 'front'], sub: '입구, 프론트' },
   { id: 'API', t: 236, kind: 'tower', nodes: ['backend'], sub: '백엔드' },
-  { id: '데이터', t: 304, kind: 'db', nodes: ['mariadb', 'mongo', 'valkey', 'es', 'monstache'], sub: 'DB, 캐시, 검색' },
+  { id: '데이터', t: 304, kind: 'db', nodes: ['mariadb', 'mongo', 'valkey', 'es', 'monstache', 'backup'], sub: 'DB, 캐시, 검색' },
   { id: '파이프라인', t: 0, kind: 'line', nodes: ['collector', 'kafka', 'refiner', 'connect'], sub: '수집, Kafka, 정제' },
-  { id: '모니터링', t: 90, kind: 'bld', nodes: [], sub: '감시, 경보' },
+  { id: '모니터링', t: 90, kind: 'bld', nodes: ['prometheus', 'alertmanager', 'aimon', 'grafana', 'loki'], sub: '감시, 경보' },
 ];
 const RC = [500, 292], RR = [330, 128];
 const gpos = (t) => [RC[0] + RR[0] * Math.cos((t * Math.PI) / 180), RC[1] + RR[1] * Math.sin((t * Math.PI) / 180)];
@@ -399,7 +446,8 @@ function buildSummary() {
   svgEl('rect', { class: 'bg', x: 366, y: 196, width: 268, height: 118, rx: 2 }, ov);
   for (const g of [...GROUPS].sort((a, b) => gpos(a.t)[1] - gpos(b.t)[1])) {
     const [x, y] = gpos(g.t);
-    const grp = svgEl('g', { class: 'obj na', id: `g-${g.id}` }, y < cy ? layer : null);
+    const grp = svgEl('g', { class: 'obj na click', id: `g-${g.id}` }, y < cy ? layer : null);
+    grp.onclick = () => openGroup(g);
     if (y >= cy) svg.appendChild(grp);            // 앞쪽 오브젝트는 가운데 표보다 위에
     svgEl('ellipse', { class: 'ped-side', cx: x, cy: y + 8, rx: 74, ry: 26 }, grp);
     svgEl('ellipse', { class: 'ped-top', cx: x, cy: y, rx: 74, ry: 26 }, grp);
@@ -410,6 +458,9 @@ function buildSummary() {
   }
 }
 function drawGroupBody(g, gdef, grow) {
+  const sig = `${g.getAttribute('class')}|${grow}`;
+  if (g.dataset.sig === sig) return;
+  g.dataset.sig = sig;
   const body = g.querySelector('.body'); body.innerHTML = '';
   const [x, y] = gpos(gdef.t);
   const P = projector(0.5, 0.55, 46, x, y - 4);
@@ -424,6 +475,7 @@ const NODES = {
   user: [0, 0], entry: [1.6, 0], front: [3.2, 0], backend: [4.8, 0],
   valkey: [6.4, -1.7], es: [8.0, 0], mariadb: [6.4, 2.0],
   collector: [0, 4], kafka: [1.6, 4], refiner: [3.2, 4], connect: [4.8, 4], mongo: [6.4, 4], monstache: [8.0, 4],
+  prometheus: [0, 6.4], alertmanager: [1.6, 6.4], aimon: [3.2, 6.4], grafana: [4.8, 6.4], loki: [6.4, 6.4], backup: [8.0, 6.4],
 };
 const HUB = new Set(['mariadb', 'es']);
 const WIRES = [
@@ -433,26 +485,29 @@ const WIRES = [
   ['data', 'collector', 'kafka'], ['data', 'kafka', 'refiner'], ['data', 'refiner', 'connect'],
   ['data', 'connect', 'mariadb', [[4.8, 4], [5.6, 4], [5.6, 2], [6.4, 2]]], ['data', 'connect', 'mongo'],
   ['data', 'mongo', 'monstache'], ['data', 'monstache', 'es', [[8, 4], [8, 0]]],
+  ['mon', 'prometheus', 'alertmanager'], ['mon', 'alertmanager', 'aimon'], ['mon', 'loki', 'grafana'],
 ];
-const SLAB = [-1, 9, -2.7, 5.1];
+const SLAB = [-1, 9, -2.7, 7.5];
 let PA;
 // 아키텍처 보기 방식: '3d' (비스듬히 내려다본 입체) · 'flat' (위에서 본 평면도)
 let archMode = '3d', PS = { x: 1, y: 1 };
 try { archMode = localStorage.getItem('noc-arch') === 'flat' ? 'flat' : '3d'; } catch (e) { /* 저장소를 못 쓰면 3D */ }
 if (location.hash === '#arch-flat') archMode = 'flat';
-const FLAT = [-0.85, 8.85, -2.35, 4.75];   // 평면도에 담을 범위 (이름표 자리 포함)
+const FLAT = [-0.85, 8.85, -2.35, 7.4];   // 평면도에 담을 범위 (이름표 자리 포함)
 
 function buildArch() {
   $('arch').classList.toggle('flat', archMode === 'flat');
   if (archMode === 'flat') return buildFlat();
   const svg = $('arch');
   // 화면에 꽉 차게 배율 맞춤
-  const raw = projector(0.22, 0.52, 1, 0, 0);
+  const XS = 1.4;   // 가로로 늘려 이름표가 겹치지 않게 (세로는 화면 높이에 맞춤)
+  const raw0 = projector(0.1, 0.72, 1, 0, 0), raw = (X, Y, Z = 0) => raw0(X * XS, Y, Z);
   const corners = [[SLAB[0], SLAB[2]], [SLAB[1], SLAB[2]], [SLAB[1], SLAB[3]], [SLAB[0], SLAB[3]]].map(([x, y]) => raw(x, y));
   const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
-  const S = Math.min(940 / (Math.max(...xs) - Math.min(...xs)), 400 / (Math.max(...ys) - Math.min(...ys)));
-  const ox = 500 - ((Math.max(...xs) + Math.min(...xs)) / 2) * S, oy = 92 - Math.min(...ys) * S;
-  PA = projector(0.22, 0.52, S, ox, oy);
+  const S = Math.min(960 / (Math.max(...xs) - Math.min(...xs)), 430 / (Math.max(...ys) - Math.min(...ys)));
+  const ox = 500 - ((Math.max(...xs) + Math.min(...xs)) / 2) * S, oy = 78 - Math.min(...ys) * S;
+  const pa0 = projector(0.1, 0.72, S, ox, oy);
+  PA = (X, Y, Z = 0) => pa0(X * XS, Y, Z);
   svg.innerHTML = '';
   const [x0, x1, y0, y1] = SLAB, T = 0.3;
   svgEl('polygon', { class: 'plat-side', points: pts([PA(x0, y1), PA(x1, y1), PA(x1, y1, -T), PA(x0, y1, -T)]) }, svg);
@@ -466,12 +521,13 @@ function buildArch() {
     svgEl('polyline', { class: `wire ${line}`, id: `w${i}`, points: p }, svg);
     svgEl('polyline', { class: 'dot', id: `d${i}`, points: p }, svg);
   });
-  const S1 = PA(1, 0)[0] - PA(0, 0)[0];
+  const S1 = (PA(1, 0)[0] - PA(0, 0)[0]) / XS;
   const blocks = svgEl('g', {}, svg), labels = svgEl('g', {}, svg);
   for (const id of Object.keys(NODES).sort((a, b) => PA(...NODES[a])[1] - PA(...NODES[b])[1])) {
     const [X, Y] = NODES[id], [sx, sy] = PA(X, Y);
-    const g = svgEl('g', { class: 'obj na', id: `n-${id}` }, blocks);
-    svgEl('ellipse', { class: 'ring', cx: sx, cy: sy, rx: S1 * 0.62, ry: S1 * 0.62 * 0.52 }, g);
+    const g = svgEl('g', { class: 'obj na click', id: `n-${id}` }, blocks);
+    g.onclick = () => openNode(id);
+    svgEl('ellipse', { class: 'ring', cx: sx, cy: sy, rx: S1 * 0.6, ry: S1 * 0.6 * 0.72 }, g);
     svgEl('g', { class: 'body' }, g);
     const t = svgEl('g', { class: 'obj na', id: `t-${id}` }, labels);
     svgEl('text', { class: 'lbl', 'text-anchor': 'middle', 'font-size': 15, x: sx }, t);
@@ -490,7 +546,7 @@ function buildFlat() {
   for (let x = Math.ceil(x0 / 0.4) * 0.4; x < x1; x += 0.4) svgEl('polyline', { class: 'grid-ln', points: pts([PA(x, y0), PA(x, y1)]) }, svg);
   for (let y = Math.ceil(y0 / 0.4) * 0.4; y < y1; y += 0.4) svgEl('polyline', { class: 'grid-ln', points: pts([PA(x0, y), PA(x1, y)]) }, svg);
   // 구역 이름 (요청 경로 · 데이터 경로)
-  for (const [t, y, c] of [['사용자 요청', -0.75, '#22e3d0'], ['데이터 수집과 저장', 3.3, '#f0a62e']]) {
+  for (const [t, y, c] of [['사용자 요청', -0.75, '#22e3d0'], ['데이터 수집과 저장', 3.3, '#f0a62e'], ['모니터링 · 운영', 5.7, '#b46bff']]) {
     const e = svgEl('text', { x: 30, y: PA(0, y)[1], 'font-size': 12, fill: c }, svg); e.textContent = t;
   }
   WIRES.forEach(([line, a, b, path], i) => {
@@ -502,7 +558,8 @@ function buildFlat() {
   const blocks = svgEl('g', {}, svg), labels = svgEl('g', {}, svg);
   for (const id of Object.keys(NODES)) {
     const [sx, sy] = PA(...NODES[id]);
-    const g = svgEl('g', { class: 'obj na', id: `n-${id}` }, blocks);
+    const g = svgEl('g', { class: 'obj na click', id: `n-${id}` }, blocks);
+    g.onclick = () => openNode(id);
     svgEl('rect', { class: 'ring', x: sx - 0.78 * PS.x, y: sy - 0.5 * PS.y, width: 1.56 * PS.x, height: 1.0 * PS.y, rx: 6 }, g);
     svgEl('g', { class: 'body' }, g);
     const t = svgEl('g', { class: 'obj na', id: `t-${id}` }, labels);
@@ -520,7 +577,7 @@ function drawFlatNode(g, id, f) {
   }
   const [lbl, sub] = $(`t-${id}`).querySelectorAll('text');
   lbl.textContent = f.label;
-  sub.textContent = f.boot != null ? `부팅 중 ${f.boot}초` : f.status === 'ok' || f.status === 'na' ? f.sub : (f.detail || f.sub);
+  sub.textContent = subText(f);
 }
 function setArchMode(m) {
   archMode = m;
@@ -530,18 +587,26 @@ function setArchMode(m) {
   if (lastData) render(lastData);
 }
 
+function subText(f) {
+  if (f.boot != null) return `부팅 중 ${f.boot}초`;
+  if (f.status === 'ok' || f.status === 'na') return f.count ? `${f.sub} (${f.count})` : f.sub;
+  return f.detail || f.sub;
+}
 function drawNode(g, id, f) {
+  const sig = [archMode, f.status, f.boot, f.label, subText(f)].join('|');
+  if (g.dataset.sig === sig) return;
+  g.dataset.sig = sig;
   if (archMode === 'flat') return drawFlatNode(g, id, f);
   const [X, Y] = NODES[id], a = HUB.has(id) ? 0.42 : 0.32;
   const grow = f.boot != null ? 0.15 + 0.85 * Math.min(1, f.boot / 60) : 1;
-  const h = (HUB.has(id) ? 0.95 : 0.75) * grow;
+  const h = (HUB.has(id) ? 0.7 : 0.55) * grow;
   const body = g.querySelector('.body'); body.innerHTML = '';
   const top = box(body, PA, X, Y, a, a, h, f.boot != null ? 0 : 3);
   const ty = Math.min(...top.map((p) => p[1]));
   const [lbl, sub] = $(`t-${id}`).querySelectorAll('text');
   lbl.setAttribute('y', ty - 24); sub.setAttribute('y', ty - 9);
   lbl.textContent = f.label;
-  sub.textContent = f.boot != null ? `부팅 중 ${f.boot}초` : f.status === 'ok' || f.status === 'na' ? f.sub : (f.detail || f.sub);
+  sub.textContent = subText(f);
 }
 
 /* ── 그 밖의 패널 ── */
@@ -703,6 +768,8 @@ function render(d) {
 
   });
   safe('컨테이너', () => renderContainers(cts));
+  safe('인프라', () => renderInfra(d));
+  safe('원인', () => renderCause(d));
 }
 
 /* ── 서비스 카드 · 데이터 수집 · AI 조치 · 운영 점검 ── */
@@ -806,6 +873,118 @@ function renderLogs(L) {
   if (!rows.length) $('l-body').innerHTML = `<tr><td colspan="8" class="c-muted">최근 1시간 ${L.kind === 'bad' ? '오류 · 경고 로그가 없습니다' : '로그가 없습니다'}.</td></tr>`;
 }
 
+/* ── 인프라(노드) 탭 ── */
+const pctBar = (label, v) => `<div class="hb ${v == null ? '' : v >= 90 ? 'crit' : v >= 75 ? 'warn' : ''}"><span>${label}</span>`
+  + `<span class="tr"><i style="width:${v ?? 0}%"></i></span><b>${v == null ? '-' : Math.round(v) + '%'}</b></div>`;
+function chipOf(c) {
+  const cls = c.boot != null ? 'boot' : c.status;
+  return `<span class="chip ${cls}" title="${esc(c.name)} ${esc(c.note || '')}">${esc(c.name)}${c.want > 1 ? ` ${c.running}/${c.want}` : ''}</span>`;
+}
+function renderInfra(d) {
+  const inf = d.infra || { hosts: [], unplaced: [] };
+  const byName = Object.fromEntries((d.containers || []).map((c) => [c.name, c]));
+  const down = inf.hosts.filter((h) => h.up === 0).length;
+  $('host-count').textContent = inf.hosts.length ? (down ? `${inf.hosts.length} (응답 없음 ${down})` : inf.hosts.length) : '';
+  const cards = inf.hosts.map((h) => {
+    const cs = h.containers.map((n) => byName[n]).filter(Boolean)
+      .sort((a, b) => (RANK[b.status] || 0) - (RANK[a.status] || 0) || a.name.localeCompare(b.name));
+    const bad = cs.filter((c) => c.status === 'crit').length;
+    return `<div class="host ${h.up === 0 ? 'down' : bad ? 'bad' : ''}" data-host="${esc(h.name)}">`
+      + `<h4><span class="dotl"></span>${esc(h.name)}</h4><div class="role">${esc(h.role)}</div>`
+      + `<span class="up">${h.up === 0 ? '<b class="c-crit">응답 없음</b>' : h.boot != null ? `켜진 지 ${dur(h.boot)}` : ''}</span>`
+      + (h.up === 0 ? '' : pctBar('CPU', h.cpu) + pctBar('메모리', h.mem) + pctBar('디스크', h.disk))
+      + `<div class="role" style="margin-top:4px">컨테이너 ${cs.length}${bad ? ` <b class="c-crit">멈춤 ${bad}</b>` : ''}</div>`
+      + `<div class="chips">${cs.map(chipOf).join('') || '<span class="muted">이 노드에서 확인된 컨테이너 없음</span>'}</div></div>`;
+  });
+  if (inf.unplaced.length) {
+    cards.push(`<div class="host"><h4>배치 모름</h4><div class="role">로그에 노드 정보가 없는 컨테이너 (최근 3시간 로그 없음)</div>`
+      + `<div class="chips">${inf.unplaced.map((n) => byName[n]).filter(Boolean).map(chipOf).join('')}</div></div>`);
+  }
+  $('v-infra').innerHTML = cards.join('') || '<p class="c-muted">노드 정보를 받지 못했습니다 (node-exporter 확인).</p>';
+  $('v-infra').querySelectorAll('.host[data-host]').forEach((e) => { e.onclick = () => openHost(e.dataset.host); });
+  $('v-infra').querySelectorAll('.chip').forEach((e) => { e.onclick = (ev) => { ev.stopPropagation(); openContainer(e.title.split(' ')[0]); }; });
+}
+
+/* ── 장애 원인 상자 ── */
+let causeHidden = '';
+function renderCause(d) {
+  const c = d.cause || {}, box = $('cause'), t = c.targets || [];
+  const key = t.map((x) => x.label + x.status).join('|');
+  if (!t.length || key === causeHidden) { box.hidden = true; return; }
+  box.hidden = false;
+  box.className = `cause ${t.some((x) => x.status === 'crit') ? '' : 'warn'}`;
+  const li = (xs) => xs.map((x) => `<li>${x}</li>`).join('');
+  box.innerHTML = '<button class="x" title="닫기 (상황이 바뀌면 다시 뜸)">×</button>'
+    + `<div><h5>무엇이 문제인가</h5><ul>${li(t.map((x) => `<a data-node="${esc(x.id)}">${esc(x.label)}</a>: ${esc(x.detail || (x.status === 'crit' ? '장애' : '주의'))}`))}</ul></div>`
+    + `<div><h5>근거 (자동 점검 · 경보)</h5><ul>${li([...(c.findings || []), ...(d.alerts || []).map((a) => `경보: ${a.name} (${a.target})`)].slice(0, 6).map(esc)) || '<li>추가 근거 없음</li>'}</ul></div>`
+    + `<div><h5>원인과 먼저 할 일</h5>`
+    + (c.ai ? `<div class="ai"><em>AI 추정</em>${esc(c.ai)} <span class="muted">(${esc(c.ai_since)} 시작한 장애)</span></div>` : '<div class="muted">AI 원인 분석은 장애 기록이 생기면 몇 초 뒤 채워집니다.</div>')
+    + `<ul style="margin-top:4px">${li([...(c.checks || []), ...(c.proposals || []).map((p) => `조치 제안: ${p} (슬랙 버튼)`)].map(esc))}</ul></div>`;
+  box.querySelector('.x').onclick = () => { causeHidden = key; box.hidden = true; };
+  box.querySelectorAll('a[data-node]').forEach((a) => { a.onclick = () => a.dataset.node && openNode(a.dataset.node); });
+}
+
+/* ── 상세 창: 구성요소 · 그룹 · 노드 · 컨테이너를 누르면 ── */
+const ST_KO = { crit: '장애', warn: '주의', ok: '정상', na: '측정 안 함' };
+let drawerReq = 0;
+function openDrawer({ title, status, detail, why = [], rx = '', node = '', host = null, names = null }) {
+  const d = lastData || {}, dr = $('drawer'), my = ++drawerReq;
+  const re = rx ? new RegExp(rx) : null;
+  const cts = (d.containers || []).filter((c) => (names ? names.includes(c.name) : re && re.test(c.name)));
+  const alerts = (d.alerts || []).filter((a) => re && (re.test(a.target) || why.some((w) => w.includes(a.name))));
+  const lamp = { crit: 'c-crit', warn: 'c-warn', ok: 'c-ok', na: 'c-muted' }[status] || '';
+  dr.innerHTML = '<button class="x" title="닫기">×</button>'
+    + `<h3>${esc(title)}</h3><div class="st"><b class="${lamp}">${ST_KO[status] || ''}</b> ${esc(detail || '')}</div>`
+    + (host ? `<h4>노드 자원</h4>${host.up === 0 ? '<div class="c-crit">노드가 응답하지 않습니다. VM 이 꺼졌거나 네트워크가 끊겼는지 확인하세요.</div>'
+      : pctBar('CPU', host.cpu) + pctBar('메모리', host.mem) + pctBar('디스크', host.disk) + `<div class="muted">켜진 지 ${dur(host.boot) || '-'}</div>`}` : '')
+    + `<h4>무엇 때문에</h4><ul>${[...why, ...alerts.map((a) => `경보 ${a.name} (${a.severity === 'critical' ? '장애' : '경고'}, 대상 ${a.target})`)]
+      .map((w) => `<li>${esc(w)}</li>`).join('') || '<li class="muted">지금 걸린 문제 없음</li>'}</ul>`
+    + `<h4>컨테이너 ${cts.length}개</h4><ul>${cts.map((c) => `<li><b class="${{ crit: 'c-crit', warn: 'c-warn' }[c.status] || ''}">${esc(c.name)}</b> `
+      + `${c.status === 'crit' ? esc(c.note) : c.boot != null ? `부팅 중 ${c.boot}초` : c.status === 'na' ? esc(c.note) : `CPU ${c.cpu ?? '-'}% · ${mb(c.mem)} · ${dur(c.uptime)}`}`
+      + `${c.nodes?.length ? ` <span class="muted">@ ${c.nodes.map(esc).join(', ')}</span>` : ''}</li>`).join('') || '<li class="muted">연결된 컨테이너 없음</li>'}</ul>`
+    + '<h4>최근 1시간 오류 · 경고 로그</h4><div id="dr-logs" class="muted">불러오는 중</div>';
+  dr.hidden = false;
+  dr.querySelector('.x').onclick = () => { dr.hidden = true; };
+  const base = window.NOC_DATA_URL ? window.NOC_DATA_URL.replace(/\/data$/, '') : location.pathname.replace(/\/?$/, '');
+  const svc = names ? names.map((n) => n.replace(/[^\w.-]/g, '')).join('|') : rx;
+  const q = new URLSearchParams({ kind: 'bad', limit: '8', ...(svc ? { service: svc } : {}), ...(node ? { node } : {}) });
+  if (!svc && !node) { $('dr-logs').textContent = '로그를 거를 기준이 없습니다.'; return; }
+  fetch(`${base}/logs?${q}`, { cache: 'no-store' }).then((r) => r.json()).then((L) => {
+    if (my !== drawerReq || !$('dr-logs')) return;
+    const rows = L.lines || [];
+    $('dr-logs').innerHTML = rows.length ? rows.map((r) => `<div class="lg ${r.level === 'error' ? 'error' : ''}">${r.t} ${esc(r.service)}  ${esc(r.text || `${r.method} ${r.path} → ${r.status}`)}</div>`).join('')
+      : (L.error ? esc(L.error) : '오류 · 경고 로그가 없습니다.');
+    $('dr-logs').className = '';
+  }).catch(() => { if ($('dr-logs')) $('dr-logs').textContent = '로그를 받지 못했습니다.'; });
+}
+function openNode(id) {
+  const f = (lastData?.flow || {})[id]; if (!f) return;
+  const why = [];
+  if (f.detail && f.status !== 'ok') why.push(f.detail);
+  for (const x of lastData.findings || []) if (x.includes(f.label)) why.push(x);
+  openDrawer({ title: f.label, status: f.boot != null ? 'ok' : f.status, detail: f.boot != null ? `부팅 중 ${f.boot}초` : `${f.sub}${f.count ? ` (${f.count})` : ''}`, why: [...new Set(why)], rx: f.rx });
+}
+function openGroup(g) {
+  const fl = lastData?.flow || {};
+  const nodes = g.nodes.map((n) => fl[n]).filter(Boolean);
+  const why = nodes.filter((f) => f.status === 'crit' || f.status === 'warn').map((f) => `${f.label}: ${f.detail || ST_KO[f.status]}`);
+  const st = nodes.reduce((w, f) => (RANK[f.status] > RANK[w] ? f.status : w), 'na');
+  openDrawer({ title: `${g.id} 그룹`, status: st, detail: nodes.map((f) => f.label).join(', '), why, rx: nodes.map((f) => f.rx).filter(Boolean).join('|') });
+}
+function openHost(name) {
+  const h = (lastData?.infra?.hosts || []).find((x) => x.name === name); if (!h) return;
+  const cts = (lastData.containers || []).filter((c) => h.containers.includes(c.name));
+  const why = cts.filter((c) => c.status === 'crit' || c.status === 'warn').map((c) => `${c.name}: ${c.note}`);
+  if (h.up === 0) why.unshift('노드 응답 없음 (node-exporter 수집 실패)');
+  for (const [k, v] of [['CPU', h.cpu], ['메모리', h.mem], ['디스크', h.disk]]) if (v >= 90) why.push(`${k} ${Math.round(v)}% (위험)`); else if (v >= 75) why.push(`${k} ${Math.round(v)}% (주의)`);
+  openDrawer({ title: `노드 ${h.name}`, status: h.up === 0 ? 'crit' : why.length ? 'warn' : 'ok', detail: h.role, why, node: h.name, host: h, names: h.containers });
+}
+function openContainer(name) {
+  const c = (lastData?.containers || []).find((x) => x.name === name); if (!c) return;
+  openDrawer({ title: c.name, status: c.boot != null ? 'ok' : c.status, detail: `${c.group} 그룹${c.nodes?.length ? `, 노드 ${c.nodes.join(', ')}` : ''}`,
+    why: c.status === 'crit' || c.status === 'warn' ? [c.note] : [], names: [c.name] });
+}
+
 const GROUP_ORDER = ['웹', 'API', '데이터', '파이프라인', '모니터링', '기타'];
 function renderContainers(list) {
   const by = {};
@@ -827,9 +1006,10 @@ function renderContainers(list) {
           + `<span class="r">${rep}</span><div class="m">${line}</div>${memPct != null ? `<div class="mb"><i style="width:${memPct}%"></i></div>` : ''}</div>`;
       }).join('') + '</div></section>';
   }).join('') || '<p class="c-muted">컨테이너 정보를 받지 못했습니다 (cAdvisor 확인).</p>';
+  $('v-cts').querySelectorAll('.ct').forEach((e) => { e.onclick = () => openContainer(e.querySelector('.n').textContent); });
 }
 
-const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-cts', 'v-cts'], ['tab-logs', 'v-logs']];
+const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-infra', 'v-infra'], ['tab-cts', 'v-cts'], ['tab-logs', 'v-logs']];
 function show(view) {
   for (const [tab, v] of VIEWS) { const on = v === view; $(tab).setAttribute('aria-selected', on); $(v).hidden = !on; }
   clearInterval(logTimer);
@@ -841,7 +1021,7 @@ $('rotate').onchange = (e) => {
   clearInterval(rot);
   if (e.target.checked) rot = setInterval(() => {
     const i = VIEWS.findIndex(([, v]) => !$(v).hidden);
-    show(VIEWS[(i + 1) % 3][1]);   // 로그 탭은 번갈아 보기에서 뺌
+    show(VIEWS[(i + 1) % 4][1]);   // 로그 탭은 번갈아 보기에서 뺌
   }, 20000);
 };
 const q = new URLSearchParams(location.search);
@@ -850,7 +1030,7 @@ for (const b of document.querySelectorAll('#arch-mode button')) {
   b.onclick = () => setArchMode(b.dataset.mode);
   b.setAttribute('aria-pressed', b.dataset.mode === archMode);
 }
-const HASH = { '#arch': 'v-arch', '#arch-flat': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#logs': 'v-logs' };
+const HASH = { '#infra': 'v-infra', '#arch': 'v-arch', '#arch-flat': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#logs': 'v-logs' };
 if (HASH[location.hash]) show(HASH[location.hash]);
 
 function tick() {

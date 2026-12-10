@@ -49,6 +49,44 @@ NODES = {
     "connect": ("Kafka Connect", "DB 로 저장"),
     "mongo": ("MongoDB", "원본 JSON · 리뷰"),
     "monstache": ("Monstache", "Mongo → ES"),
+    # 모니터링 · 운영 줄
+    "prometheus": ("Prometheus", "지표 · 경보 규칙"),
+    "alertmanager": ("Alertmanager", "경보 묶기 · 전달"),
+    "aimon": ("ai-monitor", "자동 점검 · 조치"),
+    "grafana": ("Grafana", "대시보드"),
+    "loki": ("Loki · Alloy", "로그 수집 · 저장"),
+    "backup": ("백업", "MariaDB · Mongo 매일"),
+}
+# 칸 → 컨테이너(서비스) 이름 규칙. 개수 · 멈춤 · 상세 창의 컨테이너 · 로그 필터에 쓴다
+NODE_RX = {
+    "entry": r"^haproxy",
+    "front": r"^(frontend\d*|gateway)$",
+    "backend": r"^(api|(user|game|price|review|event)-svc)$",
+    "mariadb": r"^mariadb(-pr|-re)?$",
+    "valkey": r"^valkey$",
+    "es": r"^elasticsearch$",
+    "collector": r"^collector",
+    "kafka": r"^kafka\d*$",
+    "refiner": r"^refiner$",
+    "connect": r"^(kafka-connect|connect)$",
+    "mongo": r"^(mongo|mongodb|mongodb-pr|mongo-se\d)$",
+    "monstache": r"^monstache$",
+    "prometheus": r"^prometheus$",
+    "alertmanager": r"^alertmanager$",
+    "aimon": r"^ai-monitor$",
+    "grafana": r"^grafana$",
+    "loki": r"^(loki|alloy)$",
+    "backup": r"^backup$",
+}
+# 정해진 때만 돌고 끝나는 작업 — 꺼져 있어도 '멈춤(장애)' 이 아니라 '대기'
+JOB_RX = r"^(collector|backup$|connect-apply$|backend-alerts$)"
+# Prometheus 가 직접 긁는 것 → job 이름
+MON_JOBS = {
+    "prometheus": "prometheus",
+    "alertmanager": "alertmanager",
+    "ai-monitor": "aimon",
+    "loki": "loki",
+    "alloy": "loki",
 }
 
 # 칸 → 그룹 (이벤트 현황 표의 줄)
@@ -62,6 +100,12 @@ NODE_GROUP = {
     "es": "데이터",
     "mongo": "데이터",
     "monstache": "데이터",
+    "backup": "데이터",
+    "prometheus": "모니터링",
+    "alertmanager": "모니터링",
+    "aimon": "모니터링",
+    "grafana": "모니터링",
+    "loki": "모니터링",
     "collector": "파이프라인",
     "kafka": "파이프라인",
     "refiner": "파이프라인",
@@ -72,6 +116,14 @@ BOOT_SEC = 90  # 컨테이너가 시작된 지 이만큼 안 됐으면 '부팅 �
 
 # 경보의 service · name 라벨 · 컨테이너 이름 → 흐름도 칸
 ALERT_NODE = [
+    ("prometheus", "prometheus"),
+    ("alertmanager", "alertmanager"),
+    ("ai-monitor", "aimon"),
+    ("aimonitor", "aimon"),
+    ("grafana", "grafana"),
+    ("loki", "loki"),
+    ("alloy", "loki"),
+    ("backup", "backup"),
     ("haproxy", "entry"),
     ("frontend", "front"),
     ("gateway", "front"),
@@ -112,6 +164,7 @@ QUERIES = {
     "containers": "count(time() - container_last_seen{name!=''} < 60)",
     "nodes": 'count(up{job="node"} == 1)',
     "alerts": 'ALERTS{alertstate="firing", alertname!="Watchdog"}',
+    "mon_up": 'min by (job) (up{job=~"prometheus|alertmanager|ai-monitor|loki|alloy"})',
     "starts": 'min by (name) (time() - container_start_time_seconds{name!=""})',
     "cpu": '100 * max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])))',
     "mem": "100 * max(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
@@ -204,8 +257,11 @@ async def containers() -> list[dict]:
         n = int(running.get(svc, 0))
         want = int(expected.get(name, 0)) or None
         age = up.get(svc)
-        if n == 0:
-            status, note = CRIT, f"멈춤 {int((now - seen.get(svc, now)) // 60)}분 전"
+        ago = int((now - seen.get(svc, now)) // 60)
+        if n == 0 and re.search(JOB_RX, name):
+            status, note = NA, f"대기 ({ago}분 전 실행)"
+        elif n == 0:
+            status, note = CRIT, f"멈춤 {ago}분 전"
         elif want and n < want:
             status, note = WARN, f"{n}/{want} 실행"
         else:
@@ -357,13 +413,86 @@ def _flow(d: diagnose.Diagnosis, m: dict) -> dict[str, dict]:
             f = flow[node]
             f["boot"] = min(f.get("boot", BOOT_SEC), round(age))
 
+    for r in m.get("mon_up") or []:
+        node = MON_JOBS.get(r["metric"].get("job", ""))
+        if node:
+            ok = float(r["value"][1]) == 1
+            put(node, OK if ok else CRIT, "동작 중" if ok else "지표 수집 안 됨 (up=0)")
+
     for a in m["alerts"] or []:
         lb = a["metric"]
         node = _node_of(" ".join(lb.get(k, "") for k in ("service", "name", "job")))
         if node:
             sev = CRIT if lb.get("severity") == "critical" else WARN
             put(node, sev, incidents.ALERT_KO.get(lb.get("alertname", ""), lb.get("alertname")))
+    for k, f in flow.items():
+        f["rx"] = NODE_RX.get(k, "")
     return flow
+
+
+def _apply_containers(flow: dict[str, dict], cts: list[dict]) -> None:
+    """칸마다 컨테이너 개수('실행 3/5')와, 멈춘 컨테이너가 있으면 그 이름을 상태에 반영."""
+    for node, rx in NODE_RX.items():
+        cs = [c for c in cts if re.search(rx, c["name"])]
+        if not cs:
+            continue
+        f = flow[node]
+        jobs = [c for c in cs if c["status"] == NA]
+        live = [c for c in cs if c not in jobs]
+        dead = [c["name"] for c in live if c["status"] == CRIT]
+        short = [c for c in live if c["status"] == WARN]
+        run = sum(c["running"] for c in live)
+        want = sum(c["want"] or max(c["running"], 1) for c in live)
+        f["count"] = f"{run}/{want} 실행" if live else f"작업 {len(jobs)}개 대기"
+        f["containers"] = [c["name"] for c in cs]
+        if dead and run == 0:
+            _put(f, CRIT, "멈춤: " + ", ".join(dead[:3]))
+        elif dead:
+            _put(f, WARN, f"{len(dead)}개 멈춤: " + ", ".join(dead[:3]))
+        elif short:
+            _put(f, WARN, ", ".join(f"{c['name']} {c['note']}" for c in short[:2]))
+        elif live:
+            _put(f, OK, "")
+        if (b := [c["boot"] for c in live if c.get("boot") is not None]) and "boot" not in f:
+            f["boot"] = min(b)
+
+
+def _put(f: dict, status: str, detail: str) -> None:
+    if RANK[status] >= RANK[f["status"]]:
+        f["detail"] = detail or f["detail"]
+    f["status"] = _worse(f["status"], status)
+
+
+def _cause(d: diagnose.Diagnosis, flow: dict, cts: list[dict], infra: dict) -> dict:
+    """장애일 때 화면에 띄울 '무엇이 · 근거 · 원인 · 먼저 볼 것'."""
+    targets = [
+        {"id": k, "label": f["label"], "status": f["status"], "detail": f.get("detail", "")}
+        for k, f in flow.items()
+        if f["status"] in (CRIT, WARN) and f.get("boot") is None
+    ]
+    targets.sort(key=lambda t: -RANK[t["status"]])
+    for h in infra.get("hosts", []):
+        if h["up"] == 0:
+            targets.insert(
+                0,
+                {
+                    "id": "",
+                    "label": f"노드 {h['name']}",
+                    "status": CRIT,
+                    "detail": "노드 응답 없음 (VM 꺼짐 · 네트워크 확인)",
+                },
+            )
+    ai = next(
+        (i for i in incidents.recent(20) if i["ended_at"] is None and i.get("ai_cause")), None
+    )
+    return {
+        "targets": targets[:6],
+        "findings": d.findings[:5],
+        "checks": d.checks[:3],
+        "proposals": [p.label for p in d.proposals][:3],
+        "ai": ai["ai_cause"] if ai else "",
+        "ai_since": incidents._ago(ai["started_at"]) if ai else "",
+    }
 
 
 async def data() -> dict:
@@ -398,12 +527,32 @@ async def _refresh() -> dict:
         (d, checked_at), m, cts, more = await asyncio.gather(
             _diagnosis(), _metrics(slow), containers(), noc_more.extras(None)
         )
+        infra = await noc_more.infra(cts)
         if slow:
             _slow.update(at=time.time(), m={k: m.get(k) for k in [*SLOW_KEYS, "series"]})
         m = {**_slow["m"], **m}
         more["pipeline"]["gap"] = _num(m.get("gap"))
         flow = _flow(d, m)
+        _apply_containers(flow, cts)
+        ops = more["ops"]
+        if ops["backup_ok"] == 0:
+            _put(flow["backup"], CRIT, "마지막 백업 실패")
+        elif ops["backup_age_h"] is not None:
+            age = ops["backup_age_h"]
+            _put(flow["backup"], WARN if age > 26 else OK, f"{age:.0f}시간 전 성공")
+        gws = [h for h in infra["hosts"] if h["name"].startswith("gw")]
+        if gws:
+            up = sum(1 for h in gws if h["up"] == 1)
+            flow["entry"]["count"] = f"게이트웨이 {up}/{len(gws)}"
+            if up < len(gws):
+                _put(
+                    flow["entry"],
+                    CRIT if up == 0 else WARN,
+                    f"게이트웨이 {len(gws) - up}대 응답 없음",
+                )
         level = max(RANK[f["status"]] for f in flow.values())
+        if any(h["up"] == 0 for h in infra["hosts"]):
+            level = max(level, RANK[CRIT])
         level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
         events = {g: {"crit": 0, "warn": 0, "open": 0} for g in GROUPS}
         for a in m["alerts"] or []:
@@ -463,6 +612,8 @@ async def _refresh() -> dict:
             "incidents": board,
             "checked_ago": round(time.time() - checked_at, 1),
             "heartbeat_age": round(ops_guard.heartbeat_age()),
+            "infra": infra,
+            "cause": _cause(d, flow, cts, infra),
             **more,
         }
         _cache.update(at=time.time(), data=out)

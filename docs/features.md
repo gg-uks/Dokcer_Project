@@ -49,7 +49,7 @@ HowLongToBeat가 아니라 **IGDB 자체 클리어 시간 데이터**(`game_time
 
 ## 기술·발표 과제 8개
 1. 3-Tier (Proxy → FE 2 → BE 2 → DB) — 완료
-2. API 30개 이상(47개: 구현 46 + 리뷰 검색 1개 명세만) + 기능·API 명세서
+2. API 30개 이상(47개 모두 구현: 리뷰 검색은 12/10 제외, 챗봇 `POST /api/chat` 포함) + 기능·API 명세서
 3. Monstache (MongoDB 게임·리뷰 → ES)
 4. ES vs MongoDB 벤치마크 (리뷰 키워드 추출 비교)
 5. 부하 테스트 (Locust)

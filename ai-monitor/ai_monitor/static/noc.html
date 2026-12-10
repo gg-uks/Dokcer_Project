@@ -68,6 +68,13 @@
   button:focus-visible, .tabs label:focus-within { outline: 2px solid var(--cyan); outline-offset: 2px; }
   .view { position: absolute; inset: 46px 10px 10px; }
   .view[hidden] { display: none !important; }
+  /* 평면도: 상자를 불투명하게 (뒤로 지나가는 선이 이름을 가리지 않게) */
+  #arch.flat .obj .f1 { fill: rgba(8, 58, 62, .96); } #arch.flat .obj.warn .f1 { fill: rgba(150, 96, 8, .96); }
+  #arch.flat .obj.crit .f1 { fill: rgba(170, 30, 45, .96); } #arch.flat .obj.na .f1 { fill: rgba(52, 62, 64, .96); }
+  #arch.flat .obj.booting .f1 { fill: rgba(8, 40, 60, .96); }
+  .mode { position: absolute; top: 0; right: 0; z-index: 2; display: flex; }
+  .mode button { font: inherit; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(2, 18, 22, .7); border: 1px solid var(--edge); padding: 3px 12px; cursor: pointer; }
+  .mode button[aria-pressed="true"] { color: #021a1a; background: var(--cyan); border-color: var(--cyan); }
   .view > svg { width: 100%; height: 100%; display: block; }
 
   /* 3D 오브젝트 색 (윗면 / 앞면 / 옆면) */
@@ -262,7 +269,10 @@
         <small id="updated">갱신 대기</small>
       </h2>
       <div class="view" id="v-sum" role="tabpanel"><svg id="sum" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg></div>
-      <div class="view" id="v-arch" role="tabpanel" hidden><svg id="arch" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="view" id="v-arch" role="tabpanel" hidden>
+        <div class="mode" id="arch-mode"><button data-mode="3d" aria-pressed="true">3D</button><button data-mode="flat" aria-pressed="false">평면도</button></div>
+        <svg id="arch" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
       <div class="view cts" id="v-cts" role="tabpanel" hidden></div>
       <div class="view logs" id="v-logs" role="tabpanel" hidden>
         <div class="lsum">
@@ -426,7 +436,15 @@ const WIRES = [
 ];
 const SLAB = [-1, 9, -2.7, 5.1];
 let PA;
+// 아키텍처 보기 방식: '3d' (비스듬히 내려다본 입체) · 'flat' (위에서 본 평면도)
+let archMode = '3d', PS = { x: 1, y: 1 };
+try { archMode = localStorage.getItem('noc-arch') === 'flat' ? 'flat' : '3d'; } catch (e) { /* 저장소를 못 쓰면 3D */ }
+if (location.hash === '#arch-flat') archMode = 'flat';
+const FLAT = [-0.85, 8.85, -2.35, 4.75];   // 평면도에 담을 범위 (이름표 자리 포함)
+
 function buildArch() {
+  $('arch').classList.toggle('flat', archMode === 'flat');
+  if (archMode === 'flat') return buildFlat();
   const svg = $('arch');
   // 화면에 꽉 차게 배율 맞춤
   const raw = projector(0.22, 0.52, 1, 0, 0);
@@ -460,7 +478,60 @@ function buildArch() {
     svgEl('text', { class: 'sub', 'text-anchor': 'middle', x: sx }, t);
   }
 }
+// 평면도: 가로 · 세로 배율을 따로 잡아 화면을 꽉 채우고, 블록은 높이 없는 상자(이름은 상자 안)
+function buildFlat() {
+  const svg = $('arch');
+  const [x0, x1, y0, y1] = FLAT;
+  PS = { x: 960 / (x1 - x0), y: 480 / (y1 - y0) };
+  const ox = 20 - x0 * PS.x, oy = 24 - y0 * PS.y;
+  PA = (X, Y) => [ox + X * PS.x, oy + Y * PS.y];
+  svg.innerHTML = '';
+  svgEl('rect', { class: 'plat-top', x: 20, y: 24, width: 960, height: 480, style: 'fill:rgba(34,227,208,.04)' }, svg);
+  for (let x = Math.ceil(x0 / 0.4) * 0.4; x < x1; x += 0.4) svgEl('polyline', { class: 'grid-ln', points: pts([PA(x, y0), PA(x, y1)]) }, svg);
+  for (let y = Math.ceil(y0 / 0.4) * 0.4; y < y1; y += 0.4) svgEl('polyline', { class: 'grid-ln', points: pts([PA(x0, y), PA(x1, y)]) }, svg);
+  // 구역 이름 (요청 경로 · 데이터 경로)
+  for (const [t, y, c] of [['사용자 요청', -0.75, '#22e3d0'], ['데이터 수집과 저장', 3.3, '#f0a62e']]) {
+    const e = svgEl('text', { x: 30, y: PA(0, y)[1], 'font-size': 12, fill: c }, svg); e.textContent = t;
+  }
+  WIRES.forEach(([line, a, b, path], i) => {
+    const p = pts((path || [NODES[a], NODES[b]]).map(([x, y]) => PA(x, y)));
+    svgEl('polyline', { class: `glow ${line}`, id: `gl${i}`, points: p }, svg);
+    svgEl('polyline', { class: `wire ${line}`, id: `w${i}`, points: p }, svg);
+    svgEl('polyline', { class: 'dot', id: `d${i}`, points: p }, svg);
+  });
+  const blocks = svgEl('g', {}, svg), labels = svgEl('g', {}, svg);
+  for (const id of Object.keys(NODES)) {
+    const [sx, sy] = PA(...NODES[id]);
+    const g = svgEl('g', { class: 'obj na', id: `n-${id}` }, blocks);
+    svgEl('rect', { class: 'ring', x: sx - 0.78 * PS.x, y: sy - 0.5 * PS.y, width: 1.56 * PS.x, height: 1.0 * PS.y, rx: 6 }, g);
+    svgEl('g', { class: 'body' }, g);
+    const t = svgEl('g', { class: 'obj na', id: `t-${id}` }, labels);
+    svgEl('text', { class: 'lbl', 'text-anchor': 'middle', 'font-size': 14, x: sx, y: sy + 5 }, t);
+    svgEl('text', { class: 'sub', 'text-anchor': 'middle', x: sx, y: sy + 0.5 * PS.y + 15 }, t);
+  }
+}
+function drawFlatNode(g, id, f) {
+  const [X, Y] = NODES[id], [sx, sy] = PA(X, Y), w = (HUB.has(id) ? 0.7 : 0.64) * PS.x, h = 0.36 * PS.y;
+  const body = g.querySelector('.body'); body.innerHTML = '';
+  svgEl('rect', { class: 'f1', x: sx - w, y: sy - h, width: 2 * w, height: 2 * h, rx: 3 }, body);
+  if (f.boot != null) {   // 부팅 중: 상자 아래에 차오르는 막대
+    const r = Math.min(1, f.boot / 60);
+    svgEl('rect', { x: sx - w, y: sy + h - 4, width: 2 * w * r, height: 4, fill: 'var(--boot)' }, body);
+  }
+  const [lbl, sub] = $(`t-${id}`).querySelectorAll('text');
+  lbl.textContent = f.label;
+  sub.textContent = f.boot != null ? `부팅 중 ${f.boot}초` : f.status === 'ok' || f.status === 'na' ? f.sub : (f.detail || f.sub);
+}
+function setArchMode(m) {
+  archMode = m;
+  try { localStorage.setItem('noc-arch', m); } catch (e) { /* 저장 못 해도 이번 화면은 바뀜 */ }
+  for (const b of document.querySelectorAll('#arch-mode button')) b.setAttribute('aria-pressed', b.dataset.mode === m);
+  buildArch();
+  if (lastData) render(lastData);
+}
+
 function drawNode(g, id, f) {
+  if (archMode === 'flat') return drawFlatNode(g, id, f);
   const [X, Y] = NODES[id], a = HUB.has(id) ? 0.42 : 0.32;
   const grow = f.boot != null ? 0.15 + 0.85 * Math.min(1, f.boot / 60) : 1;
   const h = (HUB.has(id) ? 0.95 : 0.75) * grow;
@@ -775,7 +846,11 @@ $('rotate').onchange = (e) => {
 };
 const q = new URLSearchParams(location.search);
 if (q.has('rotate')) { $('rotate').checked = true; $('rotate').onchange({ target: $('rotate') }); }
-const HASH = { '#arch': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#logs': 'v-logs' };
+for (const b of document.querySelectorAll('#arch-mode button')) {
+  b.onclick = () => setArchMode(b.dataset.mode);
+  b.setAttribute('aria-pressed', b.dataset.mode === archMode);
+}
+const HASH = { '#arch': 'v-arch', '#arch-flat': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#logs': 'v-logs' };
 if (HASH[location.hash]) show(HASH[location.hash]);
 
 function tick() {
@@ -794,7 +869,7 @@ async function poll() {
     pageVer = d.page || pageVer;
     render(d);
     const at = new Date(d.now);
-    $('updated').textContent = `갱신 ${at.toLocaleTimeString('ko-KR', { hour12: false })}`;
+    $('updated').textContent = `갱신 ${(isNaN(at) ? new Date() : at).toLocaleTimeString('ko-KR', { hour12: false })}`;
   } catch (e) { console.error('관제상황판 갱신 실패', e); }
   document.body.classList.toggle('stale-data', Date.now() - lastOk > 10000);
 }

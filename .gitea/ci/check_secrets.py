@@ -15,9 +15,10 @@ from __future__ import annotations
 import math
 import re
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 IGNORE_MARK = "secret-scan: ignore"
+ALLOWLIST_FILE = Path(__file__).with_name("secret-allowlist.txt")
 
 # 파일 이름만으로 막는 것 (.gitignore 를 우회해 git add -f 한 경우까지 잡는다)
 FORBIDDEN_NAMES = {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".secrets", "credentials.json"}
@@ -159,7 +160,14 @@ def check_path(path: str) -> str | None:
     return None
 
 
-def scan(diff: str) -> list[str]:
+def load_allowlist(path: Path = ALLOWLIST_FILE) -> set[str]:
+    if not path.exists():
+        return set()
+    lines = (ln.split("#", 1)[0].strip() for ln in path.read_text(encoding="utf-8").splitlines())
+    return {ln for ln in lines if ln}
+
+
+def scan(diff: str, allow: frozenset[str] | set[str] = frozenset()) -> list[str]:
     problems: list[str] = []
     path = ""
     lineno = 0
@@ -167,6 +175,8 @@ def scan(diff: str) -> list[str]:
         if raw.startswith("+++ "):
             target = raw[4:].strip()
             path = "" if target == "/dev/null" else target.removeprefix("b/")
+            if path in allow:
+                path = ""  # 허용 목록의 파일: 이 파일의 추가 내용은 보지 않는다
             if path:
                 why = check_path(path)
                 if why:
@@ -214,7 +224,7 @@ def main() -> int:
         print("사용: check_secrets.py <diff 파일>")
         return 2
     with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
-        problems = scan(f.read())
+        problems = scan(f.read(), load_allowlist())
     for p in problems:
         print(f"비밀 정보 의심: {p}")
     if problems:

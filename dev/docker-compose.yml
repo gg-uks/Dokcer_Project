@@ -475,6 +475,7 @@ services:
       LOKI_URL: http://loki:3100                 # ② 오류 로그를 Loki 에서 (Alloy 가 이미 가림 처리)
       # 관제상황판 전체 컨테이너: 이 dev compose 것만 (같은 VM 의 Swarm 시험 스택 제외)
       NOC_CONTAINER_FILTER: 'container_label_com_docker_compose_project="gamenuri-dev"'
+      NOC_LOG_FILTER: 'project="gamenuri-dev"'      # 관제 로그 탭도 이 compose 것만 (같은 VM 의 Swarm 시험 스택 로그 제외)
       RUNBOOK_BASE_URL: ${RUNBOOK_BASE_URL:-}    # Slack 경보에 대응 절차 링크
       MARIADB_READ_HOST: mariadb-re
       MARIADB_PORT: "3306"

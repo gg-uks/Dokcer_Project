@@ -47,7 +47,8 @@ QUERIES = {
     "backup_ok": "max(gamenuri_backup_last_run_success)",
     "backup_at": "max(gamenuri_backup_last_success_timestamp_seconds)",
     "cert_days": '(min(probe_ssl_earliest_cert_expiry{job="blackbox-https"}) - time()) / 86400',
-    "budget_err": "sum(increase(" + prom.REQ_5XX + "[7d])) / sum(increase(" + prom.REQ + "[7d]))",
+    "budget_err": "(sum(increase(" + prom.REQ_5XX + "[7d])) or vector(0))"
+    " / sum(increase(" + prom.REQ + "[7d]))",
     "mysql_ro": "max by (instance) (mysql_global_variables_read_only)",
     "mysql_io": "min(mysql_slave_status_slave_io_running)",
     "mysql_sql": "min(mysql_slave_status_slave_sql_running)",
@@ -437,8 +438,18 @@ def _access(stream: dict, text: str) -> dict:
 SAFE_RX = re.compile(r"^[A-Za-z0-9_.|()^$*+?\\-]{1,200}$")
 
 
+def _env(selector: str) -> str:
+    """NOC_LOG_FILTER (예: project="gamenuri-dev") 를 모든 로그 질의의 {...} 안에 더한다."""
+    f = get_settings().noc_log_filter.strip()
+    if not f:
+        return selector
+    head, rest = selector.split("}", 1)
+    return head + ", " + f + "}" + rest
+
+
 def _narrow(selector: str, service: str, node: str) -> str:
     """{...} 안에 service · node 조건을 더한다 (상세 창: 그 구성요소 · 그 노드의 로그만)."""
+    selector = _env(selector)
     extra = []
     if service and SAFE_RX.match(service):
         extra.append(f'service=~"{service}"')
@@ -448,6 +459,13 @@ def _narrow(selector: str, service: str, node: str) -> str:
         return selector
     head, rest = selector.split("}", 1)
     return head + ", " + ", ".join(extra) + "}" + rest
+
+
+def _env_metric(q: str) -> str:
+    """집계 질의 안의 첫 {...} 에 환경 필터를 더한다."""
+    i = q.find("{")
+    j = q.find("}", i)
+    return q if i < 0 or j < 0 else q[:i] + _env(q[i : j + 1]) + q[j + 1 :]
 
 
 async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) -> dict:
@@ -460,6 +478,8 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
     if not url:
         return {"error": "Loki 주소(LOKI_URL)가 설정되지 않았습니다."}
     now = int(time.time())
+    agg_hit = _logs_cache.get("agg")
+    fresh_agg = agg_hit and time.time() - agg_hit[0] < 30  # 1시간 집계는 무거워서 30초에 한 번
     metric_q = {
         "levels": 'sum by (level) (count_over_time({service=~".+"}[1h]))',
         "codes": 'sum by (status_class) (count_over_time({log_type="access"}[1h]))',
@@ -469,7 +489,8 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
         '{log_type="access"} | regexp `(?:"remote_addr":"|^)(?P<remote_addr>[0-9a-fA-F:.]{3,})`'
         " [1h])))",
     }
-    async with httpx.AsyncClient(timeout=10) as client:
+    metric_q = {k: _env_metric(q) for k, q in metric_q.items()}
+    async with httpx.AsyncClient(timeout=20) as client:
 
         async def instant(q: str) -> list[dict]:
             try:
@@ -501,7 +522,11 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
             rows.sort(key=lambda x: x[0], reverse=True)
             return [_line(st, ts, text, kind) for ts, st, text in rows[:limit]]
 
-        results = await asyncio.gather(*(instant(q) for q in metric_q.values()), lines())
+        if fresh_agg:
+            results = [*agg_hit[1], await lines()]
+        else:
+            results = await asyncio.gather(*(instant(q) for q in metric_q.values()), lines())
+            _logs_cache["agg"] = (time.time(), list(results[:-1]))
     agg = dict(zip(metric_q, results[:-1], strict=True))
     val = lambda r: round(float(r["value"][1]))  # noqa: E731
     levels: Counter[str] = Counter()
@@ -522,6 +547,9 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
     out["err_svc"].sort(key=lambda x: -x["n"])
     out["ips"].sort(key=lambda x: -x["n"])
     if len(_logs_cache) > 50:
+        keep = _logs_cache.get("agg")
         _logs_cache.clear()
+        if keep:
+            _logs_cache["agg"] = keep
     _logs_cache[key] = (time.time(), out)
     return out

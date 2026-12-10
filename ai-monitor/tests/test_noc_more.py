@@ -100,3 +100,14 @@ def test_infra_places_containers_by_log_node(monkeypatch):
     hosts = {h["name"]: h for h in out["hosts"]}
     assert hosts["app1"]["containers"] == ["user-svc"] and hosts["data3"]["up"] == 0
     assert out["unplaced"] == ["collector-igdb"] and cts[0]["nodes"] == ["app1"]
+
+
+def test_log_env_filter(monkeypatch):
+    s = noc_more.get_settings()
+    monkeypatch.setattr(s, "noc_log_filter", 'project="gamenuri-dev"')
+    q = noc_more._env_metric('sum by (service) (count_over_time({level="error"}[1h]))')
+    assert q == 'sum by (service) (count_over_time({level="error", project="gamenuri-dev"}[1h]))'
+    assert (
+        noc_more._narrow('{log_type="access"}', "", "")
+        == '{log_type="access", project="gamenuri-dev"}'
+    )

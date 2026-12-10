@@ -157,7 +157,9 @@ QUERIES = {
     "gap": 'max(mongodb_collstats_storageStats_count{collection="games"})'
     ' - max(elasticsearch_indices_docs_primary{index="games"})',
     "raw24h": 'sum(increase(kafka_topic_partition_current_offset{topic=~"raw\\\\..+"}[24h]))',
-    "avail": "1 - sum(increase(" + prom.REQ_5XX + "[7d])) / sum(increase(" + prom.REQ + "[7d]))",
+    # 5xx 가 한 번도 없으면 분자가 '없음' 이 되어 가용성이 빈칸 → or vector(0)
+    "avail": "1 - (sum(increase(" + prom.REQ_5XX + "[7d])) or vector(0))"
+    " / sum(increase(" + prom.REQ + "[7d]))",
     "rps": "sum(rate(" + prom.REQ + "[2m]))",
     "err": "(sum(rate(" + prom.REQ_5XX + "[2m])) or vector(0)) / sum(rate(" + prom.REQ + "[2m]))",
     "p95": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))",

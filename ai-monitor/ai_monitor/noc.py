@@ -255,7 +255,7 @@ async def containers() -> list[dict]:
     for svc in sorted(names):
         name = _short(svc)
         n = int(running.get(svc, 0))
-        want = int(expected.get(name, 0)) or None
+        want = (int(expected.get(name, 0)) or None) if swarm else None
         age = up.get(svc)
         ago = int((now - seen.get(svc, now)) // 60)
         if n == 0 and re.search(JOB_RX, name):
@@ -500,6 +500,9 @@ def _cause(d: diagnose.Diagnosis, flow: dict, cts: list[dict], infra: dict) -> d
         for k, f in flow.items()
         if f["status"] in (CRIT, WARN) and f.get("boot") is None
     ]
+    for i in d.resources:
+        if i.status in (CRIT, WARN):
+            targets.append({"id": "", "label": i.name, "status": i.status, "detail": i.summary})
     targets.sort(key=lambda t: -RANK[t["status"]])
     for h in infra.get("hosts", []):
         if h["up"] == 0:

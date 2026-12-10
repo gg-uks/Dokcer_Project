@@ -23,7 +23,7 @@ from app.db.models import (
     PriceCurrent,
     Tag,
 )
-from app.services import cards, chat_playtime, rankings, ratings, timing
+from app.services import cards, chat_games, chat_playtime, rankings, ratings, timing
 
 LIMIT = 5
 DAY_HOURS = rankings.SHORT_MAX_SEC / 3600  # '하루 안에 깨는': 짧은 게임 기준과 같게
@@ -52,6 +52,23 @@ PRICE_BAND = 0.2  # 비슷한 가격대: 기준 게임 현재가의 ±20%
 
 # 질문 속 단어 → IGDB 장르 이름
 GENRE_WORDS = {
+    # 긴 말을 먼저 본다 ('턴제전략'이 '전략'으로 읽히지 않게). 띄어쓰기는 지우고 비교한다
+    "턴제전략": "Turn-based strategy (TBS)",
+    "턴제": "Turn-based strategy (TBS)",
+    "tbs": "Turn-based strategy (TBS)",
+    "실시간전략": "Real Time Strategy (RTS)",
+    "rts": "Real Time Strategy (RTS)",
+    "포인트앤클릭": "Point-and-click",
+    "핵앤슬래시": "Hack and slash/Beat 'em up",
+    "핵슬": "Hack and slash/Beat 'em up",
+    "벨트스크롤": "Hack and slash/Beat 'em up",
+    "카드게임": "Card & Board Game",
+    "보드게임": "Card & Board Game",
+    "비주얼노벨": "Visual Novel",
+    "퀴즈": "Quiz/Trivia",
+    "아케이드": "Arcade",
+    "택티컬": "Tactical",
+    "moba": "MOBA",
     "rpg": "Role-playing (RPG)",
     "롤플레잉": "Role-playing (RPG)",
     "슈팅": "Shooter",
@@ -66,6 +83,7 @@ GENRE_WORDS = {
     "인디": "Indie",
     "액션": "액션",  # IGDB 장르에는 없어 태그로 찾는다 (TAG_GENRES)
     "로그라이크": "로그라이크",
+    "리듬": "리듬",  # 장르가 아니라 태그에 있다 (TAG_GENRES)
 }
 
 
@@ -128,7 +146,15 @@ TAG_WORDS = {
 }
 
 # 장르가 아니라 IGDB 태그에 있는 분류: 태그 이름 → 질문에서 쓰는 이름
-TAG_GENRES = {"Action": "액션", "roguelike": "로그라이크"}
+TAG_GENRES = {
+    "Action": "액션",
+    "roguelike": "로그라이크",
+    "music and rhythm": "리듬",
+    "rhythm game": "리듬",
+    "rhythm": "리듬",
+}
+# 태그만으로는 부정확해서(리듬 태그에 노벨·액션 게임이 섞임) 이 장르도 함께 있어야 한다
+TAG_GENRE_ALSO = {"리듬": "Music"}
 
 
 @dataclass(frozen=True)
@@ -152,6 +178,8 @@ class Request:
     min_hours: float | None = None  # 이 시간 이상 걸리는 게임
     upcoming: bool = False  # 다음에 할인할 게임 예상
     platform: str | None = None  # platforms 코드 (Switch2 등)
+    free: bool = False  # 0원인 무료 게임
+    name_contains: str | None = None  # 게임 이름에 이 글자가 들어감
 
 
 def parse_budget(question: str) -> tuple[int | None, bool]:
@@ -200,8 +228,31 @@ def parse_min_playtime(question: str) -> float | None:
 def is_ranking(question: str) -> bool:
     """기능 안내보다 추천을 먼저 해야 하는 질문."""
     return bool(
-        is_popular(question) or parse_sort(question) or parse_min_playtime(question) is not None
+        is_popular(question)
+        or parse_sort(question)
+        or parse_min_playtime(question) is not None
+        or name_term(question)
     )
+
+
+NAME_CONTAINS = re.compile(
+    r"(?:이름|제목|타이틀)(?:에|이)\s*['\"“”‘’]?(?P<term>[^\s'\"“”‘’]+?)['\"“”‘’]?\s*"
+    r"(?:이|가|을|를|라는|이라는|란|이란)?\s*(?:들어|포함|있는|붙은|쓰인|써진)"
+)
+
+
+def name_term(question: str) -> str | None:
+    """'이름에 배틀이 들어간 게임'처럼 게임 이름에 든 글자를 말하면 그 글자 (분류·장르가 아니다)."""
+    m = NAME_CONTAINS.search(question)
+    return m["term"] if m and len(m["term"]) >= 2 else None
+
+
+def is_free(question: str) -> bool:
+    """'무료 게임', '공짜로 할 수 있는'. '무료 게임 제외'는 반대 뜻이라 뺀다."""
+    q = "".join(question.split()).casefold()
+    if re.search(r"(무료|공짜)(게임|로)?(은|는)?(빼|제외|말고|아닌)", q):
+        return False
+    return any(w in q for w in ("무료", "공짜", "f2p", "freetoplay"))
 
 
 def parse_count(question: str) -> int:
@@ -241,9 +292,11 @@ def parse(question: str, has_game: bool) -> Request | None:
     hours = parse_hours(question)
     upcoming = is_upcoming(question)
     platform = parse_platform(question)
-    wants = wants or upcoming
+    free = is_free(question)
+    term = name_term(question)
+    wants = wants or upcoming or (free and "게임" in question) or term is not None
     # 게임 이름이 있으면 '비슷한' 게임을 찾을 때만 추천이다 ("OO 2만원 이하야?"는 가격 질문)
-    if has_game and not (similar or role):
+    if has_game and not (similar or role or term):
         return None
     compact = "".join(question.split())
     on_sale = any(w in compact for w in ("할인중", "할인하는", "세일중", "세일하는"))
@@ -252,11 +305,14 @@ def parse(question: str, has_game: bool) -> Request | None:
     )
     short = any(w in compact for w in ("짧게", "짧은"))
     lowered = question.casefold()
-    genre = next((g for w, g in GENRE_WORDS.items() if w in lowered), None)
-    filtered = budget is not None or hours is not None or on_sale or long_play or short
+    genre = next((g for w, g in GENRE_WORDS.items() if w in "".join(lowered.split())), None)
+    filtered = budget is not None or hours is not None or on_sale or long_play or short or free
     # "할인하는 RPG 알려줘"처럼 '게임' 대신 장르를 말하기도 한다
     day = hours == DAY_HOURS and "하루" in question
-    if not has_game and not (wants or day or (filtered and ("게임" in question or genre))):
+    named_genre = genre is not None and "게임" in question  # "리듬 게임 소개해줘"
+    if not has_game and not (
+        wants or day or named_genre or (filtered and ("게임" in question or genre))
+    ):
         return None
     price = similar and ("가격" in question or "값" in question)
     return Request(
@@ -280,6 +336,8 @@ def parse(question: str, has_game: bool) -> Request | None:
         min_hours=WEEK_HOURS[0] if week else None,
         upcoming=upcoming,
         platform=platform,
+        free=free,
+        name_contains=term,
     )
 
 
@@ -306,6 +364,7 @@ def recommend(db: Session, req: Request, base_id: int | None) -> tuple[str, list
         and not (req.popular or req.on_sale or req.long_play or req.short)
         and not (req.sort or req.online or req.min_playtime is not None)
         and not (req.keyword or req.min_hours is not None or req.upcoming or req.platform)
+        and not (req.free or req.name_contains)
     ):
         return EXAMPLES, []
 
@@ -368,7 +427,11 @@ def recommend(db: Session, req: Request, base_id: int | None) -> tuple[str, list
                 .where(Tag.name.in_(tags))
             )
         )
-        ids = [i for i in ids if i in tagged or req.genre in genres.get(i, set())]
+        also = TAG_GENRE_ALSO.get(req.genre)
+        if also:
+            ids = [i for i in ids if i in tagged and also in genres.get(i, set())]
+        else:
+            ids = [i for i in ids if i in tagged or req.genre in genres.get(i, set())]
         conditions.append(f"{req.genre} 장르")
     if req.keyword:
         tag_ids = set(
@@ -390,6 +453,19 @@ def recommend(db: Session, req: Request, base_id: int | None) -> tuple[str, list
         limit = req.budget - 1 if req.budget_strict else req.budget
         ids = [i for i in ids if i in prices and prices[i].price_krw <= limit]
         conditions.append(f"{req.budget:,}원 {'미만' if req.budget_strict else '이하'}")
+
+    if req.name_contains:
+        key = chat_games.squash(req.name_contains)
+        ids = [
+            i
+            for i in ids
+            if key in chat_games.squash(games[i].name or "")
+            or key in chat_games.squash(games[i].name_ko or "")
+        ]
+        conditions.append(f"이름에 '{req.name_contains}' 포함")
+    if req.free:
+        ids = [i for i in ids if i in prices and prices[i].price_krw == 0]
+        conditions.append("무료")
 
     clear_hours = {
         game_id: seconds / 3600

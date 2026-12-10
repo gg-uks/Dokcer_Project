@@ -28,6 +28,7 @@ from app.core.keys import CHAT_TTL_SECONDS, chat_intent_key, chat_key, chat_rate
 from app.db.models import Game, GameAlias, PriceHistory
 from app.services import (
     chat_games,
+    chat_guard,
     chat_guide,
     chat_intent,
     chat_recommend,
@@ -42,7 +43,7 @@ log = logging.getLogger(__name__)
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 PROMPT_VERSION = "13"
-INTENT_VERSION = "4"
+INTENT_VERSION = "5"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 RATE_WAIT_MAX = 5.0  # 무료 한도에 걸렸을 때 한 번에 기다리는 최대 초
 RATE_WAIT_DEFAULT = 5.0
@@ -505,6 +506,12 @@ def _by_intent(
     last_game: int | None = None,
     context: str = "",
 ) -> ChatOut:
+    if (term := chat_recommend.name_term(question)) and forced is None:
+        # '이름에 배틀이 들어간 게임'은 AI가 분류나 게임 이름으로 읽기 쉬워 규칙으로 바로 처리한다
+        answer, items = chat_recommend.recommend(
+            db, chat_recommend.Request(None, False, None, False, False, name_contains=term), None
+        )
+        return ChatOut(reply=answer, game_id=None, source="db", items=items)
     if intent.kind == "guide":
         guide = chat_guide.answer(question) or chat_guide.answer("기능")
         if guide:
@@ -567,5 +574,20 @@ def ask(
     context = _context(db, turns)
     intent = _interpret(question, s, context) if use_ai else None
     if intent is None:
-        return _by_rules(db, question, s, use_ai, forced, last_game)
-    return _by_intent(db, question, intent, s, forced, last_game, context)
+        out = _by_rules(db, question, s, use_ai, forced, last_game)
+    else:
+        out = _by_intent(db, question, intent, s, forced, last_game, context)
+    return _guarded(question, out)
+
+
+def _guarded(question: str, out: ChatOut) -> ChatOut:
+    """게임과 상관없는 질문이면 범위를 안내한다 (자료로 만든 답에는 한 줄만 덧붙인다)."""
+    answered = out.source != "none" and (
+        out.game_id is not None or bool(out.items) or out.link is not None
+    )
+    reply = chat_guard.apply(question, out.reply, answered)
+    if reply == out.reply:
+        return out
+    if not answered:
+        return ChatOut(reply=reply, game_id=None, source="none")
+    return out.model_copy(update={"reply": reply})

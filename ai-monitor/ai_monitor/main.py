@@ -323,6 +323,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(pipeline.loop()),  # ③ 데이터 파이프라인 이상 탐지
         asyncio.create_task(ops.capacity_loop()),  # ⑥ 주간 용량 보고
         asyncio.create_task(ops_guard.watchdog_loop()),  # Prometheus · Alertmanager 감시
+        asyncio.create_task(noc.refresh_loop()),  # 관제상황판을 보는 동안 1초마다 미리 만듦
     ]
     await slack_ui.start()
     yield

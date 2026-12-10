@@ -259,7 +259,7 @@
           <button role="tab" id="tab-logs" aria-selected="false" aria-controls="v-logs">로그 <span id="log-count"></span></button>
           <label><input type="checkbox" id="rotate"> 20초마다 번갈아 보기</label>
         </span>
-        <small>2초마다 갱신</small>
+        <small id="updated">갱신 대기</small>
       </h2>
       <div class="view" id="v-sum" role="tabpanel"><svg id="sum" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg></div>
       <div class="view" id="v-arch" role="tabpanel" hidden><svg id="arch" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg></div>
@@ -793,12 +793,15 @@ async function poll() {
     if (d.page && pageVer && d.page !== pageVer) { location.reload(); return; }
     pageVer = d.page || pageVer;
     render(d);
+    const at = new Date(d.now);
+    $('updated').textContent = `갱신 ${at.toLocaleTimeString('ko-KR', { hour12: false })}`;
   } catch (e) { console.error('관제상황판 갱신 실패', e); }
   document.body.classList.toggle('stale-data', Date.now() - lastOk > 10000);
 }
-buildSummary(); buildArch(); tick(); poll();
+// 응답을 받은 뒤 1초 쉬고 다시 (요청이 겹쳐 밀리지 않게)
+async function loop() { await poll(); setTimeout(loop, 1000); }
+buildSummary(); buildArch(); tick(); loop();
 setInterval(tick, 1000);
-setInterval(poll, 2000);
 </script>
 </body>
 </html>

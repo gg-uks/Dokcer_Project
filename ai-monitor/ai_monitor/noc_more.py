@@ -42,6 +42,9 @@ QUERIES = {
     "mongo_ok": "count(mongodb_rs_members_health == 1)",
     "mongo_all": "count(mongodb_rs_members_health)",
 }
+FAST_KEYS = {"svc_up", "svc_all", "svc_rps", "svc_err", "svc_p95", "lag"}  # 나머지는 30초에 한 번
+SLOW_SEC = 30
+_slow: dict = {"at": 0.0, "m": {}}
 SLO_ERR = 0.005  # 오류 예산: 7일 5xx 비율 0.5% (platform.rules.yml 의 SLO 와 같음)
 
 
@@ -64,7 +67,7 @@ def _by(rows: list[dict] | None, label: str) -> dict[str, float]:
     return out
 
 
-async def _query() -> dict[str, list[dict] | None]:
+async def _query(keys: list[str]) -> dict[str, list[dict] | None]:
     async with httpx.AsyncClient() as client:
 
         async def one(q: str) -> list[dict] | None:
@@ -73,8 +76,8 @@ async def _query() -> dict[str, list[dict] | None]:
             except Exception:  # noqa: BLE001 — 한 칸이 실패해도 화면은 그린다
                 return None
 
-        rows = await asyncio.gather(*(one(q) for q in QUERIES.values()))
-    return dict(zip(QUERIES, rows, strict=True))
+        rows = await asyncio.gather(*(one(QUERIES[k]) for k in keys))
+    return dict(zip(keys, rows, strict=True))
 
 
 def _services(m: dict) -> list[dict]:
@@ -154,7 +157,11 @@ def _ops(m: dict) -> dict:
 
 
 async def extras(gap: float | None) -> dict:
-    m = await _query()
+    slow = time.time() - _slow["at"] > SLOW_SEC
+    m = await _query([k for k in QUERIES if slow or k in FAST_KEYS])
+    if slow:
+        _slow.update(at=time.time(), m={k: v for k, v in m.items() if k not in FAST_KEYS})
+    m = {**_slow["m"], **m}
     return {"services": _services(m), "pipeline": _pipeline(m, gap), "ai": _ai(), "ops": _ops(m)}
 
 

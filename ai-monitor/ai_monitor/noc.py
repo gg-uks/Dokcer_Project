@@ -7,6 +7,7 @@ Grafana 와 같은 데이터(Prometheus · 자동 점검 · 장애 기록)를 �
 
 import asyncio
 import hashlib
+import logging
 import re
 import time
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from ai_monitor import diagnose, incidents, noc_more, ops_guard, prom, watch
 from ai_monitor.config import get_settings
 from ai_monitor.diagnose import CRIT, NA, OK, WARN
 
+log = logging.getLogger(__name__)
 PAGE = Path(__file__).parent / "static" / "noc.html"
 _page_ver: dict = {"mtime": None, "ver": ""}
 
@@ -116,6 +118,10 @@ QUERIES = {
     "disk": '100 * max(1 - node_filesystem_avail_bytes{mountpoint="/"}'
     ' / node_filesystem_size_bytes{mountpoint="/"})',
 }
+# 무거운 질의(7일 · 24시간 범위)와 1시간 그래프는 30초에 한 번만 — 나머지는 1초마다
+SLOW_KEYS = {"raw24h", "avail", "gap"}
+SLOW_SEC = 30
+FRESH_SEC = 3  # 자동 점검 결과를 이만큼까지만 재사용 (넘으면 화면용 점검을 뒤에서 다시)
 # 1시간 그래프 (1분 간격)
 SERIES = {
     "rps": "sum(rate(" + prom.REQ + "[2m]))",
@@ -224,6 +230,9 @@ async def containers() -> list[dict]:
 
 
 _cache: dict = {"at": 0.0, "data": None}
+_slow: dict = {"at": 0.0, "m": {}}
+_own: dict = {"d": None, "at": 0.0, "task": None}  # 화면용으로 직접 한 점검 결과
+_viewed: dict = {"at": 0.0}
 _lock = asyncio.Lock()
 
 
@@ -239,7 +248,10 @@ def _num(rows: list[dict] | None) -> float | None:
     return None if v != v else v  # NaN → 없음
 
 
-async def _metrics() -> dict[str, list[dict] | None]:
+async def _metrics(slow: bool) -> dict[str, list[dict] | None]:
+    """slow=False 면 가벼운 질의만 (무거운 것은 호출한 쪽이 30초 캐시에서 채운다)."""
+    queries = {k: q for k, q in QUERIES.items() if slow or k not in SLOW_KEYS}
+    series_q = SERIES if slow else {}
     async with httpx.AsyncClient() as client:
 
         async def one(q: str) -> list[dict] | None:
@@ -262,11 +274,12 @@ async def _metrics() -> dict[str, list[dict] | None]:
                 return []
 
         rows, lines = await asyncio.gather(
-            asyncio.gather(*(one(q) for q in QUERIES.values())),
-            asyncio.gather(*(series(q) for q in SERIES.values())),
+            asyncio.gather(*(one(q) for q in queries.values())),
+            asyncio.gather(*(series(q) for q in series_q.values())),
         )
-    out = dict(zip(QUERIES, rows, strict=True))
-    out["series"] = dict(zip(SERIES, lines, strict=True))
+    out = dict(zip(queries, rows, strict=True))
+    if slow:
+        out["series"] = dict(zip(series_q, lines, strict=True))
     return out
 
 
@@ -276,12 +289,22 @@ def _node_of(text: str) -> str | None:
 
 
 async def _diagnosis() -> tuple[diagnose.Diagnosis, float]:
-    """자동 점검의 마지막 결과 (없거나 20초 넘게 지났으면 지금 점검)."""
-    last = watch.last
-    if last["d"] is not None and time.time() - last["at"] < 20:
-        return last["d"], last["at"]
+    """자동 점검 · 화면용 점검 중 더 최근 결과 (둘 다 FRESH_SEC 넘게 지났으면 지금 점검)."""
+    best = max((watch.last, _own), key=lambda x: x["at"] if x["d"] is not None else -1)
+    if best["d"] is not None and time.time() - best["at"] < FRESH_SEC:
+        return best["d"], best["at"]
+    if best["d"] is None:  # 처음 한 번은 기다린다
+        await _own_check()
+        return _own["d"], _own["at"]
+    # 오래됐으면 뒤에서 다시 점검하고, 이번 화면은 기다리지 않고 있는 결과로 (지표는 바로 바뀜)
+    if _own.get("task") is None or _own["task"].done():
+        _own["task"] = asyncio.create_task(_own_check())
+    return best["d"], best["at"]
+
+
+async def _own_check() -> None:
     d = await diagnose.run()
-    return d, time.time()
+    _own.update(d=d, at=time.time())
 
 
 def _flow(d: diagnose.Diagnosis, m: dict) -> dict[str, dict]:
@@ -344,14 +367,41 @@ def _flow(d: diagnose.Diagnosis, m: dict) -> dict[str, dict]:
 
 
 async def data() -> dict:
-    """화면 한 장에 필요한 것 전부 (2초 캐시 — 여러 화면이 열려도 Prometheus 를 덜 두드림)."""
+    """화면 한 장에 필요한 것 전부.
+
+    화면이 열려 있는 동안은 refresh_loop 가 1초마다 미리 만들어 두므로 보통은 바로 돌려준다
+    (여러 화면이 열려도 Prometheus 는 한 번만 두드림).
+    """
+    _viewed["at"] = time.time()
+    if _cache["data"] and time.time() - _cache["at"] < 5:
+        return _cache["data"]
+    return await _refresh()
+
+
+async def refresh_loop() -> None:
+    """화면을 최근 60초 안에 누가 봤으면 1초마다 데이터를 새로 만든다 (아무도 안 보면 쉼)."""
+    while True:
+        started = time.time()
+        if started - _viewed["at"] < 60:
+            try:
+                await _refresh()
+            except Exception:  # noqa: BLE001 — 한 번 실패해도 다음 바퀴에서 다시
+                log.exception("관제상황판 데이터 만들기 실패")
+        await asyncio.sleep(max(0.2, 1.0 - (time.time() - started)))
+
+
+async def _refresh() -> dict:
     async with _lock:
-        if _cache["data"] and time.time() - _cache["at"] < 2:
+        if _cache["data"] and time.time() - _cache["at"] < 0.5:
             return _cache["data"]
+        slow = time.time() - _slow["at"] > SLOW_SEC
         (d, checked_at), m, cts, more = await asyncio.gather(
-            _diagnosis(), _metrics(), containers(), noc_more.extras(None)
+            _diagnosis(), _metrics(slow), containers(), noc_more.extras(None)
         )
-        more["pipeline"]["gap"] = _num(m["gap"])
+        if slow:
+            _slow.update(at=time.time(), m={k: m.get(k) for k in [*SLOW_KEYS, "series"]})
+        m = {**_slow["m"], **m}
+        more["pipeline"]["gap"] = _num(m.get("gap"))
         flow = _flow(d, m)
         level = max(RANK[f["status"]] for f in flow.values())
         level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
@@ -399,7 +449,7 @@ async def data() -> dict:
             "events": events,
             "containers": cts,
             "lines": lines_count,
-            "series": m["series"],
+            "series": m.get("series", {}),
             "usage": {"cpu": _num(m["cpu"]), "mem": _num(m["mem"]), "disk": _num(m["disk"])},
             "kpi": {
                 "avail": _num(m["avail"]),

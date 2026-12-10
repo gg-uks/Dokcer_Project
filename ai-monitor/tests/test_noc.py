@@ -21,7 +21,7 @@ def _fake(values: dict[str, float]):  # noqa: ANN202
 
 def test_page_served() -> None:
     html = asyncio.run(main.noc_page())
-    assert "겜<b>누리</b>" in html and "/data" in html
+    assert "겜누리 서비스 관제상황판" in html and "/data" in html
 
 
 def test_flow_marks_failed_station_and_alert(monkeypatch: pytest.MonkeyPatch) -> None:

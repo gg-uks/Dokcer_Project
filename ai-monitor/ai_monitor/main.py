@@ -352,14 +352,18 @@ async def alerts(req: Request) -> dict:
 
 
 @app.get("/noc", response_class=HTMLResponse, include_in_schema=False)
-async def noc_page() -> str:
-    """직접 만든 관제 화면 (겜누리 디자인). 데이터는 /noc/data 를 2초마다 읽는다."""
-    return noc.PAGE.read_text(encoding="utf-8")
+async def noc_page() -> HTMLResponse:
+    """직접 만든 관제 화면 (겜누리 디자인). 데이터는 /noc/data 를 2초마다 읽는다.
+
+    브라우저가 예전 화면을 들고 있지 않게 캐시하지 않는다.
+    새 배포는 /noc/data 의 page 값이 바뀌면 열린 화면이 알아서 새로고침한다.
+    """
+    return HTMLResponse(noc.PAGE.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/noc/data")
 async def noc_data() -> dict:
-    return await noc.data()
+    return {**await noc.data(), "page": noc.page_version()}
 
 
 @app.get("/noc/logs")

@@ -227,7 +227,7 @@ async def logs(kind: str) -> dict:
         "codes": 'sum by (status_class) (count_over_time({log_type="access"}[1h]))',
         "err_svc": 'topk(5, sum by (service) (count_over_time({level="error"}[1h])))',
         "ips": "topk(6, sum by (remote_addr) ("
-        'count_over_time({log_type="access"} | json remote_addr=\"remote_addr\" [1h])))',
+        'count_over_time({log_type="access"} | json remote_addr="remote_addr" [1h])))',
     }
     async with httpx.AsyncClient(timeout=10) as client:
 

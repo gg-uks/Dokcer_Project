@@ -20,7 +20,7 @@ def _fake(values: dict[str, float]):  # noqa: ANN202
 
 
 def test_page_served() -> None:
-    html = asyncio.run(main.noc_page())
+    html = asyncio.run(main.noc_page()).body.decode()
     assert "겜누리 서비스 관제상황판" in html and "/data" in html
 
 
@@ -77,3 +77,14 @@ def test_containers_marks_stopped_booting_and_short_names(monkeypatch: pytest.Mo
     assert cts["valkey"]["boot"] == 12 and cts["valkey"]["cpu"] == 3.1
     assert cts["grafana"]["status"] == OK and cts["grafana"]["boot"] is None
     assert cts["grafana"]["group"] == "모니터링"
+
+
+def test_page_version_and_no_cache():
+    from ai_monitor import noc
+    from ai_monitor.main import app
+    from fastapi.testclient import TestClient
+
+    v = noc.page_version()
+    assert len(v) == 10 and v == noc.page_version()
+    r = TestClient(app).get("/noc")
+    assert r.headers["cache-control"] == "no-store"

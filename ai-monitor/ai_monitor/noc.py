@@ -6,6 +6,7 @@ Grafana 와 같은 데이터(Prometheus · 자동 점검 · 장애 기록)를 �
 """
 
 import asyncio
+import hashlib
 import re
 import time
 from datetime import UTC, datetime
@@ -18,6 +19,17 @@ from ai_monitor.config import get_settings
 from ai_monitor.diagnose import CRIT, NA, OK, WARN
 
 PAGE = Path(__file__).parent / "static" / "noc.html"
+_page_ver: dict = {"mtime": None, "ver": ""}
+
+
+def page_version() -> str:
+    """화면 파일이 바뀌면 달라지는 짧은 값 — 열려 있는 화면이 보고 스스로 새로고침한다."""
+    mtime = PAGE.stat().st_mtime
+    if _page_ver["mtime"] != mtime:
+        _page_ver.update(mtime=mtime, ver=hashlib.sha1(PAGE.read_bytes()).hexdigest()[:10])
+    return _page_ver["ver"]
+
+
 RANK = {NA: 0, OK: 1, WARN: 2, CRIT: 3}
 
 # 흐름도 칸 (id, 이름, 설명) — 화면의 배치는 noc.html 이 정한다

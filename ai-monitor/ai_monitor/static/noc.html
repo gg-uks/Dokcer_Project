@@ -501,6 +501,11 @@ const pct = (v, d = 1) => v == null ? '-' : (v * 100).toFixed(d) + '%';
 const mb = (b) => b == null ? '-' : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)}GB` : `${Math.round(b / 1048576)}MB`;
 const dur = (s) => s == null ? '' : s < 120 ? `${Math.round(s)}초` : s < 7200 ? `${Math.round(s / 60)}분` : s < 172800 ? `${Math.round(s / 3600)}시간` : `${Math.round(s / 86400)}일`;
 
+// 화면 한 부분에서 오류가 나도 나머지는 계속 갱신 (오류는 콘솔에)
+function safe(name, fn) {
+  try { fn(); } catch (e) { console.error(`관제상황판 '${name}' 그리기 실패`, e); }
+}
+
 function render(d) {
   document.body.dataset.level = d.level;
   $('env').textContent = d.env === 'dev' ? '개발 환경' : d.env ? `${d.env} 환경` : '';
@@ -519,6 +524,7 @@ function render(d) {
   $('k-p95').className = k.p95 != null && k.p95 > 1 ? 'c-warn' : '';
   $('k-ct').textContent = k.containers == null ? '-' : Math.round(k.containers);
 
+  safe('종합', () => {
   // 종합: 그룹 상태 = 경보 · 흐름 노드 · 컨테이너 중 가장 나쁜 것
   let evTotal = { crit: 0, warn: 0, open: 0 };
   for (const g of GROUPS) {
@@ -556,6 +562,8 @@ function render(d) {
     tx(x + 11, 290 - h, v, { 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700 });
   });
 
+  });
+  safe('아키텍처', () => {
   // 아키텍처
   for (const [id, f] of Object.entries(d.flow)) {
     const g = $(`n-${id}`); if (!g) continue;
@@ -572,6 +580,8 @@ function render(d) {
     $(`gl${i}`).classList.toggle('off', cut || boot);
   });
 
+  });
+  safe('왼쪽', () => {
   // 왼쪽
   const s = d.series || {};
   area('ch-rps', s.rps || [], '#5ff5e6', '#0f6f70', (v) => v.toFixed(0));
@@ -586,6 +596,8 @@ function render(d) {
   $('lines').innerHTML = row('요청 경로', L.req) + row('데이터 경로', L.data)
     + row('전체', { up: L.req.up + L.data.up, down: L.req.down + L.data.down, na: L.req.na + L.data.na });
 
+  });
+  safe('오른쪽', () => {
   // 오른쪽
   const live = cts.filter((c) => c.cpu != null);
   const top = (list, val, fmt, max) => list.map((c) => `<div class="row"><span title="${esc(c.name)}">${esc(c.name)}</span>`
@@ -603,6 +615,8 @@ function render(d) {
   $('cyl').innerHTML = cylinder(u.cpu, 'CPU', '노드 최대') + cylinder(u.mem, '메모리', '노드 최대')
     + cylinder(u.disk, '디스크', '노드 최대') + cylinder(k.avail == null ? null : k.avail * 100, '가용성', '최근 7일', true);
 
+  });
+  safe('아래', () => {
   // 아래
   const cell = (v, cls) => `<td class="${v ? cls : 'zero'}">${v}</td>`;
   $('events').innerHTML = Object.entries(d.events).map(([g, e]) =>
@@ -615,7 +629,9 @@ function render(d) {
       + `<td>${dot(i.state === '처리 중' ? '#b46bff' : '#36d27f')}${esc(i.state)}</td></tr>`),
   ].slice(0, 6);
   $('log').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4" class="c-muted">기록된 이벤트가 없습니다.</td></tr>';
-  renderContainers(cts);
+
+  });
+  safe('컨테이너', () => renderContainers(cts));
 }
 
 /* ── 서비스 카드 · 데이터 수집 · AI 조치 · 운영 점검 ── */
@@ -766,14 +782,18 @@ function tick() {
   const n = new Date(), p = (v) => String(v).padStart(2, '0');
   $('clock').textContent = `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())} ${p(n.getHours())}:${p(n.getMinutes())}:${p(n.getSeconds())}`;
 }
-let lastOk = Date.now();
+let lastOk = Date.now(), pageVer = null;
 async function poll() {
   try {
     const r = await fetch(window.NOC_DATA_URL || location.pathname.replace(/\/?$/, '') + '/data', { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
-    render(await r.json());
+    const d = await r.json();
     lastOk = Date.now();
-  } catch (e) { /* 오래 못 받으면 아래에서 알림 */ }
+    // 서버에 새 화면이 배포되면 새로고침 없이 바로 새 화면으로
+    if (d.page && pageVer && d.page !== pageVer) { location.reload(); return; }
+    pageVer = d.page || pageVer;
+    render(d);
+  } catch (e) { console.error('관제상황판 갱신 실패', e); }
   document.body.classList.toggle('stale-data', Date.now() - lastOk > 10000);
 }
 buildSummary(); buildArch(); tick(); poll();

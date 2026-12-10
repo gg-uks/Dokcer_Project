@@ -27,6 +27,7 @@ from ai_monitor import (
     llm,
     logs,
     noc,
+    noc_more,
     ops,
     ops_guard,
     pipeline,
@@ -359,6 +360,12 @@ async def noc_page() -> str:
 @app.get("/noc/data")
 async def noc_data() -> dict:
     return await noc.data()
+
+
+@app.get("/noc/logs")
+async def noc_logs(kind: str = "bad") -> dict:
+    """관제상황판 로그 탭: kind = bad(오류 · 경고) · ok(정상) · access(접속 기록)."""
+    return await noc_more.logs(kind)
 
 
 @app.post("/heartbeat")

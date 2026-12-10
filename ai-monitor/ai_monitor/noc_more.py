@@ -1,0 +1,285 @@
+"""관제상황판에 더 보이는 것 — API 서비스별 · 데이터 수집 · AI 자동 조치 · 운영 점검 · 로그.
+
+/noc/data 에 services · pipeline · ai · ops 를 더하고, 로그 탭은 /noc/logs 가 따로 준다
+(로그는 Loki 를 읽어서 무거우니 로그 탭을 볼 때만 5초마다).
+"""
+
+import asyncio
+import json
+import re
+import time
+from collections import Counter
+from datetime import datetime
+
+import httpx
+
+from ai_monitor import incidents, ops_guard, prom
+from ai_monitor.config import get_settings
+
+SERVICES = ["user", "game", "price", "review", "event"]
+SVC_KO = {"user": "회원", "game": "게임", "price": "가격", "review": "리뷰", "event": "이벤트"}
+HIST = "http_request_duration_seconds_bucket{" + prom.USER_REQ + "}"
+
+QUERIES = {
+    # API 서비스별 (service 라벨: dev 는 정적 라벨, 운영은 tasks.<이름>-svc 에서 뽑음)
+    "svc_up": 'sum by (service) (up{job="backend"})',
+    "svc_all": 'count by (service) (up{job="backend"})',
+    "svc_rps": "sum by (service) (rate(" + prom.REQ + "[2m]))",
+    "svc_err": "sum by (service) (rate(" + prom.REQ_5XX + "[2m]))",
+    "svc_p95": "histogram_quantile(0.95, sum by (service, le) (rate(" + HIST + "[5m])))",
+    # 데이터 수집
+    "topics": "sum by (topic) (increase("
+    'kafka_topic_partition_current_offset{topic=~"raw\\\\..+"}[24h]))',
+    "lag": "sum by (consumergroup) (kafka_consumergroup_lag_sum)",
+    # 운영 점검
+    "backup_ok": "max(gamenuri_backup_last_run_success)",
+    "backup_at": "max(gamenuri_backup_last_success_timestamp_seconds)",
+    "cert_days": '(min(probe_ssl_earliest_cert_expiry{job="blackbox-https"}) - time()) / 86400',
+    "budget_err": "sum(increase(" + prom.REQ_5XX + "[7d])) / sum(increase(" + prom.REQ + "[7d]))",
+    "mysql_ro": "max by (instance) (mysql_global_variables_read_only)",
+    "mysql_io": "min(mysql_slave_status_slave_io_running)",
+    "mysql_sql": "min(mysql_slave_status_slave_sql_running)",
+    "mongo_ok": "count(mongodb_rs_members_health == 1)",
+    "mongo_all": "count(mongodb_rs_members_health)",
+}
+SLO_ERR = 0.005  # 오류 예산: 7일 5xx 비율 0.5% (platform.rules.yml 의 SLO 와 같음)
+
+
+def _num(rows: list[dict] | None) -> float | None:
+    try:
+        return float(rows[0]["value"][1]) if rows else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _by(rows: list[dict] | None, label: str) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for r in rows or []:
+        try:
+            v = float(r["value"][1])
+        except (KeyError, IndexError, TypeError, ValueError):
+            continue
+        if v == v:  # NaN 제외
+            out[r["metric"].get(label, "")] = v
+    return out
+
+
+async def _query() -> dict[str, list[dict] | None]:
+    async with httpx.AsyncClient() as client:
+
+        async def one(q: str) -> list[dict] | None:
+            try:
+                return await prom.instant(client, q)
+            except Exception:  # noqa: BLE001 — 한 칸이 실패해도 화면은 그린다
+                return None
+
+        rows = await asyncio.gather(*(one(q) for q in QUERIES.values()))
+    return dict(zip(QUERIES, rows, strict=True))
+
+
+def _services(m: dict) -> list[dict]:
+    up, total = _by(m["svc_up"], "service"), _by(m["svc_all"], "service")
+    rps, err, p95 = (_by(m[k], "service") for k in ("svc_rps", "svc_err", "svc_p95"))
+    out = []
+    for s in SERVICES:
+        r = rps.get(s)
+        out.append(
+            {
+                "id": s,
+                "name": f"{s}-svc",
+                "ko": SVC_KO[s],
+                "up": up.get(s),
+                "total": total.get(s),
+                "rps": r,
+                "err": (err.get(s, 0.0) / r) if r else (0.0 if r == 0 else None),
+                "p95": p95.get(s),
+            }
+        )
+    return out
+
+
+def _pipeline(m: dict, gap: float | None) -> dict:
+    topics = sorted(_by(m["topics"], "topic").items(), key=lambda kv: kv[0])
+    lag = _by(m["lag"], "consumergroup")
+    return {
+        "topics": [{"topic": t, "count": round(v)} for t, v in topics],
+        "lag": sum(lag.values()) if lag else None,
+        "lag_groups": [{"group": g, "lag": round(v)} for g, v in sorted(lag.items())],
+        "gap": gap,
+    }
+
+
+def _ai() -> dict:
+    """장애 기록에서: 오늘 장애 · 처리 중 · 평균 복구 · 첫 조치까지 걸린 시간 · 버튼 조치 수."""
+    items = incidents.recent(200)
+    now = time.time()
+    midnight = datetime.fromtimestamp(now, incidents.KST).replace(hour=0, minute=0, second=0)
+    today = [i for i in items if i["started_at"] >= midnight.timestamp()]
+    week = [i for i in items if i["started_at"] >= now - 7 * 86400]
+    closed = [i for i in week if i["ended_at"]]
+    first_act = []
+    for i in week:
+        acts = [e["t"] for e in i.get("events", []) if e.get("kind") == "조치"]
+        if acts:
+            first_act.append(min(acts) - i["started_at"])
+    buttons = sum(1 for i in week for e in i.get("events", []) if e.get("kind") == "조치")
+    avg = lambda xs: round(sum(xs) / len(xs), 1) if xs else None  # noqa: E731
+    return {
+        "today": len(today),
+        "open": sum(1 for i in items if i["ended_at"] is None),
+        "week": len(week),
+        "recover_sec": avg([i["ended_at"] - i["started_at"] for i in closed]),
+        "first_action_sec": avg(first_act),
+        "buttons": buttons,
+        "heartbeat_age": round(ops_guard.heartbeat_age()),
+    }
+
+
+def _ops(m: dict) -> dict:
+    err = _num(m["budget_err"])
+    ro = _by(m["mysql_ro"], "instance")
+    return {
+        "backup_ok": _num(m["backup_ok"]),
+        "backup_age_h": (time.time() - b) / 3600 if (b := _num(m["backup_at"])) else None,
+        "cert_days": _num(m["cert_days"]),
+        "budget_left": None if err is None else max(0.0, 1 - err / SLO_ERR),
+        "mysql": {
+            "primary": sum(1 for v in ro.values() if v == 0),
+            "replica": sum(1 for v in ro.values() if v == 1),
+            "io": _num(m["mysql_io"]),
+            "sql": _num(m["mysql_sql"]),
+        },
+        "mongo": {"ok": _num(m["mongo_ok"]), "all": _num(m["mongo_all"])},
+    }
+
+
+async def extras(gap: float | None) -> dict:
+    m = await _query()
+    return {"services": _services(m), "pipeline": _pipeline(m, gap), "ai": _ai(), "ops": _ops(m)}
+
+
+# ── 로그 탭 ────────────────────────────────────────────────────────
+
+KINDS = {
+    "bad": '{service=~".+", level=~"error|warn"}',
+    "ok": '{service=~".+", log_type!="access"} | level!~"error|warn"',
+    "access": '{log_type="access"}',
+}
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_logs_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _browser(ua: str) -> str:
+    ua = ua or ""
+    for key, name in (
+        ("Edg/", "Edge"),
+        ("Chrome/", "Chrome"),
+        ("Firefox/", "Firefox"),
+        ("Safari/", "Safari"),
+        ("curl/", "curl"),
+        ("python", "Python"),
+        ("locust", "Locust"),
+    ):
+        if key.lower() in ua.lower():
+            return name
+    return ua[:20] or "-"
+
+
+def _line(stream: dict, ts: str, text: str, kind: str) -> dict:
+    t = datetime.fromtimestamp(int(ts) / 1e9, incidents.KST).strftime("%H:%M:%S")
+    text = ANSI.sub("", text).strip()
+    row = {
+        "t": t,
+        "service": stream.get("service", "?"),
+        "level": stream.get("level") or "info",
+    }
+    if kind == "access" or stream.get("log_type") == "access":
+        try:
+            j = json.loads(text)
+        except ValueError:
+            j = {}
+        row.update(
+            access=True,
+            ip=j.get("remote_addr", ""),
+            method=j.get("method", stream.get("method", "")),
+            path=j.get("uri", "")[:80],
+            status=j.get("status", ""),
+            ms=round(float(j["request_time"]) * 1000) if j.get("request_time") else None,
+            browser=_browser(j.get("user_agent", "")),
+            text=text[:200] if not j else "",
+        )
+    else:
+        row["text"] = text[:300]
+    return row
+
+
+async def logs(kind: str) -> dict:
+    """로그 탭: 1시간 집계 + 고른 종류의 최근 줄 60개 (3초 캐시)."""
+    kind = kind if kind in KINDS else "bad"
+    if (hit := _logs_cache.get(kind)) and time.time() - hit[0] < 3:
+        return hit[1]
+    url = get_settings().loki_url
+    if not url:
+        return {"error": "Loki 주소(LOKI_URL)가 설정되지 않았습니다."}
+    now = int(time.time())
+    metric_q = {
+        "levels": 'sum by (level) (count_over_time({service=~".+"}[1h]))',
+        "codes": 'sum by (status_class) (count_over_time({log_type="access"}[1h]))',
+        "err_svc": 'topk(5, sum by (service) (count_over_time({level="error"}[1h])))',
+        "ips": "topk(6, sum by (remote_addr) ("
+        'count_over_time({log_type="access"} | json remote_addr=\"remote_addr\" [1h])))',
+    }
+    async with httpx.AsyncClient(timeout=10) as client:
+
+        async def instant(q: str) -> list[dict]:
+            try:
+                r = await client.get(f"{url}/loki/api/v1/query", params={"query": q})
+                r.raise_for_status()
+                return r.json()["data"]["result"]
+            except Exception:  # noqa: BLE001
+                return []
+
+        async def lines() -> list[dict] | str:
+            try:
+                r = await client.get(
+                    f"{url}/loki/api/v1/query_range",
+                    params={
+                        "query": KINDS[kind],
+                        "start": f"{now - 3600}000000000",
+                        "limit": 60,
+                        "direction": "backward",
+                    },
+                )
+                r.raise_for_status()
+            except Exception as e:  # noqa: BLE001
+                return f"Loki 조회 실패 ({type(e).__name__})"
+            rows = [
+                (ts, st["stream"], text)
+                for st in r.json()["data"]["result"]
+                for ts, text in st["values"]
+            ]
+            rows.sort(key=lambda x: x[0], reverse=True)
+            return [_line(st, ts, text, kind) for ts, st, text in rows[:60]]
+
+        results = await asyncio.gather(*(instant(q) for q in metric_q.values()), lines())
+    agg = dict(zip(metric_q, results[:-1], strict=True))
+    val = lambda r: round(float(r["value"][1]))  # noqa: E731
+    levels: Counter[str] = Counter()
+    for r in agg["levels"]:
+        lv = r["metric"].get("level") or "info"
+        levels["error" if lv == "error" else "warn" if lv == "warn" else "ok"] += val(r)
+    out = {
+        "kind": kind,
+        "levels": dict(levels),
+        "codes": {r["metric"].get("status_class", "?"): val(r) for r in agg["codes"]},
+        "err_svc": [
+            {"service": r["metric"].get("service", "?"), "n": val(r)} for r in agg["err_svc"]
+        ],
+        "ips": [{"ip": r["metric"].get("remote_addr", "?"), "n": val(r)} for r in agg["ips"]],
+        "lines": results[-1] if isinstance(results[-1], list) else [],
+        "error": results[-1] if isinstance(results[-1], str) else "",
+    }
+    out["err_svc"].sort(key=lambda x: -x["n"])
+    out["ips"].sort(key=lambda x: -x["n"])
+    _logs_cache[kind] = (time.time(), out)
+    return out

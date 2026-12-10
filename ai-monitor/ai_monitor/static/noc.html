@@ -131,7 +131,7 @@
   .log td .d { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
 
   /* 오른쪽 */
-  .top5 .row { display: grid; grid-template-columns: 130px 1fr 62px; gap: 10px; align-items: center; margin: 9px 0; font-size: 13px; }
+  .top5 .row { display: grid; grid-template-columns: 120px 1fr 58px; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
   .top5 .row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .top5 .row .tr { height: 12px; background: rgba(255, 255, 255, .05); border-left: 1px solid var(--faint); }
   .top5 .row .tr i { display: block; height: 100%; background: linear-gradient(90deg, #0f7f86, var(--cyan)); transition: width .8s; }
@@ -141,6 +141,55 @@
   .cyl > div { display: grid; grid-template-columns: 1fr 78px; align-items: center; background: var(--panel-in); border: 1px solid rgba(34, 227, 208, .2); padding: 6px 10px; }
   .cyl b { display: block; font-size: 14px; } .cyl small { color: var(--muted); font-size: 12px; }
   .cyl svg { width: 78px; height: 84px; }
+
+  /* API 서비스 카드 줄 */
+  .svcs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .svc { position: relative; padding: 8px 12px 8px 54px; min-height: 64px; }
+  .svc svg { position: absolute; left: 10px; top: 12px; width: 36px; height: 40px; }
+  .svc .nm { display: flex; justify-content: space-between; gap: 6px; font-weight: 800; font-size: 14px; white-space: nowrap; }
+  .svc .nm span { overflow: hidden; text-overflow: ellipsis; }
+  .svc .vals { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 0 12px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .svc .vals b { display: block; color: var(--text); font-size: 15px; }
+  .svc.crit { border-color: var(--crit); background-color: rgba(80, 14, 26, .6); } .svc.warn { border-color: var(--warn); }
+  .svc .rep { font-size: 12px; font-weight: 700; color: var(--ok); }
+  .svc.crit .rep { color: var(--crit); } .svc.warn .rep { color: var(--warn); }
+
+  /* 작은 수치 칸 */
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .stat { background: var(--panel-in); border: 1px solid rgba(34, 227, 208, .16); padding: 6px 10px; }
+  .stat small { display: block; color: var(--muted); font-size: 12px; } .stat b { font-size: 19px; font-weight: 800; }
+  .stat b i { font-style: normal; font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 2px; }
+  .stat.crit b { color: var(--crit); } .stat.warn b { color: var(--warn); } .stat.ok b { color: var(--ok); } .stat.na b { color: var(--faint); }
+  .topics { margin-top: 8px; font-size: 13px; }
+  .topics div { display: grid; grid-template-columns: 130px 1fr 60px; gap: 8px; align-items: center; margin: 4px 0; }
+  .topics .tr { height: 8px; background: rgba(255, 255, 255, .05); } .topics .tr i { display: block; height: 100%; background: var(--cyan); }
+  .topics .zero { color: var(--crit); } .topics b { text-align: right; font-weight: 600; }
+  .mini-tabs { display: flex; gap: 2px; } .mini-tabs button { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 1px solid var(--edge); padding: 1px 8px; cursor: pointer; }
+  .mini-tabs button[aria-pressed="true"] { color: #021a1a; background: var(--cyan); border-color: var(--cyan); }
+
+  /* 로그 탭 */
+  .logs { display: flex; flex-direction: column; gap: 8px; }
+  .lsum { display: grid; grid-template-columns: 1.1fr 1.2fr 1fr 1fr; gap: 8px; }
+  .lsum > div { background: var(--panel-in); border: 1px solid rgba(34, 227, 208, .16); padding: 6px 10px; min-height: 96px; }
+  .lsum h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .lsum .big { display: flex; gap: 14px; } .lsum .big b { display: block; font-size: 22px; font-weight: 800; } .lsum .big small { color: var(--muted); font-size: 12px; }
+  .bars div { display: grid; grid-template-columns: 34px 1fr 54px; gap: 6px; align-items: center; font-size: 12px; margin: 3px 0; }
+  .bars .tr { height: 9px; background: rgba(255, 255, 255, .05); } .bars .tr i { display: block; height: 100%; }
+  .bars b { text-align: right; font-weight: 600; }
+  .rank div { display: flex; justify-content: space-between; font-size: 12px; padding: 1px 0; } .rank span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lfilter { display: flex; gap: 4px; align-items: center; }
+  .lfilter button { font: inherit; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(2, 18, 22, .6); border: 1px solid var(--edge); padding: 3px 12px; cursor: pointer; }
+  .lfilter button[aria-pressed="true"] { color: #021a1a; background: var(--cyan); border-color: var(--cyan); }
+  .lfilter button.b[aria-pressed="true"] { background: var(--crit); border-color: var(--crit); color: #fff; }
+  .lfilter small { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .ltable { flex: 1; min-height: 0; overflow: auto; border: 1px solid rgba(34, 227, 208, .14); }
+  .ltable table td { font-size: 12px; font-weight: 500; text-align: left; padding: 4px 8px; white-space: nowrap; }
+  .ltable table th { position: sticky; top: 0; text-align: left; padding: 5px 8px; background: #06262c; }
+  .ltable td.tx { white-space: normal; word-break: break-all; font-family: ui-monospace, Consolas, monospace; color: #cfeee9; }
+  .ltable tr.error td { background: rgba(255, 75, 92, .1); } .ltable tr.warn td { background: rgba(255, 176, 32, .07); }
+  .lv { display: inline-block; min-width: 38px; text-align: center; font-weight: 700; font-size: 11px; padding: 0 4px; }
+  .lv.error { background: var(--crit); color: #fff; } .lv.warn { background: var(--warn); color: #2a1d00; } .lv.info { background: rgba(34, 227, 208, .2); color: var(--cyan); }
+  .code { font-weight: 800; } .code.s2 { color: var(--ok); } .code.s3 { color: var(--cyan); } .code.s4 { color: var(--warn); } .code.s5 { color: var(--crit); }
 
   .stale { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); background: var(--crit); padding: 8px 16px; font-weight: 700; display: none; z-index: 5; }
   body.stale-data .stale { display: block; }
@@ -173,6 +222,16 @@
       <div class="in"><div class="now" id="now-err">-</div><div class="frame"><svg id="ch-err" viewBox="0 0 400 150" preserveAspectRatio="none"></svg></div></div>
     </section>
     <section class="panel">
+      <h2>데이터 수집 현황 <small>최근 24시간</small></h2>
+      <div class="in">
+        <div class="stats">
+          <div class="stat" id="p-lag"><small>Kafka 밀린 메시지</small><b>-</b></div>
+          <div class="stat" id="p-gap"><small>Monstache 동기화 차이</small><b>-</b></div>
+        </div>
+        <div class="topics" id="p-topics"></div>
+      </div>
+    </section>
+    <section class="panel">
       <h2>구성요소 현황 <small id="checked"></small></h2>
       <div class="in">
         <table><thead><tr><th class="l">구분</th><th>정상</th><th>장애</th><th>측정 안 함</th><th>가용률</th></tr></thead><tbody id="lines"></tbody></table>
@@ -190,12 +249,14 @@
         <div><b id="k-ct">-</b><small>실행 중 컨테이너</small></div>
       </div>
     </section>
+    <div class="svcs" id="svcs"></div>
     <section class="panel scene">
       <h2>
         <span class="tabs" role="tablist">
           <button role="tab" id="tab-sum" aria-selected="true" aria-controls="v-sum">종합</button>
           <button role="tab" id="tab-arch" aria-selected="false" aria-controls="v-arch">아키텍처</button>
           <button role="tab" id="tab-cts" aria-selected="false" aria-controls="v-cts">전체 컨테이너 <span id="ct-count"></span></button>
+          <button role="tab" id="tab-logs" aria-selected="false" aria-controls="v-logs">로그 <span id="log-count"></span></button>
           <label><input type="checkbox" id="rotate"> 20초마다 번갈아 보기</label>
         </span>
         <small>2초마다 갱신</small>
@@ -203,17 +264,36 @@
       <div class="view" id="v-sum" role="tabpanel"><svg id="sum" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg></div>
       <div class="view" id="v-arch" role="tabpanel" hidden><svg id="arch" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg></div>
       <div class="view cts" id="v-cts" role="tabpanel" hidden></div>
+      <div class="view logs" id="v-logs" role="tabpanel" hidden>
+        <div class="lsum">
+          <div><h4>최근 1시간 로그</h4><div class="big" id="l-levels"></div></div>
+          <div><h4>접속 상태 코드 (1시간)</h4><div class="bars" id="l-codes"></div></div>
+          <div><h4>접속 IP 상위</h4><div class="rank" id="l-ips"></div></div>
+          <div><h4>오류 많은 서비스</h4><div class="rank" id="l-svc"></div></div>
+        </div>
+        <div class="lfilter">
+          <button class="b" data-kind="bad" aria-pressed="true">비정상 (오류 · 경고)</button>
+          <button data-kind="ok" aria-pressed="false">정상</button>
+          <button data-kind="access" aria-pressed="false">접속 기록</button>
+          <small id="l-note">최근 60줄, 5초마다 갱신</small>
+        </div>
+        <div class="ltable"><table><thead id="l-head"></thead><tbody id="l-body"></tbody></table></div>
+      </div>
     </section>
   </div>
 
   <div class="col">
-    <section class="panel top5" style="flex:1">
-      <h2>컨테이너 CPU 상위 5 <small>%</small></h2>
-      <div class="in" id="top-cpu"></div>
+    <section class="panel">
+      <h2>AI 자동 조치 <small>최근 7일</small></h2>
+      <div class="in stats" id="ai"></div>
     </section>
-    <section class="panel top5 mem" style="flex:1">
-      <h2>컨테이너 메모리 상위 5 <small>MB</small></h2>
-      <div class="in" id="top-mem"></div>
+    <section class="panel">
+      <h2>운영 점검</h2>
+      <div class="in stats" id="ops"></div>
+    </section>
+    <section class="panel top5" style="flex:1">
+      <h2>컨테이너 상위 5 <span class="mini-tabs"><button id="t5-cpu" aria-pressed="true">CPU</button><button id="t5-mem" aria-pressed="false">메모리</button></span></h2>
+      <div class="in" id="top5"></div>
     </section>
   </div>
 
@@ -511,10 +591,14 @@ function render(d) {
   const top = (list, val, fmt, max) => list.map((c) => `<div class="row"><span title="${esc(c.name)}">${esc(c.name)}</span>`
     + `<div class="tr"><i style="width:${Math.min(100, (val(c) / max) * 100)}%"></i></div><b>${fmt(c)}</b></div>`).join('')
     || '<p class="c-muted">컨테이너 정보를 받지 못했습니다.</p>';
-  const byCpu = [...live].sort((a, b) => b.cpu - a.cpu).slice(0, 5);
-  $('top-cpu').innerHTML = top(byCpu, (c) => c.cpu, (c) => `${c.cpu.toFixed(1)}%`, Math.max(100, ...byCpu.map((c) => c.cpu)));
-  const byMem = cts.filter((c) => c.mem != null).sort((a, b) => b.mem - a.mem).slice(0, 5);
-  $('top-mem').innerHTML = top(byMem, (c) => c.mem, (c) => mb(c.mem), Math.max(1, ...byMem.map((c) => c.mem)));
+  if (top5Kind === 'cpu') {
+    const byCpu = [...live].sort((a, b) => b.cpu - a.cpu).slice(0, 5);
+    $('top5').innerHTML = top(byCpu, (c) => c.cpu, (c) => `${c.cpu.toFixed(1)}%`, Math.max(100, ...byCpu.map((c) => c.cpu)));
+  } else {
+    const byMem = cts.filter((c) => c.mem != null).sort((a, b) => b.mem - a.mem).slice(0, 5);
+    $('top5').innerHTML = top(byMem, (c) => c.mem, (c) => mb(c.mem), Math.max(1, ...byMem.map((c) => c.mem)));
+  }
+  renderMore(d);
   const u = d.usage;
   $('cyl').innerHTML = cylinder(u.cpu, 'CPU', '노드 최대') + cylinder(u.mem, '메모리', '노드 최대')
     + cylinder(u.disk, '디스크', '노드 최대') + cylinder(k.avail == null ? null : k.avail * 100, '가용성', '최근 7일', true);
@@ -532,6 +616,107 @@ function render(d) {
   ].slice(0, 6);
   $('log').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4" class="c-muted">기록된 이벤트가 없습니다.</td></tr>';
   renderContainers(cts);
+}
+
+/* ── 서비스 카드 · 데이터 수집 · AI 조치 · 운영 점검 ── */
+let top5Kind = 'cpu', lastData = null;
+for (const k of ['cpu', 'mem']) $(`t5-${k}`).onclick = () => {
+  top5Kind = k; $('t5-cpu').setAttribute('aria-pressed', k === 'cpu'); $('t5-mem').setAttribute('aria-pressed', k === 'mem');
+  if (lastData) render(lastData);
+};
+const num = (v, d = 0) => v == null ? '-' : Number(v).toLocaleString('ko-KR', { maximumFractionDigits: d });
+const ms = (s) => s == null ? '-' : s < 1 ? `${Math.round(s * 1000)}ms` : `${s.toFixed(2)}s`;
+const secs = (s) => s == null ? '-' : s < 60 ? `${s}초` : s < 3600 ? `${Math.round(s / 60)}분` : `${(s / 3600).toFixed(1)}시간`;
+const stat = (id, label, value, unit, st) => `<div class="stat ${st || ''}"${id ? ` id="${id}"` : ''}><small>${label}</small><b>${value}${unit ? `<i>${unit}</i>` : ''}</b></div>`;
+const MINI = '<svg viewBox="0 0 36 40"><polygon points="18,2 34,10 18,18 2,10" fill="rgba(34,227,208,.45)" stroke="#5ff5e6"/>'
+  + '<polygon points="2,10 18,18 18,38 2,30" fill="rgba(34,227,208,.2)" stroke="#5ff5e6"/><polygon points="34,10 18,18 18,38 34,30" fill="rgba(34,227,208,.1)" stroke="#5ff5e6"/>'
+  + '<line x1="5" y1="17" x2="15" y2="22" stroke="#9ffaf0"/><line x1="5" y1="23" x2="15" y2="28" stroke="#9ffaf0"/></svg>';
+
+function renderMore(d) {
+  lastData = d;
+  const S = d.services || [];
+  $('svcs').innerHTML = S.map((s) => {
+    const down = s.total != null && s.up != null && s.up < s.total;
+    const st = s.total != null && s.up === 0 ? 'crit' : down || (s.err != null && s.err > 0.05) || (s.p95 != null && s.p95 > 1) ? 'warn' : '';
+    const mini = st === 'crit' ? MINI.replace(/34,227,208/g, '255,75,92').replace(/#5ff5e6|#9ffaf0/g, '#ff8a94')
+      : st === 'warn' ? MINI.replace(/34,227,208/g, '255,176,32').replace(/#5ff5e6|#9ffaf0/g, '#ffc24d') : MINI;
+    return `<div class="panel svc ${st}" title="${esc(s.ko)} 서비스">${mini}<div class="nm"><span>${esc(s.name)}</span>`
+      + `<span class="rep">${s.total == null ? '측정 안 함' : `${num(s.up)}/${num(s.total)} 실행`}</span></div>`
+      + `<div class="vals"><span><b>${s.rps == null ? '-' : s.rps.toFixed(1)}</b>요청/초</span>`
+      + `<span><b class="${s.err > 0.05 ? 'c-crit' : ''}">${s.err == null ? '-' : (s.err * 100).toFixed(1) + '%'}</b>오류</span>`
+      + `<span><b class="${s.p95 > 1 ? 'c-warn' : ''}">${ms(s.p95)}</b>p95</span></div></div>`;
+  }).join('');
+
+  const p = d.pipeline || {};
+  $('p-lag').outerHTML = stat('p-lag', 'Kafka 밀린 메시지', num(p.lag), p.lag == null ? '' : '건', p.lag == null ? 'na' : p.lag > 10000 ? 'crit' : p.lag > 1000 ? 'warn' : 'ok');
+  $('p-gap').outerHTML = stat('p-gap', 'Monstache 동기화 차이', num(p.gap), p.gap == null ? '' : '건', p.gap == null ? 'na' : Math.abs(p.gap) > 100 ? 'warn' : 'ok');
+  const tmax = Math.max(1, ...(p.topics || []).map((t) => t.count));
+  $('p-topics').innerHTML = (p.topics || []).map((t) => `<div><span>${esc(t.topic)}</span><span class="tr"><i style="width:${(t.count / tmax) * 100}%"></i></span>`
+    + `<b class="${t.count ? '' : 'zero'}">${num(t.count)}</b></div>`).join('') || '<p class="c-muted" style="margin:6px 0 0">토픽 수집량을 받지 못했습니다 (kafka-exporter 확인).</p>';
+
+  const a = d.ai || {};
+  $('ai').innerHTML = stat('', '오늘 장애', num(a.today), '건', a.today ? 'warn' : 'ok')
+    + stat('', '지금 처리 중', num(a.open), '건', a.open ? 'crit' : 'ok')
+    + stat('', '평균 복구 시간', secs(a.recover_sec), '', '')
+    + stat('', '감지 → 첫 조치', secs(a.first_action_sec), '', '')
+    + stat('', '슬랙 버튼 조치', num(a.buttons), '회', '')
+    + stat('', '감시 신호', a.heartbeat_age == null ? '-' : `${a.heartbeat_age}초 전`, '', a.heartbeat_age > 300 ? 'crit' : 'ok');
+
+  const o = d.ops || {}, my = o.mysql || {}, mg = o.mongo || {};
+  const bk = o.backup_ok == null ? ['기록 없음', 'na'] : o.backup_ok === 0 ? ['실패', 'crit']
+    : [o.backup_age_h == null ? '성공' : `${o.backup_age_h < 1 ? Math.round(o.backup_age_h * 60) + '분' : Math.round(o.backup_age_h) + '시간'} 전 성공`, o.backup_age_h > 26 ? 'warn' : 'ok'];
+  const repl = my.io == null ? ['-', 'na'] : my.io === 1 && my.sql === 1 ? ['복제 정상', 'ok'] : ['복제 멈춤', 'crit'];
+  $('ops').innerHTML = stat('', '백업', bk[0], '', bk[1])
+    + stat('', '인증서 남은 기간', o.cert_days == null ? '-' : Math.floor(o.cert_days), o.cert_days == null ? '' : '일', o.cert_days == null ? 'na' : o.cert_days < 3 ? 'crit' : o.cert_days < 14 ? 'warn' : 'ok')
+    + stat('', '오류 예산 남음 (7일)', o.budget_left == null ? '-' : Math.round(o.budget_left * 100), o.budget_left == null ? '' : '%', o.budget_left == null ? 'na' : o.budget_left < 0.2 ? 'crit' : o.budget_left < 0.5 ? 'warn' : 'ok')
+    + stat('', 'MariaDB 역할', my.primary || my.replica ? `P ${my.primary} · R ${my.replica}` : '-', '', my.primary === 1 ? 'ok' : my.primary || my.replica ? 'crit' : 'na')
+    + stat('', 'MariaDB 복제', repl[0], '', repl[1])
+    + stat('', 'MongoDB 멤버', mg.all == null ? '-' : `${num(mg.ok)}/${num(mg.all)}`, '', mg.all == null ? 'na' : mg.ok < mg.all ? 'crit' : 'ok');
+}
+
+/* ── 로그 탭 ── */
+let logKind = 'bad', logTimer;
+document.querySelectorAll('.lfilter button').forEach((b) => { b.onclick = () => {
+  logKind = b.dataset.kind;
+  document.querySelectorAll('.lfilter button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  pollLogs();
+}; });
+async function pollLogs() {
+  if ($('v-logs').hidden) return;
+  try {
+    const base = window.NOC_DATA_URL ? window.NOC_DATA_URL.replace(/\/data$/, '') : location.pathname.replace(/\/?$/, '');
+    const r = await fetch(`${base}/logs?kind=${logKind}`, { cache: 'no-store' });
+    renderLogs(await r.json());
+  } catch (e) { $('l-note').textContent = '로그를 받지 못했습니다'; }
+}
+function renderLogs(L) {
+  if (L.error && !L.lines?.length) { $('l-note').textContent = L.error; }
+  else $('l-note').textContent = '최근 60줄, 5초마다 갱신';
+  const lv = L.levels || {};
+  $('l-levels').innerHTML = `<div><b class="c-ok">${num(lv.ok || 0)}</b><small>정상</small></div>`
+    + `<div><b class="c-warn">${num(lv.warn || 0)}</b><small>경고</small></div><div><b class="c-crit">${num(lv.error || 0)}</b><small>오류</small></div>`;
+  const codes = L.codes || {}, cmax = Math.max(1, ...Object.values(codes));
+  const CC = { '2xx': '#3cf0a0', '3xx': '#22e3d0', '4xx': '#ffb020', '5xx': '#ff4b5c' };
+  $('l-codes').innerHTML = ['2xx', '3xx', '4xx', '5xx'].map((c) => `<div><span class="code s${c[0]}">${c}</span>`
+    + `<span class="tr"><i style="width:${((codes[c] || 0) / cmax) * 100}%;background:${CC[c]}"></i></span><b>${num(codes[c] || 0)}</b></div>`).join('');
+  $('l-ips').innerHTML = (L.ips || []).map((x) => `<div><span>${esc(x.ip)}</span><b>${num(x.n)}</b></div>`).join('') || '<div class="c-muted">접속 기록 없음</div>';
+  $('l-svc').innerHTML = (L.err_svc || []).map((x) => `<div><span>${esc(x.service)}</span><b class="c-crit">${num(x.n)}</b></div>`).join('') || '<div class="c-ok">오류 로그 없음</div>';
+  $('log-count').textContent = lv.error ? `(오류 ${num(lv.error)})` : '';
+  const rows = L.lines || [];
+  if (L.kind === 'access') {
+    $('l-head').innerHTML = '<tr><th>시각</th><th>접속 IP</th><th>브라우저</th><th>요청</th><th>경로</th><th>코드</th><th>응답</th><th>서비스</th></tr>';
+    $('l-body').innerHTML = rows.map((r) => `<tr class="${String(r.status)[0] === '5' ? 'error' : String(r.status)[0] === '4' ? 'warn' : ''}">`
+      + `<td>${r.t}</td><td>${esc(r.ip)}</td><td>${esc(r.browser)}</td><td>${esc(r.method)}</td><td class="tx">${esc(r.path || r.text)}</td>`
+      + `<td><span class="code s${String(r.status)[0]}">${esc(r.status)}</span></td><td>${r.ms == null ? '-' : r.ms + 'ms'}</td><td>${esc(r.service)}</td></tr>`).join('');
+  } else {
+    $('l-head').innerHTML = '<tr><th>시각</th><th>서비스</th><th>레벨</th><th>내용</th></tr>';
+    $('l-body').innerHTML = rows.map((r) => {
+      const lvl = r.level === 'error' ? 'error' : r.level === 'warn' ? 'warn' : 'info';
+      const text = r.access ? `${r.ip} ${r.method} ${r.path} → ${r.status}` : r.text;
+      return `<tr class="${lvl}"><td>${r.t}</td><td>${esc(r.service)}</td><td><span class="lv ${lvl}">${{ error: '오류', warn: '경고', info: '정상' }[lvl]}</span></td><td class="tx">${esc(text)}</td></tr>`;
+    }).join('');
+  }
+  if (!rows.length) $('l-body').innerHTML = `<tr><td colspan="8" class="c-muted">최근 1시간 ${L.kind === 'bad' ? '오류 · 경고 로그가 없습니다' : '로그가 없습니다'}.</td></tr>`;
 }
 
 const GROUP_ORDER = ['웹', 'API', '데이터', '파이프라인', '모니터링', '기타'];
@@ -557,9 +742,11 @@ function renderContainers(list) {
   }).join('') || '<p class="c-muted">컨테이너 정보를 받지 못했습니다 (cAdvisor 확인).</p>';
 }
 
-const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-cts', 'v-cts']];
+const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-cts', 'v-cts'], ['tab-logs', 'v-logs']];
 function show(view) {
   for (const [tab, v] of VIEWS) { const on = v === view; $(tab).setAttribute('aria-selected', on); $(v).hidden = !on; }
+  clearInterval(logTimer);
+  if (view === 'v-logs') { pollLogs(); logTimer = setInterval(pollLogs, 5000); }
 }
 VIEWS.forEach(([tab, v]) => { $(tab).onclick = () => show(v); });
 let rot;
@@ -567,12 +754,12 @@ $('rotate').onchange = (e) => {
   clearInterval(rot);
   if (e.target.checked) rot = setInterval(() => {
     const i = VIEWS.findIndex(([, v]) => !$(v).hidden);
-    show(VIEWS[(i + 1) % VIEWS.length][1]);
+    show(VIEWS[(i + 1) % 3][1]);   // 로그 탭은 번갈아 보기에서 뺌
   }, 20000);
 };
 const q = new URLSearchParams(location.search);
 if (q.has('rotate')) { $('rotate').checked = true; $('rotate').onchange({ target: $('rotate') }); }
-const HASH = { '#arch': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts' };
+const HASH = { '#arch': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#logs': 'v-logs' };
 if (HASH[location.hash]) show(HASH[location.hash]);
 
 function tick() {

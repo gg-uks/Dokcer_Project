@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from ai_monitor import diagnose, incidents, ops_guard, prom, watch
+from ai_monitor import diagnose, incidents, noc_more, ops_guard, prom, watch
 from ai_monitor.config import get_settings
 from ai_monitor.diagnose import CRIT, NA, OK, WARN
 
@@ -336,7 +336,10 @@ async def data() -> dict:
     async with _lock:
         if _cache["data"] and time.time() - _cache["at"] < 2:
             return _cache["data"]
-        (d, checked_at), m, cts = await asyncio.gather(_diagnosis(), _metrics(), containers())
+        (d, checked_at), m, cts, more = await asyncio.gather(
+            _diagnosis(), _metrics(), containers(), noc_more.extras(None)
+        )
+        more["pipeline"]["gap"] = _num(m["gap"])
         flow = _flow(d, m)
         level = max(RANK[f["status"]] for f in flow.values())
         level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
@@ -398,6 +401,7 @@ async def data() -> dict:
             "incidents": board,
             "checked_ago": round(time.time() - checked_at, 1),
             "heartbeat_age": round(ops_guard.heartbeat_age()),
+            **more,
         }
         _cache.update(at=time.time(), data=out)
         return out

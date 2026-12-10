@@ -697,13 +697,21 @@ function render(d) {
   const ov = $('sum-ov');
   ov.querySelectorAll('text, rect.bar').forEach((e) => e.remove());
   const tx = (x, y, s, attrs = {}) => { const t = svgEl('text', { x, y, ...attrs }, ov); t.textContent = s; return t; };
+  const TG = d.cause?.targets || [];
+  evTotal = {
+    crit: Math.max(evTotal.crit, TG.filter((t) => t.status === 'crit').length),
+    warn: Math.max(evTotal.warn, TG.filter((t) => t.status === 'warn').length),
+    open: evTotal.open,
+  };
   const n = evTotal.crit + evTotal.warn;
-  tx(382, 226, '이벤트', { 'font-size': 15, 'font-weight': 700 });
-  tx(446, 226, n, { 'font-size': 22, 'font-weight': 800, fill: n ? '#ff7a86' : '#e3eeff' });
+  tx(382, 226, '지금 문제', { 'font-size': 15, 'font-weight': 700 });
+  tx(462, 226, n, { 'font-size': 22, 'font-weight': 800, fill: n ? '#ff7a86' : '#e3eeff' });
   GROUPS.forEach((g, i) => {
     const e = d.events[g.id] || {};
     tx(382, 248 + i * 14, g.id, { class: 'k' });
-    tx(470, 248 + i * 14, (e.crit || 0) + (e.warn || 0), { class: 'k', 'text-anchor': 'end' });
+    const bad = g.nodes.filter((k) => ['crit', 'warn'].includes(d.flow[k]?.status)).length;
+    const v = Math.max((e.crit || 0) + (e.warn || 0), bad);
+    tx(470, 248 + i * 14, v, { class: 'k', 'text-anchor': 'end', ...(v ? { fill: '#ff8a94' } : {}) });
   });
   const bars = [['장애', evTotal.crit, '#ff4b5c'], ['경고', evTotal.warn, '#ffb020'], ['처리 중', evTotal.open, '#b46bff']];
   const bmax = Math.max(1, ...bars.map((b) => b[1]));

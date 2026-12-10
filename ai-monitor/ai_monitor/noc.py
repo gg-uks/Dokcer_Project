@@ -212,7 +212,8 @@ def _ct_queries() -> dict[str, str]:
     sel = "{" + ", ".join(x for x in ('name!=""', f) if x) + "}"
     return {
         "seen": f"max by (svc) ({_by_svc(f'max_over_time(container_last_seen{sel}[30m])')})",
-        "running": f"count by (svc) ({_by_svc(f'time() - container_last_seen{sel} < 60')})",
+        # 30초 안에 본 것만 '실행 중' (멈춘 컨테이너가 1분 가까이 실행으로 남지 않게. cAdvisor 는 15초마다 갱신)
+        "running": f"count by (svc) ({_by_svc(f'time() - container_last_seen{sel} < 30')})",
         "cpu": f"sum by (svc) ({_by_svc(f'rate(container_cpu_usage_seconds_total{sel}[1m])')})",
         "mem": f"sum by (svc) ({_by_svc(f'container_memory_working_set_bytes{sel}')})",
         "limit": f"sum by (svc) ({_by_svc(f'container_spec_memory_limit_bytes{sel} > 0')})",

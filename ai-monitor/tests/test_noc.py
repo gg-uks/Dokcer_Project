@@ -46,3 +46,34 @@ def test_flow_marks_failed_station_and_alert(monkeypatch: pytest.MonkeyPatch) ->
     assert d["flow"]["mongo"]["status"] == "na"  # 지표가 없으면 회색
     assert d["alerts"][0]["name"] == "Valkey 다운"
     assert d["kpi"]["rps"] == 4.2
+
+
+def test_containers_marks_stopped_booting_and_short_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_000_000.0
+    monkeypatch.setattr(noc.time, "time", lambda: now)
+    data = {
+        "seen": {
+            "gamenuri-dev-api-1": now - 120,
+            "gamenuri-dev-valkey-1": now,
+            "gamenuri-dev-grafana-1": now,
+        },
+        "running": {"gamenuri-dev-valkey-1": 1, "gamenuri-dev-grafana-1": 1},
+        "cpu": {"gamenuri-dev-valkey-1": 0.031},
+        "mem": {"gamenuri-dev-valkey-1": 50 * 2**20},
+        "limit": {},
+        "uptime": {"gamenuri-dev-valkey-1": 12, "gamenuri-dev-grafana-1": 9000},
+        "expected": {},
+    }
+    queries = noc._ct_queries()
+
+    async def instant(_client, query: str) -> list[dict]:  # noqa: ANN001
+        key = next(k for k, q in queries.items() if q == query)
+        return [{"metric": {"svc": s}, "value": [0, str(v)]} for s, v in data[key].items()]
+
+    monkeypatch.setattr(prom, "instant", instant)
+    cts = {c["name"]: c for c in asyncio.run(noc.containers())}
+    assert cts["api"]["status"] == CRIT and cts["api"]["note"] == "멈춤 2분 전"
+    assert cts["api"]["group"] == "API"
+    assert cts["valkey"]["boot"] == 12 and cts["valkey"]["cpu"] == 3.1
+    assert cts["grafana"]["status"] == OK and cts["grafana"]["boot"] is None
+    assert cts["grafana"]["group"] == "모니터링"

@@ -118,6 +118,35 @@
   .tile.booting .boot .pb { height: 4px; margin-top: 5px; background: rgba(255, 255, 255, .1); border-radius: 2px; overflow: hidden; }
   .tile.booting .boot .pb i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--blue), var(--boot)); transition: width .8s linear; }
 
+  /* 보기 전환 탭 */
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tabs button { font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 3px 12px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--text); background: rgba(61, 134, 232, .35); border-color: var(--edge-hi); }
+  .tabs button:focus-visible, .tabs label:focus-within { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .tabs label { margin-left: 10px; font-size: 12px; color: var(--muted); font-weight: 500; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .view[hidden] { display: none !important; }
+
+  /* 전체 컨테이너 */
+  .cts { position: absolute; inset: 44px 14px 12px; overflow: auto; }
+  .grp { margin-bottom: 12px; }
+  .grp h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; display: flex; gap: 10px; }
+  .grp h3 b { color: var(--text); } .grp h3 .bad { color: var(--crit); } .grp h3 .mid { color: var(--warn); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .ct { position: relative; overflow: hidden; background: linear-gradient(180deg, rgba(28, 74, 150, .9), rgba(14, 42, 92, .9)); border: 1px solid rgba(61, 134, 232, .7); border-left: 3px solid var(--ok); border-radius: 3px; padding: 6px 8px 7px; }
+  .ct > * { position: relative; z-index: 1; }
+  .ct .n { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 30px; }
+  .ct .r { position: absolute; top: 6px; right: 7px; font-size: 11px; color: var(--muted); }
+  .ct .m { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .ct .mb { height: 3px; margin-top: 4px; background: rgba(255, 255, 255, .08); border-radius: 2px; overflow: hidden; }
+  .ct .mb i { display: block; height: 100%; background: var(--cyan); }
+  .ct.warn { border-left-color: var(--warn); } .ct.warn .r { color: var(--warn); }
+  .ct.crit { border-color: var(--crit); border-left-color: var(--crit); background: linear-gradient(180deg, rgba(120, 24, 44, .9), rgba(64, 16, 34, .9)); animation: alarm 1.2s ease-in-out infinite; }
+  .ct.crit .m { color: #ffb3bb; }
+  .ct.booting { border-color: var(--boot); border-left-color: var(--boot); background: none; }
+  .ct.booting::before { content: ""; position: absolute; inset: -150%; background: conic-gradient(from 0deg, transparent 0 70%, rgba(90, 169, 255, .8) 85%, transparent 100%); animation: spin 1.6s linear infinite; z-index: 0; }
+  .ct.booting::after { content: ""; position: absolute; inset: 2px; border-radius: 2px; background: linear-gradient(180deg, rgba(18, 52, 112, .97), rgba(10, 32, 76, .97)); z-index: 0; }
+  .ct.booting .m { color: var(--boot); font-weight: 600; }
+
   /* 오른쪽 */
   .ev td { font-size: 18px; } .ev td.zero { color: rgba(142, 166, 201, .5); font-weight: 500; }
   .ev th.w { color: var(--warn); } .ev th.c { color: var(--crit); } .ev th.o { color: var(--cyan); }
@@ -142,7 +171,7 @@
   @keyframes blink { 50% { opacity: .35; } }
   @keyframes alarm { 50% { box-shadow: 0 0 26px rgba(255, 77, 94, .75); } }
   @media (prefers-reduced-motion: reduce) {
-    .pulse, .tile.crit, .tile.booting::before, .lamp, .tile .lp { animation: none !important; }
+    .pulse, .tile.crit, .tile.booting::before, .lamp, .tile .lp, .ct.crit, .ct.booting::before { animation: none !important; }
   }
   @media (max-width: 1400px) {
     body { grid-template-rows: auto auto auto; }
@@ -201,11 +230,21 @@
       </div>
     </section>
     <section class="panel flow">
-      <h2>아키텍처 흐름 <small>실시간, 2초마다 갱신</small></h2>
-      <span class="lane req">사용자 요청</span><span class="lane data">데이터 수집과 저장</span>
-      <div class="canvas" id="canvas">
-        <svg id="wires" viewBox="0 0 1000 560" preserveAspectRatio="none"></svg>
+      <h2>
+        <span class="tabs" role="tablist">
+          <button role="tab" id="tab-flow" aria-selected="true" aria-controls="v-flow">아키텍처 흐름</button>
+          <button role="tab" id="tab-cts" aria-selected="false" aria-controls="v-cts">전체 컨테이너 <span id="ct-count"></span></button>
+          <label><input type="checkbox" id="rotate"> 20초마다 번갈아 보기</label>
+        </span>
+        <small>실시간, 2초마다 갱신</small>
+      </h2>
+      <div class="view" id="v-flow" role="tabpanel">
+        <span class="lane req">사용자 요청</span><span class="lane data">데이터 수집과 저장</span>
+        <div class="canvas" id="canvas">
+          <svg id="wires" viewBox="0 0 1000 560" preserveAspectRatio="none"></svg>
+        </div>
       </div>
+      <div class="view cts" id="v-cts" role="tabpanel" hidden></div>
     </section>
   </div>
 
@@ -399,9 +438,53 @@ function render(d) {
     + `<td class="st"><span class="${a.severity === 'critical' ? 's-crit' : 's-warn'}">${a.severity === 'critical' ? '장애' : '경고'}</span></td></tr>`);
   const incRows = d.incidents.map((i) => `<tr><td>${esc(i.ago)}</td><td>${esc(i.service)}</td><td class="l2">${esc(i.title)}</td>`
     + `<td class="st"><span class="${i.state === '처리 중' ? 's-open' : 's-done'}">${esc(i.state)}</span></td></tr>`);
+  renderContainers(d.containers || []);
   const rows = [...alertRows, ...incRows].slice(0, 4);
   $('log').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4" class="c-muted">기록된 이벤트가 없습니다.</td></tr>';
 }
+
+const GROUP_ORDER = ['웹', 'API', '데이터', '파이프라인', '모니터링', '기타'];
+const mb = (b) => b == null ? '-' : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)}GB` : `${Math.round(b / 1048576)}MB`;
+const dur = (s) => s == null ? '' : s < 120 ? `${Math.round(s)}초` : s < 7200 ? `${Math.round(s / 60)}분` : s < 172800 ? `${Math.round(s / 3600)}시간` : `${Math.round(s / 86400)}일`;
+
+function renderContainers(list) {
+  const by = {};
+  for (const c of list) (by[c.group] ||= []).push(c);
+  const down = list.filter((c) => c.status === 'crit').length;
+  $('ct-count').textContent = down ? `${list.length} (멈춤 ${down})` : list.length;
+  $('v-cts').innerHTML = GROUP_ORDER.filter((g) => by[g]).map((g) => {
+    const cs = by[g].sort((a, b) => (b.status === 'crit') - (a.status === 'crit') || a.name.localeCompare(b.name));
+    const bad = cs.filter((c) => c.status === 'crit').length, mid = cs.filter((c) => c.status === 'warn').length;
+    return `<section class="grp"><h3><b>${esc(g)}</b><span>${cs.length}개</span>`
+      + (bad ? `<span class="bad">멈춤 ${bad}</span>` : '') + (mid ? `<span class="mid">부족 ${mid}</span>` : '') + `</h3><div class="grid">`
+      + cs.map((c) => {
+        const cls = `ct ${c.status}${c.boot != null ? ' booting' : ''}`;
+        const rep = c.want ? `${c.running}/${c.want}` : c.running > 1 ? `×${c.running}` : '';
+        const memPct = c.mem != null && c.limit ? Math.min(100, (c.mem / c.limit) * 100) : null;
+        const line = c.status === 'crit' ? `<span>${esc(c.note)}</span>`
+          : c.boot != null ? `<span>부팅 중 ${c.boot}초</span><span>${mb(c.mem)}</span>`
+          : `<span>CPU ${c.cpu ?? '-'}%</span><span>${mb(c.mem)}</span><span>${dur(c.uptime)}</span>`;
+        return `<div class="${cls}" title="${esc(c.name)} ${esc(c.note)}"><div class="n">${esc(c.name)}</div><span class="r">${rep}</span>`
+          + `<div class="m">${line}</div>${memPct != null ? `<div class="mb"><i style="width:${memPct}%"></i></div>` : ''}</div>`;
+      }).join('') + '</div></section>';
+  }).join('') || '<p class="c-muted">컨테이너 정보를 받지 못했습니다 (cAdvisor 확인).</p>';
+}
+
+function show(view) {
+  for (const [tab, v] of [['tab-flow', 'v-flow'], ['tab-cts', 'v-cts']]) {
+    const on = v === view;
+    $(tab).setAttribute('aria-selected', on); $(v).hidden = !on;
+  }
+}
+$('tab-flow').onclick = () => show('v-flow');
+$('tab-cts').onclick = () => show('v-cts');
+let rot;
+$('rotate').onchange = (e) => {
+  clearInterval(rot);
+  if (e.target.checked) rot = setInterval(() => show($('v-flow').hidden ? 'v-flow' : 'v-cts'), 20000);
+};
+if (new URLSearchParams(location.search).has('rotate')) { $('rotate').checked = true; $('rotate').onchange({ target: $('rotate') }); }
+if (location.hash === '#containers') show('v-cts');
 
 function tick() {
   const now = new Date();

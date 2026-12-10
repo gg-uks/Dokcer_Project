@@ -6,6 +6,7 @@ Grafana 와 같은 데이터(Prometheus · 자동 점검 · 장애 기록)를 �
 """
 
 import asyncio
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -108,6 +109,107 @@ SERIES = {
     "rps": "sum(rate(" + prom.REQ + "[2m]))",
     "err": "(sum(rate(" + prom.REQ_5XX + "[2m])) or vector(0)) / sum(rate(" + prom.REQ + "[2m]))",
 }
+
+# ── 전체 컨테이너 ──
+# 컨테이너 이름 → 그룹 (Grafana 관제 현황판과 같은 규칙)
+CT_GROUPS = [
+    ("웹", r"frontend|gateway|haproxy|nginx"),
+    ("API", r"api|-svc$|^(user|game|price|review|event)"),
+    ("데이터", r"mariadb|mongo|valkey|redis|elasticsearch|elk|kibana|monstache|^es-|backup"),
+    ("파이프라인", r"kafka|refiner|collector|connect"),
+    (
+        "모니터링",
+        r"prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter"
+        r"|portainer|exporter|pushgateway",
+    ),
+]
+SVC_LABEL = "container_label_com_docker_swarm_service_name"
+
+
+def _by_svc(expr: str) -> str:
+    """컨테이너 이름(dev) 또는 Swarm 서비스 이름(운영)으로 묶는다."""
+    return (
+        f'label_replace(label_replace({expr}, "svc", "$1", "name", "(.+)"), '
+        f'"svc", "$1", "{SVC_LABEL}", "(.+)")'
+    )
+
+
+def _ct_queries() -> dict[str, str]:
+    f = get_settings().noc_container_filter
+    sel = "{" + ", ".join(x for x in ('name!=""', f) if x) + "}"
+    return {
+        "seen": f"max by (svc) ({_by_svc(f'max_over_time(container_last_seen{sel}[30m])')})",
+        "running": f"count by (svc) ({_by_svc(f'time() - container_last_seen{sel} < 60')})",
+        "cpu": f"sum by (svc) ({_by_svc(f'rate(container_cpu_usage_seconds_total{sel}[1m])')})",
+        "mem": f"sum by (svc) ({_by_svc(f'container_memory_working_set_bytes{sel}')})",
+        "limit": f"sum by (svc) ({_by_svc(f'container_spec_memory_limit_bytes{sel} > 0')})",
+        "uptime": f"min by (svc) ({_by_svc(f'time() - container_start_time_seconds{sel}')})",
+        "expected": "gamenuri:service_replicas_expected",
+    }
+
+
+def _short(svc: str) -> str:
+    """gamenuri_user-svc → user-svc, gamenuri-dev-api-1 → api."""
+    s = re.sub(r"^gamenuri[_-](dev-)?", "", svc)
+    return re.sub(r"[-.]\d+$", "", s)
+
+
+async def containers() -> list[dict]:
+    async with httpx.AsyncClient() as client:
+
+        async def one(q: str) -> list[dict]:
+            try:
+                return await prom.instant(client, q)
+            except Exception:  # noqa: BLE001
+                return []
+
+        qs = _ct_queries()
+        rows = dict(zip(qs, await asyncio.gather(*(one(q) for q in qs.values())), strict=True))
+
+    def val(key: str) -> dict[str, float]:
+        return {
+            r["metric"].get("svc", r["metric"].get("service", "")): float(r["value"][1])
+            for r in rows[key]
+        }
+
+    seen, running, cpu, mem, limit, up = (
+        val(k) for k in ("seen", "running", "cpu", "mem", "limit", "uptime")
+    )
+    expected = {r["metric"].get("service", ""): float(r["value"][1]) for r in rows["expected"]}
+    now = time.time()
+    out = []
+    # 운영(Swarm)이면 떠 있어야 할 서비스 중 30분 넘게 안 보인 것도 '멈춤' 으로 넣는다
+    swarm = any(k.startswith("gamenuri_") for k in seen)
+    names = set(seen) | ({f"gamenuri_{s}" for s in expected} if swarm else set())
+    for svc in sorted(names):
+        name = _short(svc)
+        n = int(running.get(svc, 0))
+        want = int(expected.get(name, 0)) or None
+        age = up.get(svc)
+        if n == 0:
+            status, note = CRIT, f"멈춤 {int((now - seen.get(svc, now)) // 60)}분 전"
+        elif want and n < want:
+            status, note = WARN, f"{n}/{want} 실행"
+        else:
+            status, note = OK, ""
+        group = next((g for g, rx in CT_GROUPS if re.search(rx, name)), "기타")
+        out.append(
+            {
+                "name": name,
+                "group": group,
+                "status": status,
+                "note": note,
+                "running": n,
+                "want": want,
+                "cpu": round(cpu.get(svc, 0) * 100, 1) if n else None,
+                "mem": mem.get(svc) if n else None,
+                "limit": limit.get(svc),
+                "uptime": age if n else None,
+                "boot": round(age) if n and age is not None and age < BOOT_SEC else None,
+            }
+        )
+    return out
+
 
 _cache: dict = {"at": 0.0, "data": None}
 _lock = asyncio.Lock()
@@ -234,7 +336,7 @@ async def data() -> dict:
     async with _lock:
         if _cache["data"] and time.time() - _cache["at"] < 2:
             return _cache["data"]
-        (d, checked_at), m = await asyncio.gather(_diagnosis(), _metrics())
+        (d, checked_at), m, cts = await asyncio.gather(_diagnosis(), _metrics(), containers())
         flow = _flow(d, m)
         level = max(RANK[f["status"]] for f in flow.values())
         level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
@@ -280,6 +382,7 @@ async def data() -> dict:
                 {"name": i.name, "status": i.status, "summary": i.summary} for i in d.resources
             ],
             "events": events,
+            "containers": cts,
             "lines": lines_count,
             "series": m["series"],
             "usage": {"cpu": _num(m["cpu"]), "mem": _num(m["mem"]), "disk": _num(m["disk"])},

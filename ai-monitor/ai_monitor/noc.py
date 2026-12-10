@@ -36,11 +36,31 @@ NODES = {
     "monstache": ("Monstache", "Mongo → ES"),
 }
 
-# 경보의 service · name 라벨 → 흐름도 칸
+# 칸 → 그룹 (이벤트 현황 표의 줄)
+NODE_GROUP = {
+    "user": "웹",
+    "entry": "웹",
+    "front": "웹",
+    "backend": "API",
+    "mariadb": "데이터",
+    "valkey": "데이터",
+    "es": "데이터",
+    "mongo": "데이터",
+    "monstache": "데이터",
+    "collector": "파이프라인",
+    "kafka": "파이프라인",
+    "refiner": "파이프라인",
+    "connect": "파이프라인",
+}
+GROUPS = ["웹", "API", "데이터", "파이프라인", "모니터링"]
+BOOT_SEC = 90  # 컨테이너가 시작된 지 이만큼 안 됐으면 '부팅 중' (화면에 애니메이션)
+
+# 경보의 service · name 라벨 · 컨테이너 이름 → 흐름도 칸
 ALERT_NODE = [
     ("haproxy", "entry"),
     ("frontend", "front"),
     ("gateway", "front"),
+    ("api", "backend"),
     ("backend", "backend"),
     ("-svc", "backend"),
     ("user", "backend"),
@@ -77,6 +97,16 @@ QUERIES = {
     "containers": "count(time() - container_last_seen{name!=''} < 60)",
     "nodes": 'count(up{job="node"} == 1)',
     "alerts": 'ALERTS{alertstate="firing", alertname!="Watchdog"}',
+    "starts": 'min by (name) (time() - container_start_time_seconds{name!=""})',
+    "cpu": '100 * max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])))',
+    "mem": "100 * max(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
+    "disk": '100 * max(1 - node_filesystem_avail_bytes{mountpoint="/"}'
+    ' / node_filesystem_size_bytes{mountpoint="/"})',
+}
+# 1시간 그래프 (1분 간격)
+SERIES = {
+    "rps": "sum(rate(" + prom.REQ + "[2m]))",
+    "err": "(sum(rate(" + prom.REQ_5XX + "[2m])) or vector(0)) / sum(rate(" + prom.REQ + "[2m]))",
 }
 
 _cache: dict = {"at": 0.0, "data": None}
@@ -104,8 +134,31 @@ async def _metrics() -> dict[str, list[dict] | None]:
             except Exception:  # noqa: BLE001 — 한 칸이 실패해도 화면은 그린다
                 return None
 
-        rows = await asyncio.gather(*(one(q) for q in QUERIES.values()))
-    return dict(zip(QUERIES, rows, strict=True))
+        async def series(q: str) -> list[list[float]]:
+            end = time.time()
+            try:
+                r = await client.get(
+                    f"{get_settings().prometheus_url}/api/v1/query_range",
+                    params={"query": q, "start": end - 3600, "end": end, "step": 60},
+                    timeout=10,
+                )
+                res = r.json()["data"]["result"]
+                return [[float(t), float(v)] for t, v in res[0]["values"]] if res else []
+            except Exception:  # noqa: BLE001
+                return []
+
+        rows, lines = await asyncio.gather(
+            asyncio.gather(*(one(q) for q in QUERIES.values())),
+            asyncio.gather(*(series(q) for q in SERIES.values())),
+        )
+    out = dict(zip(QUERIES, rows, strict=True))
+    out["series"] = dict(zip(SERIES, lines, strict=True))
+    return out
+
+
+def _node_of(text: str) -> str | None:
+    text = text.lower()
+    return next((n for key, n in ALERT_NODE if key in text), None)
 
 
 async def _diagnosis() -> tuple[diagnose.Diagnosis, float]:
@@ -159,10 +212,17 @@ def _flow(d: diagnose.Diagnosis, m: dict) -> dict[str, dict]:
     if (v := _num(m["raw24h"])) is not None:
         put("collector", OK if v > 0 else WARN, f"24시간 {v:,.0f}건 수집")
 
+    # 방금 시작한 컨테이너 → 그 칸은 '부팅 중' (몇 초째인지)
+    for r in m["starts"] or []:
+        age = float(r["value"][1])
+        node = _node_of(r["metric"].get("name", ""))
+        if node and age < BOOT_SEC:
+            f = flow[node]
+            f["boot"] = min(f.get("boot", BOOT_SEC), round(age))
+
     for a in m["alerts"] or []:
         lb = a["metric"]
-        target = " ".join(lb.get(k, "") for k in ("service", "name", "job")).lower()
-        node = next((n for key, n in ALERT_NODE if key in target), None)
+        node = _node_of(" ".join(lb.get(k, "") for k in ("service", "name", "job")))
         if node:
             sev = CRIT if lb.get("severity") == "critical" else WARN
             put(node, sev, incidents.ALERT_KO.get(lb.get("alertname", ""), lb.get("alertname")))
@@ -178,6 +238,28 @@ async def data() -> dict:
         flow = _flow(d, m)
         level = max(RANK[f["status"]] for f in flow.values())
         level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
+        events = {g: {"crit": 0, "warn": 0, "open": 0} for g in GROUPS}
+        for a in m["alerts"] or []:
+            lb = a["metric"]
+            node = _node_of(" ".join(lb.get(k, "") for k in ("service", "name", "job")))
+            group = NODE_GROUP.get(node or "", "모니터링")
+            events[group]["crit" if lb.get("severity") == "critical" else "warn"] += 1
+        board = incidents.board(10)
+        for i in board:
+            if i["state"] == "처리 중":
+                events[NODE_GROUP.get(_node_of(i["service"] + " " + i["title"]) or "", "모니터링")][
+                    "open"
+                ] += 1
+        lines = {"req": ["user", "entry", "front", "backend", "valkey", "mariadb", "es"]}
+        lines["data"] = ["collector", "kafka", "refiner", "connect", "mongo", "monstache"]
+        lines_count = {
+            k: {
+                "up": sum(flow[n]["status"] in (OK, WARN) for n in ns),
+                "down": sum(flow[n]["status"] == CRIT for n in ns),
+                "na": sum(flow[n]["status"] == NA for n in ns),
+            }
+            for k, ns in lines.items()
+        }
         alerts = [
             {
                 "name": incidents.ALERT_KO.get(a["metric"].get("alertname", ""), "")
@@ -197,6 +279,10 @@ async def data() -> dict:
             "resources": [
                 {"name": i.name, "status": i.status, "summary": i.summary} for i in d.resources
             ],
+            "events": events,
+            "lines": lines_count,
+            "series": m["series"],
+            "usage": {"cpu": _num(m["cpu"]), "mem": _num(m["mem"]), "disk": _num(m["disk"])},
             "kpi": {
                 "avail": _num(m["avail"]),
                 "rps": _num(m["rps"]),
@@ -206,7 +292,7 @@ async def data() -> dict:
                 "nodes": _num(m["nodes"]),
             },
             "alerts": sorted(alerts, key=lambda a: a["severity"] != "critical")[:8],
-            "incidents": incidents.board(8),
+            "incidents": board,
             "checked_ago": round(time.time() - checked_at, 1),
             "heartbeat_age": round(ops_guard.heartbeat_age()),
         }

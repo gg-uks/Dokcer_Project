@@ -51,3 +51,26 @@ def test_plain_line_strips_ansi():
         {"service": "api", "level": "error"}, "1765350000000000000", "\x1b[31mboom\x1b[0m", "bad"
     )
     assert row["text"] == "boom" and row["level"] == "error"
+
+
+def test_access_line_nginx_combined():
+    text = (
+        '10.20.0.2 - - [10/Dec/2026:08:38:21 +0000] "GET /api/games?size=6 HTTP/1.1" 200 832 '
+        '"http://192.168.56.210/" "Mozilla/5.0 (Windows NT 10.0) Chrome/158.0 Safari/537.36" "-"'
+    )
+    row = noc_more._line(
+        {"service": "frontend", "log_type": "access"}, "1765350000000000000", text, "access"
+    )
+    assert row["ip"] == "10.20.0.2" and row["path"] == "/api/games?size=6"
+    assert row["status"] == "200" and row["browser"] == "Chrome" and row["method"] == "GET"
+
+
+def test_access_line_forwarded_for_is_real_client():
+    text = (
+        '10.20.0.2 - - [10/Dec/2026:08:38:21 +0000] "GET / HTTP/1.1" 200 1 "-" "curl/8.18.0" '
+        '"203.0.113.7, 10.20.0.9"'
+    )
+    row = noc_more._line(
+        {"service": "frontend", "log_type": "access"}, "1765350000000000000", text, "access"
+    )
+    assert row["ip"] == "203.0.113.7" and row["via"] == "10.20.0.2" and row["browser"] == "curl"

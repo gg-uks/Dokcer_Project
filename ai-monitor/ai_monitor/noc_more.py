@@ -173,6 +173,11 @@ KINDS = {
     "access": '{log_type="access"}',
 }
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# nginx 기본(combined) 형식 + 끝에 X-Forwarded-For 가 붙는 형식(main)
+COMBINED = re.compile(
+    r'^(?P<ip>\S+) \S+ \S+ \[[^\]]+\] "(?P<method>[A-Z]+) (?P<path>\S+)[^"]*" (?P<status>\d{3}) \S+'
+    r'(?: "[^"]*" "(?P<ua>[^"]*)")?(?: "(?P<xff>[^"]*)")?'
+)
 _logs_cache: dict[str, tuple[float, dict]] = {}
 
 
@@ -201,23 +206,43 @@ def _line(stream: dict, ts: str, text: str, kind: str) -> dict:
         "level": stream.get("level") or "info",
     }
     if kind == "access" or stream.get("log_type") == "access":
+        row.update(access=True, **_access(stream, text))
+    else:
+        row["text"] = text[:300]
+    return row
+
+
+def _access(stream: dict, text: str) -> dict:
+    """접속 로그 한 줄 → IP · 경로 · 코드 · 응답 시간 · 브라우저. JSON · nginx 기본 형식 둘 다."""
+    j: dict = {}
+    if text.startswith("{"):
         try:
             j = json.loads(text)
         except ValueError:
             j = {}
-        row.update(
-            access=True,
-            ip=j.get("remote_addr", ""),
-            method=j.get("method", stream.get("method", "")),
-            path=j.get("uri", "")[:80],
-            status=j.get("status", ""),
-            ms=round(float(j["request_time"]) * 1000) if j.get("request_time") else None,
-            browser=_browser(j.get("user_agent", "")),
-            text=text[:200] if not j else "",
-        )
+    if j:
+        ip, ua = j.get("remote_addr", ""), j.get("user_agent", "")
+        method, path, status = j.get("method", ""), j.get("uri", ""), j.get("status", "")
+        ms = round(float(j["request_time"]) * 1000) if j.get("request_time") else None
+        xff = j.get("x_forwarded_for", "")
+    elif m := COMBINED.match(text):
+        ip, method, path, status = m["ip"], m["method"], m["path"], m["status"]
+        ua, xff, ms = m["ua"] or "", m["xff"] or "", None
     else:
-        row["text"] = text[:300]
-    return row
+        ip = ua = xff = method = path = status = ""
+        ms = None
+    # 프록시(HAProxy 등) 뒤라면 X-Forwarded-For 의 맨 앞이 실제 접속자
+    real = xff.split(",")[0].strip() if xff and xff != "-" else ""
+    return {
+        "ip": real or ip,
+        "via": ip if real else "",
+        "method": method or stream.get("method", ""),
+        "path": (path or stream.get("path", ""))[:80],
+        "status": status or stream.get("status", ""),
+        "ms": ms,
+        "browser": _browser(ua),
+        "text": "" if (ip or path) else text[:200],
+    }
 
 
 async def logs(kind: str) -> dict:
@@ -233,8 +258,10 @@ async def logs(kind: str) -> dict:
         "levels": 'sum by (level) (count_over_time({service=~".+"}[1h]))',
         "codes": 'sum by (status_class) (count_over_time({log_type="access"}[1h]))',
         "err_svc": 'topk(5, sum by (service) (count_over_time({level="error"}[1h])))',
-        "ips": "topk(6, sum by (remote_addr) ("
-        'count_over_time({log_type="access"} | json remote_addr="remote_addr" [1h])))',
+        # JSON 이면 "remote_addr":"…", nginx 기본 형식이면 줄 맨 앞이 IP
+        "ips": "topk(6, sum by (remote_addr) (count_over_time("
+        '{log_type="access"} | regexp `(?:"remote_addr":"|^)(?P<remote_addr>[0-9a-fA-F:.]{3,})`'
+        " [1h])))",
     }
     async with httpx.AsyncClient(timeout=10) as client:
 

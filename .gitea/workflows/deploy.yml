@@ -1,5 +1,6 @@
 # 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
-#   PR        : 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) · frontend(npm build) · 쉘/YAML/JSON 문법. 문서만 바뀌면 아무것도 안 돈다
+#   PR        : 비밀 정보 검사(항상) + 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) · frontend(npm build) ·
+#               쉘/YAML/JSON 문법 · 바뀐 이미지의 빌드(push 없이)
 #   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
 #               ※ swarm 배포 · 상태 확인(deploy job)은 지금 꺼 둠
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
@@ -33,12 +34,15 @@ jobs:
     #   tests    : pytest 로 돌릴 시험 폴더. all = 전부 · none = 시험은 건너뜀(ruff 만) · 그 외 = 공백으로 구분한 폴더 목록
     #   frontend : frontend 빌드 검사를 돌릴지
     #   syntax   : 쉘(.sh) · YAML · JSON 문법 검사를 돌릴지 (이 종류 파일이 하나라도 바뀌었을 때)
+    #   images   : PR 에서 빌드해 볼 이미지 이름 목록 (none = 안 함). 이미지 구성이 바뀌는 파일(Dockerfile · requirements ·
+    #              shared · 이미지에 COPY 되는 스크립트)만 본다. 코드만 바뀐 PR 은 시험이 맡으니 이미지는 안 만든다
     runs-on: self-hosted
     outputs:
       python: ${{ steps.f.outputs.python }}
       tests: ${{ steps.f.outputs.tests }}
       frontend: ${{ steps.f.outputs.frontend }}
       syntax: ${{ steps.f.outputs.syntax }}
+      images: ${{ steps.f.outputs.images }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -49,12 +53,26 @@ jobs:
         run: |
           # core.quotepath=false: 기본값이면 한글 경로가 따옴표 + 8진수 이스케이프로 나와서 아래 case 규칙에 하나도 안 맞는다
           py=true; fe=true; sx=true; all=true; t=""
+          ALL_IMG="backend collector refiner ai-monitor frontend kafka-connect ops-tools"; im="$ALL_IMG"
           add() { case " $t " in *" $1 "*) ;; *) t="$t $1" ;; esac; }
+          addi() { for n in "$@"; do case " $im " in *" $n "*) ;; *) im="$im $n" ;; esac; done; }
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             if files=$(git -c core.quotepath=false diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ]; then
-              py=false; fe=false; sx=false; all=false
+              py=false; fe=false; sx=false; all=false; im=""
               while IFS= read -r f; do
                 case "$f" in *.sh|*.yml|*.yaml|*.json) sx=true ;; esac       # 어디에 있든 문법 검사 대상
+                case "$f" in                                                  # 이미지 구성이 바뀌는 파일 (Dockerfile 의 COPY 와 맞출 것)
+                  .gitea/*) addi $ALL_IMG ;;
+                  shared/*|analysis/game_list/*|deploy/docker/python-service.Dockerfile) addi backend collector refiner ai-monitor ;;
+                  deploy/docker/secrets-env.sh) addi backend collector refiner ai-monitor ops-tools ;;
+                  backend/requirements.txt) addi backend ;;
+                  collector/requirements.txt) addi collector ;;
+                  pipeline/requirements.txt) addi refiner ;;
+                  ai-monitor/requirements.txt) addi ai-monitor ;;
+                  frontend/package.json|frontend/package-lock.json|deploy/docker/frontend.Dockerfile) addi frontend ;;
+                  deploy/docker/kafka-connect.Dockerfile|deploy/docker/connect-entrypoint.sh) addi kafka-connect ;;
+                  deploy/docker/ops-tools.Dockerfile|deploy/docker/backup.sh|deploy/docker/connect-apply.sh|deploy/docker/connect-exporter.py|pipeline/connect/*|infra/elk/es-users-sync*) addi ops-tools ;;
+                esac
                 case "$f" in
                   .gitea/*) py=true; fe=true; sx=true; all=true ;;                        # CI 자신
                   frontend/*) fe=true ;;
@@ -80,7 +98,9 @@ jobs:
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
           echo "frontend=$fe" >> "$GITHUB_OUTPUT"
           echo "syntax=$sx" >> "$GITHUB_OUTPUT"
-          echo "검사 대상: python=$py tests=$tests frontend=$fe syntax=$sx"
+          images="${im# }"; [ -n "$images" ] || images=none
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "검사 대상: python=$py tests=$tests frontend=$fe syntax=$sx images=$images"
 
   test:
     needs: changes
@@ -142,6 +162,59 @@ jobs:
               uv pip install -q pyyaml
               python .gitea/ci/check_syntax.py
             '
+
+  secret-scan:
+    # PR 에서만, 항상: 이 PR 이 새로 추가한 내용에 키 · 토큰 · 비밀번호 · .env 가 섞이지 않았는지 본다.
+    # 찾은 값은 로그에 찍지 않는다 (파일 · 줄 · 규칙 이름만). 오탐이면 그 줄에 `secret-scan: ignore` 주석. 스크립트: .gitea/ci/check_secrets.py
+    # 한계: 이 PR 의 변경분만 본다. 이미 git 기록에 있는 것은 secret-history 워크플로(매일 새벽)가 훑는다.
+    #       패턴에 없는 모양의 비밀은 못 잡는다 (규칙 추가 전에는 저장소 전체로 오탐 수를 확인할 것).
+    if: github.event_name == 'pull_request'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 추가된 내용 검사
+        run: |
+          git -c core.quotepath=false diff --no-color -U0 "${{ github.event.pull_request.base.sha }}...HEAD" > .pr-secret-scan.diff
+          docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD":/w -w /w \
+            $REGISTRY/dockerhub/library/python:3.12-slim python .gitea/ci/check_secrets.py .pr-secret-scan.diff
+
+  docker-check:
+    # PR 에서만: 이미지 구성이 바뀐 PR 이 이미지를 실제로 만들 수 있는지 본다 (빌드만. push · Trivy 는 main 에서).
+    # 이전에는 Dockerfile · requirements 오류가 머지 뒤 main 의 build 잡에서야 드러났다.
+    # 어떤 이미지를 볼지는 changes 잡의 images 출력이 정한다.
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.images != 'none'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 이미지 빌드 (main 의 build 잡과 같은 인자)
+        run: |
+          set -eu
+          fail=0
+          for img in ${{ needs.changes.outputs.images }}; do
+            case "$img" in
+              backend)       F=python-service; BA="--build-arg SERVICE=backend" ;;
+              collector)     F=python-service; BA="--build-arg SERVICE=collector" ;;
+              refiner)       F=python-service; BA="--build-arg SERVICE=pipeline" ;;
+              ai-monitor)    F=python-service; BA="--build-arg SERVICE=ai-monitor" ;;
+              frontend)      F=frontend; BA="" ;;
+              kafka-connect) F=kafka-connect; BA="" ;;
+              ops-tools)     F=ops-tools; BA="" ;;
+              *) echo "알 수 없는 이미지: $img"; fail=1; continue ;;
+            esac
+            TAG=pr-check/$img:${{ github.run_id }}
+            echo "::group::build $img"
+            if docker build -f deploy/docker/$F.Dockerfile $BA \
+                 --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
+                 --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:3.8.0 \
+                 -t "$TAG" .; then echo "OK   $img"; else echo "FAIL $img"; fail=1; fi
+            echo "::endgroup::"
+            docker rmi "$TAG" >/dev/null 2>&1 || true          # 러너 디스크에 쌓이지 않게 (레이어 캐시는 남는다)
+          done
+          exit $fail
 
   frontend-check:
     # PR 에서만: 프론트 컴파일 오류를 머지 전에 잡는다. (main push 는 build 잡의 이미지 빌드가 같은 일을 한다)

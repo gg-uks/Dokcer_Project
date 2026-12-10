@@ -489,6 +489,16 @@ def _apply_more(flow: dict[str, dict], more: dict) -> None:
         _put(flow[node], WARN, f"{j['name']} 예정 시각에 안 돎 (마지막 {j['ago'] // 3600}시간 전)")
 
 
+def _apply_errors(flow: dict[str, dict], errs: dict[str, int]) -> None:
+    """최근 1분 에러 로그가 기준(10줄)을 넘은 서비스 → 그 칸을 주의로 (경보보다 먼저)."""
+    for svc, n in errs.items():
+        if n < noc_more.ERR_PER_MIN:
+            continue
+        node = next((k for k, rx in NODE_RX.items() if re.search(rx, svc)), None) or _node_of(svc)
+        if node in flow:
+            _put(flow[node], WARN, f"에러 로그 급증: {svc} 최근 1분 {n}줄")
+
+
 def _put(f: dict, status: str, detail: str) -> None:
     if RANK[status] >= RANK[f["status"]]:
         f["detail"] = detail or f["detail"]
@@ -562,7 +572,7 @@ async def _refresh() -> dict:
         (d, checked_at), m, cts, more = await asyncio.gather(
             _diagnosis(), _metrics(slow), containers(), noc_more.extras(None)
         )
-        infra = await noc_more.infra(cts)
+        infra, errs = await asyncio.gather(noc_more.infra(cts), noc_more.error_rate())
         if slow:
             _slow.update(at=time.time(), m={k: m.get(k) for k in [*SLOW_KEYS, "series"]})
         m = {**_slow["m"], **m}
@@ -576,6 +586,7 @@ async def _refresh() -> dict:
             age = ops["backup_age_h"]
             _put(flow["backup"], WARN if age > 26 else OK, f"{age:.0f}시간 전 성공")
         _apply_more(flow, more)
+        _apply_errors(flow, errs)
         gws = [h for h in infra["hosts"] if h["name"].startswith("gw")]
         if gws:
             up = sum(1 for h in gws if h["up"] == 1)

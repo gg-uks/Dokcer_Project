@@ -461,6 +461,30 @@ def _narrow(selector: str, service: str, node: str) -> str:
     return head + ", " + ", ".join(extra) + "}" + rest
 
 
+ERR_PER_MIN = 10  # Loki 경보 LogErrorBurst 와 같은 기준 (1분 10줄)
+_err: dict = {"at": 0.0, "by": {}}
+
+
+async def error_rate() -> dict[str, int]:
+    """서비스별 최근 1분 에러 로그 줄 수 (5초 캐시). 경보가 울리기 전에도 화면이 바로 바뀌게."""
+    url = get_settings().loki_url
+    if not url or time.time() - _err["at"] < 5:
+        return _err["by"]
+    q = _env_metric('sum by (service) (count_over_time({level="error"}[1m]))')
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            r = await client.get(f"{url}/loki/api/v1/query", params={"query": q})
+            r.raise_for_status()
+        _err["by"] = {
+            x["metric"].get("service", "?"): round(float(x["value"][1]))
+            for x in r.json()["data"]["result"]
+        }
+    except Exception:  # noqa: BLE001 — 못 읽으면 지난 값
+        pass
+    _err["at"] = time.time()
+    return _err["by"]
+
+
 def _env_metric(q: str) -> str:
     """집계 질의 안의 첫 {...} 에 환경 필터를 더한다."""
     i = q.find("{")

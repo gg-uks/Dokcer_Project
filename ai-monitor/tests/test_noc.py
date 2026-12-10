@@ -132,3 +132,14 @@ def test_apply_more_exporter_vip_jobs_kafka():
     )
     assert flow["entry"]["status"] == "crit" and ".243" in flow["entry"]["detail"]
     assert flow["collector"]["status"] == "warn" and "collector-igdb" in flow["collector"]["detail"]
+
+
+def test_apply_errors_marks_node_warn():
+    from ai_monitor import noc
+
+    flow = {
+        k: {"label": n, "sub": s, "status": "ok", "detail": ""} for k, (n, s) in noc.NODES.items()
+    }
+    noc._apply_errors(flow, {"api": 32, "grafana": 3})
+    assert flow["backend"]["status"] == "warn" and "32줄" in flow["backend"]["detail"]
+    assert flow["grafana"]["status"] == "ok"  # 기준(10줄) 아래

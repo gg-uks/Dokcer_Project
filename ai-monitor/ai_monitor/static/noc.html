@@ -815,7 +815,8 @@ function renderMore(d) {
   const S = d.services || [];
   $('svcs').innerHTML = S.map((s) => {
     const down = s.total != null && s.up != null && s.up < s.total;
-    const st = s.total != null && s.up === 0 ? 'crit' : down || (s.err != null && s.err > 0.05) || (s.p95 != null && s.p95 > 1) ? 'warn' : '';
+    const st = (s.total != null && s.up === 0) || (s.err != null && s.err >= 0.2) ? 'crit'
+      : down || (s.err != null && s.err >= 0.05) || (s.p95 != null && s.p95 > 1) ? 'warn' : '';
     const mini = st === 'crit' ? MINI.replace(/34,227,208/g, '255,75,92').replace(/#5ff5e6|#9ffaf0/g, '#ff8a94')
       : st === 'warn' ? MINI.replace(/34,227,208/g, '255,176,32').replace(/#5ff5e6|#9ffaf0/g, '#ffc24d') : MINI;
     return `<div class="panel svc ${st}" title="${esc(s.ko)} 서비스">${mini}<div class="nm"><span>${esc(s.name)}</span>`

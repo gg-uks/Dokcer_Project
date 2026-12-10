@@ -212,7 +212,7 @@ def _ct_queries() -> dict[str, str]:
     sel = "{" + ", ".join(x for x in ('name!=""', f) if x) + "}"
     return {
         "seen": f"max by (svc) ({_by_svc(f'max_over_time(container_last_seen{sel}[30m])')})",
-        # 30초 안에 본 것만 '실행 중' (멈춘 컨테이너가 1분 가까이 실행으로 남지 않게. cAdvisor 는 15초마다 갱신)
+        # 30초 안에 본 것만 '실행 중' (멈춘 컨테이너가 1분 가까이 실행으로 남지 않게)
         "running": f"count by (svc) ({_by_svc(f'time() - container_last_seen{sel} < 30')})",
         "cpu": f"sum by (svc) ({_by_svc(f'rate(container_cpu_usage_seconds_total{sel}[1m])')})",
         "mem": f"sum by (svc) ({_by_svc(f'container_memory_working_set_bytes{sel}')})",
@@ -500,6 +500,22 @@ def _apply_errors(flow: dict[str, dict], errs: dict[str, int]) -> None:
             _put(flow[node], WARN, f"에러 로그 급증: {svc} 최근 1분 {n}줄")
 
 
+ERR_WARN, ERR_CRIT, MIN_RPS = (
+    0.05,
+    0.20,
+    0.2,
+)  # 5xx 비율: 5% 주의 · 20% 장애 (요청이 아주 적으면 판단 안 함)
+
+
+def _apply_5xx(flow: dict[str, dict], rps: float | None, err: float | None, svcs: list) -> None:
+    """최근 2분 5xx 비율을 바로 반영 (BackendHigh5xx 경보는 5분 지속이 필요해 늦다)."""
+    if rps is None or err is None or rps < MIN_RPS or err < ERR_WARN:
+        return
+    worst = [s["name"] for s in svcs if (s.get("err") or 0) >= ERR_WARN]
+    who = f" ({', '.join(worst[:3])})" if worst and len(worst) < len(svcs) else ""
+    _put(flow["backend"], CRIT if err >= ERR_CRIT else WARN, f"5xx 오류 {err * 100:.0f}%{who}")
+
+
 def _put(f: dict, status: str, detail: str) -> None:
     if RANK[status] >= RANK[f["status"]]:
         f["detail"] = detail or f["detail"]
@@ -588,6 +604,7 @@ async def _refresh() -> dict:
             _put(flow["backup"], WARN if age > 26 else OK, f"{age:.0f}시간 전 성공")
         _apply_more(flow, more)
         _apply_errors(flow, errs)
+        _apply_5xx(flow, _num(m["rps"]), _num(m["err"]), more.get("services", []))
         gws = [h for h in infra["hosts"] if h["name"].startswith("gw")]
         if gws:
             up = sum(1 for h in gws if h["up"] == 1)

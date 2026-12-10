@@ -143,3 +143,23 @@ def test_apply_errors_marks_node_warn():
     noc._apply_errors(flow, {"api": 32, "grafana": 3})
     assert flow["backend"]["status"] == "warn" and "32줄" in flow["backend"]["detail"]
     assert flow["grafana"]["status"] == "ok"  # 기준(10줄) 아래
+
+
+def test_apply_5xx_levels():
+    from ai_monitor import noc
+
+    def fresh():
+        return {
+            k: {"label": n, "sub": s, "status": "ok", "detail": ""}
+            for k, (n, s) in noc.NODES.items()
+        }
+
+    f = fresh()
+    noc._apply_5xx(f, 7.0, 0.374, [{"name": "user-svc", "err": 0.37}])
+    assert f["backend"]["status"] == "crit" and "37%" in f["backend"]["detail"]
+    f = fresh()
+    noc._apply_5xx(f, 7.0, 0.08, [])
+    assert f["backend"]["status"] == "warn"
+    f = fresh()
+    noc._apply_5xx(f, 0.05, 0.9, [])  # 요청이 거의 없으면 판단 안 함
+    assert f["backend"]["status"] == "ok"

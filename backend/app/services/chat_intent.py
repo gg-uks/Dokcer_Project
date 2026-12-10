@@ -46,6 +46,7 @@ SYSTEM = f"""당신은 게임 가격 비교 서비스 '겜누리' 챗봇의 질�
     "rating"(평점 높은 순) | "veteran"(고인물·충성 유저가 많은 순) | null
   - similar: "genre"(비슷한 장르) | "price"(비슷한 가격대) | null
   - company: "developer"(같은 개발사·제작사) | "publisher"(같은 배급사) | null
+  - free: 무료(0원) 게임만 원하면 true
   - upcoming: 지금 말고 '다음에·곧 할인할 게임'을 예상해 달라는 질문이면 true
   - count: 보여 줄 개수 (없으면 5)
 
@@ -118,5 +119,6 @@ def to_request(c: dict[str, Any], has_game: bool) -> chat_recommend.Request:
         keyword=keyword.strip()[:60] if isinstance(keyword, str) and keyword.strip() else None,
         min_hours=min_hours,
         upcoming=c.get("upcoming") is True,
+        free=c.get("free") is True,
         platform=c.get("platform") if c.get("platform") in PLATFORM_CODES else None,
     )

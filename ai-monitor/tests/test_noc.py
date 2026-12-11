@@ -176,3 +176,14 @@ def test_group_alerts_merges_same_alert():
     assert len(out) == 2
     b = next(a for a in out if a["name"] == "백엔드 5xx 급증")
     assert b["target"] == "user, game, price"
+
+
+def test_monitoring_tools_need_more_error_lines():
+    from ai_monitor import noc
+
+    flow = {
+        k: {"label": n, "sub": s, "status": "ok", "detail": ""} for k, (n, s) in noc.NODES.items()
+    }
+    noc._apply_errors(flow, {"loki": 10, "api": 10})
+    assert flow["loki"]["status"] == "ok"  # 모니터링 도구는 60줄부터
+    assert flow["backend"]["status"] == "warn"

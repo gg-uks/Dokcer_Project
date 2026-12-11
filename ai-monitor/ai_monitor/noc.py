@@ -497,7 +497,10 @@ def _apply_more(flow: dict[str, dict], more: dict) -> None:
 def _apply_errors(flow: dict[str, dict], errs: dict[str, int]) -> None:
     """최근 1분 에러 로그가 기준(10줄)을 넘은 서비스 → 그 칸을 주의로 (경보보다 먼저)."""
     for svc, n in errs.items():
-        if n < noc_more.ERR_PER_MIN:
+        limit = (
+            noc_more.ERR_PER_MIN_MON if noc_more.MON_SERVICES.match(svc) else noc_more.ERR_PER_MIN
+        )
+        if n < limit:
             continue
         node = next((k for k, rx in NODE_RX.items() if re.search(rx, svc)), None) or _node_of(svc)
         if node in flow:

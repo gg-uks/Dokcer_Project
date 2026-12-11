@@ -1002,8 +1002,12 @@ function renderCause(d) {
   const li = (xs) => xs.map((x) => `<li>${x}</li>`).join('');
   box.innerHTML = '<button class="x2">접기 ▾</button><button class="x" title="닫기 (상황이 바뀌면 다시 뜸)">×</button>'
     + `<div><h5>무엇이 문제인가</h5><ul>${li(t.map((x) => `<a data-node="${esc(x.id)}">${esc(x.label)}</a>: ${esc(x.detail || (x.status === 'crit' ? '장애' : '주의'))}`))}</ul></div>`
-    + `<div><h5>근거 (자동 점검 · 경보)</h5>${(c.recent || []).map((r) => `<div class="prev">직전 장애: <b>${esc(r.target)}</b> ${esc(r.title)} `
-      + `(${esc(r.ended)} 복구) — 지금 남은 문제는 그 여파일 수 있음</div>`).join('')}<ul>${li([...(c.findings || []), ...(d.alerts || []).map((a) => `경보: ${a.name} (${a.target})`)].slice(0, 6).map(esc)) || '<li>추가 근거 없음</li>'}</ul></div>`
+    + `<div><h5>근거 (자동 점검 · 경보)</h5>${(c.recent || []).map((r) => {
+      // 지금 문제와 같은 대상일 때만 '여파일 수 있음', 아니면 참고로만
+      const related = t.some((x) => `${r.target} ${r.title}`.includes(x.label) || x.detail.includes(r.target));
+      return `<div class="prev">직전 장애${related ? '' : ' (참고)'}: <b>${esc(r.target)}</b> ${esc(r.title)} (${esc(r.ended)} 복구)`
+        + `${related ? ' — 지금 남은 문제는 그 여파일 수 있음' : ''}</div>`;
+    }).join('')}<ul>${li([...(c.findings || []), ...(d.alerts || []).map((a) => `경보: ${a.name} (${a.target})`)].slice(0, 6).map(esc)) || '<li>추가 근거 없음</li>'}</ul></div>`
     + `<div><h5>원인과 먼저 할 일</h5>`
     + (c.ai ? `<div class="ai"><em>AI 추정</em>${esc(c.ai)} <span class="muted">(${esc(c.ai_since)} 시작한 장애)</span></div>` : '<div class="muted">AI 원인 분석은 장애 기록이 생기면 몇 초 뒤 채워집니다.</div>')
     + `<ul style="margin-top:4px">${li([...(c.checks || []), ...(c.proposals || []).map((p) => `조치 제안: ${p} (슬랙 버튼)`)].map(esc))}</ul></div>`;

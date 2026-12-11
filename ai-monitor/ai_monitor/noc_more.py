@@ -463,6 +463,11 @@ def _narrow(selector: str, service: str, node: str, env: bool = True) -> str:
 
 
 ERR_PER_MIN = 10  # Loki 경보 LogErrorBurst 와 같은 기준 (1분 10줄)
+# 모니터링 도구 자신은 평소에도 에러 줄이 잦다 (취소된 질의 등) → 기준을 높게
+ERR_PER_MIN_MON = 60
+MON_SERVICES = re.compile(
+    r"^(loki|alloy|prometheus|grafana|alertmanager|cadvisor|.*-exporter|pushgateway)$"
+)
 _err: dict = {"at": 0.0, "by": {}}
 
 
@@ -473,7 +478,8 @@ async def error_rate() -> dict[str, int]:
         return _err["by"]
     q = _env_metric('sum by (service) (count_over_time({level="error"}[1m]))')
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
+        # 짧게 끊으면 Loki 가 '취소된 질의' 에러를 남기고 그게 다시 세어진다 → 넉넉히
+        async with httpx.AsyncClient(timeout=15) as client:
             r = await client.get(f"{url}/loki/api/v1/query", params={"query": q})
             r.raise_for_status()
         _err["by"] = {

@@ -111,3 +111,9 @@ def test_log_env_filter(monkeypatch):
         noc_more._narrow('{log_type="access"}', "", "")
         == '{log_type="access", project="gamenuri-dev"}'
     )
+
+
+def test_access_logs_skip_env_filter(monkeypatch):
+    s = noc_more.get_settings()
+    monkeypatch.setattr(s, "noc_log_filter", 'project="gamenuri-dev"')
+    assert noc_more._narrow('{log_type="access"}', "", "", env=False) == '{log_type="access"}'

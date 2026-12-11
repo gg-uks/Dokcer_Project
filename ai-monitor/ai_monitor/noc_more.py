@@ -447,9 +447,10 @@ def _env(selector: str) -> str:
     return head + ", " + f + "}" + rest
 
 
-def _narrow(selector: str, service: str, node: str) -> str:
+def _narrow(selector: str, service: str, node: str, env: bool = True) -> str:
     """{...} 안에 service · node 조건을 더한다 (상세 창: 그 구성요소 · 그 노드의 로그만)."""
-    selector = _env(selector)
+    if env:
+        selector = _env(selector)
     extra = []
     if service and SAFE_RX.match(service):
         extra.append(f'service=~"{service}"')
@@ -513,7 +514,8 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
         '{log_type="access"} | regexp `(?:"remote_addr":"|^)(?P<remote_addr>[0-9a-fA-F:.]{3,})`'
         " [1h])))",
     }
-    metric_q = {k: _env_metric(q) for k, q in metric_q.items()}
+    # 오류 · 정상 로그 집계만 환경 필터. 접속 기록(상태 코드 · IP)은 이 VM 으로 들어온 접속 전부
+    metric_q = {k: (q if k in ("codes", "ips") else _env_metric(q)) for k, q in metric_q.items()}
     async with httpx.AsyncClient(timeout=20) as client:
 
         async def instant(q: str) -> list[dict]:
@@ -529,7 +531,7 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
                 r = await client.get(
                     f"{url}/loki/api/v1/query_range",
                     params={
-                        "query": _narrow(KINDS[kind], service, node),
+                        "query": _narrow(KINDS[kind], service, node, env=kind != "access"),
                         "start": f"{now - 3600}000000000",
                         "limit": min(max(limit, 1), 200),
                         "direction": "backward",

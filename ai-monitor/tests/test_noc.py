@@ -163,3 +163,16 @@ def test_apply_5xx_levels():
     f = fresh()
     noc._apply_5xx(f, 0.05, 0.9, [])  # 요청이 거의 없으면 판단 안 함
     assert f["backend"]["status"] == "ok"
+
+
+def test_group_alerts_merges_same_alert():
+    from ai_monitor import noc
+
+    rows = [
+        {"metric": {"alertname": "BackendHigh5xx", "severity": "critical", "service": s}}
+        for s in ["user", "game", "price"]
+    ] + [{"metric": {"alertname": "MariaDBDown", "severity": "critical", "instance": "mariadb"}}]
+    out = noc._group_alerts(rows)
+    assert len(out) == 2
+    b = next(a for a in out if a["name"] == "백엔드 5xx 급증")
+    assert b["target"] == "user, game, price"

@@ -230,6 +230,7 @@
   .cause ul { margin: 0; padding-left: 16px; font-size: 13px; line-height: 1.5; } .cause li b { font-weight: 800; }
   .cause .ai { font-size: 13px; line-height: 1.5; } .cause .ai em { font-style: normal; font-size: 11px; background: var(--open); color: #fff; padding: 0 5px; margin-right: 6px; }
   .cause .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; }
+  .cause .prev { font-size: 12px; background: rgba(180, 107, 255, .22); border-left: 3px solid var(--open); padding: 3px 8px; margin-bottom: 5px; }
   .cause a { color: var(--cyan); cursor: pointer; text-decoration: underline; }
   .cause .x2 { position: absolute; top: 5px; right: 34px; font: inherit; font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, .1);
     border: 1px solid rgba(255, 255, 255, .25); color: var(--text); padding: 1px 8px; cursor: pointer; }
@@ -984,7 +985,8 @@ function renderCause(d) {
   const li = (xs) => xs.map((x) => `<li>${x}</li>`).join('');
   box.innerHTML = '<button class="x2">접기 ▾</button><button class="x" title="닫기 (상황이 바뀌면 다시 뜸)">×</button>'
     + `<div><h5>무엇이 문제인가</h5><ul>${li(t.map((x) => `<a data-node="${esc(x.id)}">${esc(x.label)}</a>: ${esc(x.detail || (x.status === 'crit' ? '장애' : '주의'))}`))}</ul></div>`
-    + `<div><h5>근거 (자동 점검 · 경보)</h5><ul>${li([...(c.findings || []), ...(d.alerts || []).map((a) => `경보: ${a.name} (${a.target})`)].slice(0, 6).map(esc)) || '<li>추가 근거 없음</li>'}</ul></div>`
+    + `<div><h5>근거 (자동 점검 · 경보)</h5>${(c.recent || []).map((r) => `<div class="prev">직전 장애: <b>${esc(r.target)}</b> ${esc(r.title)} `
+      + `(${esc(r.ended)} 복구) — 지금 남은 문제는 그 여파일 수 있음</div>`).join('')}<ul>${li([...(c.findings || []), ...(d.alerts || []).map((a) => `경보: ${a.name} (${a.target})`)].slice(0, 6).map(esc)) || '<li>추가 근거 없음</li>'}</ul></div>`
     + `<div><h5>원인과 먼저 할 일</h5>`
     + (c.ai ? `<div class="ai"><em>AI 추정</em>${esc(c.ai)} <span class="muted">(${esc(c.ai_since)} 시작한 장애)</span></div>` : '<div class="muted">AI 원인 분석은 장애 기록이 생기면 몇 초 뒤 채워집니다.</div>')
     + `<ul style="margin-top:4px">${li([...(c.checks || []), ...(c.proposals || []).map((p) => `조치 제안: ${p} (슬랙 버튼)`)].map(esc))}</ul></div>`;

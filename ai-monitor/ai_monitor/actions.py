@@ -80,7 +80,17 @@ def normalize(target: str) -> str:
     allowed = services()
     if t not in allowed and f"{t}-svc" in allowed:
         t = f"{t}-svc"
-    return t
+    return aliases().get(t, t)
+
+
+def aliases() -> dict[str, str]:
+    """ACTION_ALIASES 'user-svc=api,game-svc=api' → 실제로 재시작할 서비스 이름."""
+    out = {}
+    for pair in _split(get_settings().action_aliases):
+        k, _, v = pair.partition("=")
+        if k.strip() and v.strip():
+            out[k.strip()] = v.strip()
+    return out
 
 
 def validate(p: Proposal) -> bool:

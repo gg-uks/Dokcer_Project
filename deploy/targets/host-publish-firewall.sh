@@ -10,7 +10,8 @@ admin="${ADMIN_CIDR:-}"
 case "$mode" in
   compose) ports=(8081 8082);;
   swarm-app) ports=(8080);;
-  swarm-mon) ports=(3000 5601); [[ -n "$admin" ]] || { echo "ADMIN_CIDR required"; exit 2; };;
+  # mon1 운영 화면: Grafana 3000 · Kibana 5601 · Portainer 9443 · 관제상황판(ai-monitor) 8001 — 관리자 대역만
+  swarm-mon) ports=(3000 5601 9443 8001); [[ -n "$admin" ]] || { echo "ADMIN_CIDR required"; exit 2; };;
   *) exit 2;;
 esac
 iptables -S DOCKER-USER >/dev/null

@@ -462,6 +462,8 @@ services:
       ACTION_MODE: ${ACTION_MODE:-compose}
       ACTION_COMPOSE_PROJECT: gamenuri-dev
       ACTION_SERVICES: api,user-svc,game-svc,price-svc,review-svc,event-svc,frontend,gateway,refiner,kafka-connect,collector
+      # dev 는 api 컨테이너 하나가 서비스 5개를 맡는다 → 경보는 서비스별로 와도 재시작은 api 하나로 (버튼도 하나로 합쳐짐)
+      ACTION_ALIASES: user-svc=api,game-svc=api,price-svc=api,review-svc=api,event-svc=api
       KAFKA_CONNECT_URL: http://kafka-connect:8083
       ACTION_LOCAL_NODE: dev-vm                 # node-exporter instance 라벨 (디스크 정리 대상)
       # 종합 점검: 요청 경로 (gateway → 백엔드 /api/health → DB · Valkey · ES)

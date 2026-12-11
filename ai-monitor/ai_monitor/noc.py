@@ -38,7 +38,9 @@ RANK = {NA: 0, OK: 1, WARN: 2, CRIT: 3}
 NODES = {
     "user": ("사용자", "브라우저"),
     "entry": ("입구", "HAProxy · HTTPS"),
-    "front": ("프론트", "nginx · React"),
+    "front": ("프론트", "화면 (React)"),
+    # 프론트와 백엔드 사이 리버스 프록시: 운영은 frontend nginx 의 /api 라우팅, dev 는 gateway
+    "router": ("API 라우팅", "/api → 서비스 5개"),
     "backend": ("백엔드", "API 5개"),
     "mariadb": ("MariaDB", "가격 · 게임 · 사용자"),
     "valkey": ("Valkey", "세션 · 캐시"),
@@ -60,7 +62,8 @@ NODES = {
 # 칸 → 컨테이너(서비스) 이름 규칙. 개수 · 멈춤 · 상세 창의 컨테이너 · 로그 필터에 쓴다
 NODE_RX = {
     "entry": r"^haproxy",
-    "front": r"^(frontend\d*|gateway)$",
+    "front": r"^frontend\d*$",
+    "router": r"^(gateway|frontend\d*)$",
     "backend": r"^(api|(user|game|price|review|event)-svc)$",
     "mariadb": r"^mariadb(-pr|-re)?$",
     "valkey": r"^valkey$",
@@ -94,6 +97,7 @@ NODE_GROUP = {
     "user": "웹",
     "entry": "웹",
     "front": "웹",
+    "router": "웹",
     "backend": "API",
     "mariadb": "데이터",
     "valkey": "데이터",
@@ -126,7 +130,7 @@ ALERT_NODE = [
     ("backup", "backup"),
     ("haproxy", "entry"),
     ("frontend", "front"),
-    ("gateway", "front"),
+    ("gateway", "router"),
     ("api", "backend"),
     ("backend", "backend"),
     ("-svc", "backend"),
@@ -493,7 +497,10 @@ def _apply_more(flow: dict[str, dict], more: dict) -> None:
 def _apply_errors(flow: dict[str, dict], errs: dict[str, int]) -> None:
     """최근 1분 에러 로그가 기준(10줄)을 넘은 서비스 → 그 칸을 주의로 (경보보다 먼저)."""
     for svc, n in errs.items():
-        if n < noc_more.ERR_PER_MIN:
+        limit = (
+            noc_more.ERR_PER_MIN_MON if noc_more.MON_SERVICES.match(svc) else noc_more.ERR_PER_MIN
+        )
+        if n < limit:
             continue
         node = next((k for k, rx in NODE_RX.items() if re.search(rx, svc)), None) or _node_of(svc)
         if node in flow:
@@ -514,6 +521,38 @@ def _apply_5xx(flow: dict[str, dict], rps: float | None, err: float | None, svcs
     worst = [s["name"] for s in svcs if (s.get("err") or 0) >= ERR_WARN]
     who = f" ({', '.join(worst[:3])})" if worst and len(worst) < len(svcs) else ""
     _put(flow["backend"], CRIT if err >= ERR_CRIT else WARN, f"5xx 오류 {err * 100:.0f}%{who}")
+
+
+def _group_alerts(rows: list[dict]) -> list[dict]:
+    """같은 경보 이름 · 등급은 한 줄로 묶고 대상만 나열 (예: 백엔드 5xx 급증 — user, game)."""
+    out: dict[tuple[str, str], dict] = {}
+    for a in rows:
+        lb = a["metric"]
+        name = incidents.ALERT_KO.get(lb.get("alertname", ""), "") or lb.get("alertname", "")
+        sev = lb.get("severity", "")
+        target = lb.get("service") or lb.get("instance", "")
+        row = out.setdefault((name, sev), {"name": name, "severity": sev, "targets": []})
+        if target and target not in row["targets"]:
+            row["targets"].append(target)
+    for row in out.values():
+        row["target"] = ", ".join(row["targets"][:5]) + (
+            f" 외 {len(row['targets']) - 5}" if len(row["targets"]) > 5 else ""
+        )
+    return list(out.values())
+
+
+def _recent_resolved(within: int = 600) -> list[dict]:
+    """10분 안에 끝난 장애 — 지금 남은 경보 · 오류가 그 여파일 수 있다고 알려 주려고."""
+    now = time.time()
+    return [
+        {
+            "target": incidents._target(i),
+            "title": incidents._content(i),
+            "ended": incidents._ago(i["ended_at"]),
+        }
+        for i in incidents.recent(30)
+        if i["ended_at"] and now - i["ended_at"] < within
+    ][:3]
 
 
 def _put(f: dict, status: str, detail: str) -> None:
@@ -552,6 +591,7 @@ def _cause(d: diagnose.Diagnosis, flow: dict, cts: list[dict], infra: dict) -> d
         "findings": d.findings[:5],
         "checks": d.checks[:3],
         "proposals": [p.label for p in d.proposals][:3],
+        "recent": _recent_resolved(),
         "ai": ai["ai_cause"] if ai else "",
         "ai_since": incidents._ago(ai["started_at"]) if ai else "",
     }
@@ -620,10 +660,14 @@ async def _refresh() -> dict:
             level = max(level, RANK[CRIT])
         level = max(level, {OK: 1, NA: 1, WARN: 2, CRIT: 3}[d.status])
         events = {g: {"crit": 0, "warn": 0, "open": 0} for g in GROUPS}
+        counted: set[tuple[str, str]] = set()
         for a in m["alerts"] or []:
             lb = a["metric"]
             node = _node_of(" ".join(lb.get(k, "") for k in ("service", "name", "job")))
             group = NODE_GROUP.get(node or "", "모니터링")
+            if (group, lb.get("alertname", "")) in counted:  # 같은 경보가 서비스마다 → 1개
+                continue
+            counted.add((group, lb.get("alertname", "")))
             events[group]["crit" if lb.get("severity") == "critical" else "warn"] += 1
         board = incidents.board(10)
         for i in board:
@@ -631,7 +675,7 @@ async def _refresh() -> dict:
                 events[NODE_GROUP.get(_node_of(i["service"] + " " + i["title"]) or "", "모니터링")][
                     "open"
                 ] += 1
-        lines = {"req": ["user", "entry", "front", "backend", "valkey", "mariadb", "es"]}
+        lines = {"req": ["user", "entry", "front", "router", "backend", "valkey", "mariadb", "es"]}
         lines["data"] = ["collector", "kafka", "refiner", "connect", "mongo", "monstache"]
         lines_count = {
             k: {
@@ -641,15 +685,7 @@ async def _refresh() -> dict:
             }
             for k, ns in lines.items()
         }
-        alerts = [
-            {
-                "name": incidents.ALERT_KO.get(a["metric"].get("alertname", ""), "")
-                or a["metric"].get("alertname", ""),
-                "severity": a["metric"].get("severity", ""),
-                "target": a["metric"].get("service") or a["metric"].get("instance", ""),
-            }
-            for a in (m["alerts"] or [])
-        ]
+        alerts = _group_alerts(m["alerts"] or [])
         out = {
             "now": datetime.now(UTC).isoformat(),
             "env": get_settings().ai_environment.split(".")[0][:60],

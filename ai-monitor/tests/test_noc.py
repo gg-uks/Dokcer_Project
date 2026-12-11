@@ -163,3 +163,39 @@ def test_apply_5xx_levels():
     f = fresh()
     noc._apply_5xx(f, 0.05, 0.9, [])  # 요청이 거의 없으면 판단 안 함
     assert f["backend"]["status"] == "ok"
+
+
+def test_group_alerts_merges_same_alert():
+    from ai_monitor import noc
+
+    rows = [
+        {"metric": {"alertname": "BackendHigh5xx", "severity": "critical", "service": s}}
+        for s in ["user", "game", "price"]
+    ] + [{"metric": {"alertname": "MariaDBDown", "severity": "critical", "instance": "mariadb"}}]
+    out = noc._group_alerts(rows)
+    assert len(out) == 2
+    b = next(a for a in out if a["name"] == "백엔드 5xx 급증")
+    assert b["target"] == "user, game, price"
+
+
+def test_monitoring_tools_need_more_error_lines():
+    from ai_monitor import noc
+
+    flow = {
+        k: {"label": n, "sub": s, "status": "ok", "detail": ""} for k, (n, s) in noc.NODES.items()
+    }
+    noc._apply_errors(flow, {"loki": 10, "api": 10})
+    assert flow["loki"]["status"] == "ok"  # 모니터링 도구는 60줄부터
+    assert flow["backend"]["status"] == "warn"
+
+
+def test_writes_only_from_internal_network():
+    from ai_monitor import main
+
+    assert (
+        main._internal("10.20.50.7")
+        and main._internal("172.30.10.1")
+        and main._internal("127.0.0.1")
+    )
+    assert not main._internal("192.168.56.1")  # 관리자 PC: 화면은 보되 POST 는 거절
+    assert main._internal("testclient")

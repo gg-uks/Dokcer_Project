@@ -29,6 +29,9 @@ class NetworkPolicyTest(unittest.TestCase):
                     probe["static_configs"][0]["targets"],
                     ["https://192.168.56.126/", "https://192.168.56.254/"],
                 )
+                if mode != "compose":
+                    self.assertEqual(services["ai-monitor"]["ports"][0]["published"], 8001)
+                    self.assertEqual(services["ai-monitor"]["ports"][0]["mode"], "host")
                 vip = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
                 own = [c["labels"]["name"] for c in vip["static_configs"] if c["labels"]["own"] == "true"]
                 self.assertEqual(own, ["Single 입구 VIP .244" if mode == "compose" else "Swarm 입구 VIP .243"])
@@ -40,6 +43,7 @@ class NetworkPolicyTest(unittest.TestCase):
                         services["mongodb-pr"]["secrets"][1]["source"], "mongo_keyfile_restricted"
                     )
                     self.assertEqual(services["grafana"]["ports"], ["127.0.0.1:3000:3000"])
+                    self.assertEqual(services["ai-monitor"]["ports"], ["127.0.0.1:8001:8000"])
                     self.assertNotIn("portainer-agent", services)
                     self.assertNotIn("hostname", services["alloy"])
                 else:

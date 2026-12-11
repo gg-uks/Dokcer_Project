@@ -46,6 +46,8 @@ class MonitorSettings(Settings):
         "collector-steam-details,collector-steam-players,collector-steam-review-summary,"
         "collector-steam-reviews,collector-danawa"
     )
+    # 같은 컨테이너가 여러 서비스를 맡을 때 (dev: api 하나가 user-svc ~ event-svc)
+    action_aliases: str = ""  # 예: "user-svc=api,game-svc=api"
 
     # ── 종합 점검 (ai_monitor/diagnose.py) ──
     path_front_url: str = ""  # 프론트 nginx 확인 주소 (예: http://gateway/nginx-health). 비면 생략
@@ -62,6 +64,8 @@ class MonitorSettings(Settings):
     fast_probe_sec: float = 1.0
     # 관제상황판 '전체 컨테이너' 에 넣을 cAdvisor 라벨 조건 (dev: 같은 VM 의 시험 스택 빼기)
     noc_container_filter: str = ""
+    # POST(/alerts · /ask · /deploys …)는 이 대역에서만 → 관제 화면을 열어도 바깥은 보기만
+    internal_cidrs: str = "10.0.0.0/8,172.16.0.0/12,127.0.0.0/8,::1/128"
     noc_log_filter: str = (
         ""  # 관제 로그 탭: Loki 라벨 조건 (dev: project="gamenuri-dev" → 시험 스택 로그 제외)
     )

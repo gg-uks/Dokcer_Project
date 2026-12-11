@@ -10,6 +10,7 @@ Slack 토큰이 있으면 경보에 조치 체크박스 · [실행] 버튼을 �
 """
 
 import asyncio
+import ipaddress
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -18,7 +19,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from ai_monitor import (
     actions,
@@ -333,6 +334,28 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="겜누리 ai-monitor", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def internal_only_writes(request: Request, call_next):  # noqa: ANN001, ANN201
+    """보기(GET · HEAD)는 누구나, 쓰기(POST 등)는 내부망(Alertmanager · 스크립트)에서만.
+
+    운영에서 관제 화면(/noc)을 관리자 대역에 열어도 가짜 경보 · 감시 신호 · AI 호출은 못 하게.
+    """
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        host = request.client.host if request.client else ""
+        if not _internal(host):
+            return JSONResponse({"detail": "내부망에서만 쓸 수 있습니다"}, status_code=403)
+    return await call_next(request)
+
+
+def _internal(host: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host in ("testclient", "localhost")
+    nets = [n.strip() for n in get_settings().internal_cidrs.split(",") if n.strip()]
+    return any(ip in ipaddress.ip_network(n, strict=False) for n in nets)
 
 
 @app.post("/alerts")

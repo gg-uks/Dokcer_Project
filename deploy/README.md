@@ -161,6 +161,7 @@ docker node ls                                     # 노드 · 매니저 상태
 | Grafana | `https://<gw>:3000` (HAProxy) | 첫 화면 **00 관제 현황판** · 대시보드 7개 (`config/grafana/dashboards`, `build_dashboards.py` 로 생성) |
 | Portainer | `https://<ops>:9443` | **처음 5분 안에** 관리자 생성 (넘기면 `docker service update --force gamenuri_portainer`) |
 | Loki | 내부 `loki:3100` | Grafana Explore · ai-monitor 가 읽음. 7일 보관 |
+| **관제상황판** | `http://<mon1>:8001/noc` | ai-monitor 직접 만든 관제 화면 (종합 · 아키텍처 · 인프라 · 컨테이너 · 로그). mon1 호스트 포트, `host-publish-firewall.sh swarm-mon` 으로 **관리자 대역(ADMIN_CIDR)만**. 쓰기 요청(POST /alerts · /ask …)은 ai-monitor 가 내부망에서만 받는다. Single(node0)은 `127.0.0.1:8001` → SSH 터널 |
 
 - **로그 흐름**: 노드마다 `alloy` → (비밀번호 · 토큰 가림, 레벨 분류, nginx JSON 접속 로그 파싱) → `loki` → Grafana 05 · 06
   → 로그 경보(`config/loki/logs.rules.yml`: ErrorLogSpike · WebHigh5xx · ContainerCrashLog) → Alertmanager → ai-monitor → Slack

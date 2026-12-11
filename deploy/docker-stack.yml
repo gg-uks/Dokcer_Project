@@ -635,6 +635,8 @@ services:
   ai-monitor:                                  # 경보 + 지표 → Gemini 해석 → Slack (ai-monitor/README.md)
     image: ${REGISTRY}/gamenuri/ai-monitor:${TAG}
     command: ["python", "-m", "uvicorn", "ai_monitor.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:                                      # 관제상황판 http://<운영 노드>:8001/noc — 방화벽으로 관리자 대역만
+      - { target: 8000, published: 8001, protocol: tcp, mode: host }
     networks: [mon-net]
     environment:
       <<: *common-env

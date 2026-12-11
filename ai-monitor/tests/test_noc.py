@@ -187,3 +187,15 @@ def test_monitoring_tools_need_more_error_lines():
     noc._apply_errors(flow, {"loki": 10, "api": 10})
     assert flow["loki"]["status"] == "ok"  # 모니터링 도구는 60줄부터
     assert flow["backend"]["status"] == "warn"
+
+
+def test_writes_only_from_internal_network():
+    from ai_monitor import main
+
+    assert (
+        main._internal("10.20.50.7")
+        and main._internal("172.30.10.1")
+        and main._internal("127.0.0.1")
+    )
+    assert not main._internal("192.168.56.1")  # 관리자 PC: 화면은 보되 POST 는 거절
+    assert main._internal("testclient")

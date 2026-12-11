@@ -211,6 +211,7 @@ def render(mode):
         services["frontend2"] = copy.deepcopy(services["frontend"])
         services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
         services["grafana"]["ports"] = ["127.0.0.1:3000:3000"]
+        services["ai-monitor"]["ports"] = ["127.0.0.1:8001:8000"]  # 관제상황판 (node0 에서 SSH 터널)
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
         services["portainer"]["ports"] = ["127.0.0.1:9443:9443"]
         out.pop("version", None)
@@ -231,6 +232,10 @@ def render(mode):
             services[name]["ports"] = [
                 {"target": port, "published": port, "protocol": "tcp", "mode": "host"}
             ]
+        # 관제상황판 http://<mon1>:8001/noc (관리자 대역만 · 쓰기 요청은 ai-monitor 가 내부망만 받음)
+        services["ai-monitor"]["ports"] = [
+            {"target": 8000, "published": 8001, "protocol": "tcp", "mode": "host"}
+        ]
         out["volumes"]["backup-store"] = {
             "driver": "local",
             "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},

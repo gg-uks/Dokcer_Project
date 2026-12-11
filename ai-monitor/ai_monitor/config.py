@@ -64,6 +64,8 @@ class MonitorSettings(Settings):
     fast_probe_sec: float = 1.0
     # 관제상황판 '전체 컨테이너' 에 넣을 cAdvisor 라벨 조건 (dev: 같은 VM 의 시험 스택 빼기)
     noc_container_filter: str = ""
+    # POST(/alerts · /ask · /deploys …)는 이 대역에서만 → 관제 화면을 열어도 바깥은 보기만
+    internal_cidrs: str = "10.0.0.0/8,172.16.0.0/12,127.0.0.0/8,::1/128"
     noc_log_filter: str = (
         ""  # 관제 로그 탭: Loki 라벨 조건 (dev: project="gamenuri-dev" → 시험 스택 로그 제외)
     )

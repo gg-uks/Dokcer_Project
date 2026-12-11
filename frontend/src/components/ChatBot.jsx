@@ -16,6 +16,23 @@ function toLinks(items, link, gameId) {
   return link ? [...games, { to: link, label: '바로 가기' }] : games;
 }
 
+// 답 안의 '1. 게임명 - 가격·할인율…' 줄은 이름(굵게)과 설명 두 줄짜리 목록으로 바꿔 그린다. 나머지 줄은 글 그대로.
+const ROW = /^\d+\. (.+) - (.+)$/;
+function Reply({ text }) {
+  const blocks = [];
+  for (const line of text.split('\n')) {
+    const m = ROW.exec(line);
+    const last = blocks[blocks.length - 1];
+    if (m) {
+      if (last?.rows) last.rows.push(m); else blocks.push({ rows: [m] });
+    } else if (last && !last.rows) last.text += `\n${line}`;
+    else blocks.push({ text: line });
+  }
+  return blocks.map((b, i) => (b.rows
+    ? <ul key={i} className="chat-list">{b.rows.map(([, name, info], j) => <li key={j}><b>{name}</b><small>{info}</small></li>)}</ul>
+    : <span key={i}>{b.text}</span>));
+}
+
 // 챗봇 프로필 (대화 속 답변 옆, 창 머리와 같은 로봇)
 const Avatar = () => <span className="chat-avatar sm"><Icon name="chat" /></span>;
 
@@ -88,7 +105,7 @@ export default function ChatBot() {
           <div key={i} className={`chat-row ${m.role}`}>
             {m.role === 'assistant' && <Avatar />}
             <div className="chat-col">
-              <p className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>{m.content}</p>
+              <div className={`chat-msg ${m.role}${m.error ? ' error' : ''}`}>{m.role === 'assistant' ? <Reply text={m.content} /> : m.content}</div>
               {m.links?.length > 0 && (
                 <div className="chat-links">
                   {m.links.map((l) => <Link key={l.to} to={l.to} className="chat-link">{l.label}</Link>)}

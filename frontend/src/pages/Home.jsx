@@ -40,20 +40,30 @@ function Carousel({ items }) {
 
 // 배너 한 장
 function Banner({ g }) {
+  const scores = [
+    g.positive_ratio != null && `긍정 리뷰 ${Math.round(g.positive_ratio * 100)}%`,
+    g.critic_score != null && `평론가 ${g.critic_score}점`,
+  ].filter(Boolean).join(' · ');
   return (
     <Link to={`/games/${g.game_id}`} className="banner">
       <div className="banner-bg" style={cover(g)} />
       <div className="banner-t">
         <h1>{g.name}</h1>
+        {scores && <small>{scores}</small>}
         <p>{g.discount_pct}% 할인 중이에요</p>
         <p><s>{won(g.regular_krw)}</s><b>{won(g.price_krw)}</b></p>
         <span className="banner-btn">가격 비교하기</span>
       </div>
-      <div className="banner-art" style={cover(g)} />
-      <span className="sale-hang" role="img" aria-label={`${g.discount_pct}% 할인`}>
-        <i className="sale-string" />
-        <span className="sale-tag"><b>-{g.discount_pct}%</b><small>할인</small></span>
-      </span>
+      <div className="banner-cover">
+        <div className="banner-art" style={cover(g)} />
+        <i className="sale-hole" />
+        <svg className="sale-hang" viewBox="0 0 100 170" role="img" aria-label={`${g.discount_pct}% 할인`}>
+          <path className="sale-body" d="M39 32H61L80 55V163Q80 167 76 167H24Q20 167 20 163V55Z" />
+          <circle className="sale-eye" cx="50" cy="50" r="7" />
+          <ellipse className="sale-loop" cx="50" cy="26" rx="13" ry="24" transform="rotate(15 50 50)" />
+          <text transform="translate(50 112) rotate(-90)" dy="0.35em">-{g.discount_pct}%</text>
+        </svg>
+      </div>
     </Link>
   );
 }

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { won, platformName, hueOf } from '../lib/format.js';
+import { won, priceText, platformName, hueOf } from '../lib/format.js';
 
 // useAsync 결과를 로딩·오류·빈 상태로 나눠 그린다.
 export function State({ s, children, isEmpty, emptyMsg = '결과가 없어요.' }) {
@@ -31,7 +31,7 @@ export function GameCard({ g, extra }) {
         <small className="ellip muted">{g.platforms.map(platformName).join(' · ')}</small>
         <div className="price">
           {g.discount_pct > 0 && <s>{won(g.regular_krw)}</s>}
-          <b>{won(g.price_krw)}</b>
+          <b>{priceText(g.price_krw, g.regular_krw)}</b>
         </div>
         {extra && <small className="muted">{extra}</small>}
       </div>
@@ -46,7 +46,7 @@ export const Grid = ({ items, extra, oneRow }) => (
 
 // 가격 한 줄: 할인율(있으면) + 현재가
 const PriceLine = ({ g }) => (
-  <span>{g.discount_pct > 0 && <em className="off">-{g.discount_pct}%</em>}{won(g.price_krw)}</span>
+  <span>{g.discount_pct > 0 && <em className="off">-{g.discount_pct}%</em>}{priceText(g.price_krw, g.regular_krw)}</span>
 );
 
 // 메인의 가로 타일(3칸)

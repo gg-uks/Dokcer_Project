@@ -1,4 +1,6 @@
 export const won = (n) => (n == null ? '-' : `${Number(n).toLocaleString('ko-KR')}원`);
+// 가격 표시: 0원은 '무료'로 바꾼다. 정가도 0이면 원래 무료 게임이다.
+export const priceText = (price, regular) => (price === 0 ? (regular > 0 ? '무료' : '무료 플레이') : won(price));
 
 const kst = { timeZone: 'Asia/Seoul' };
 export const dateKST = (iso) =>
@@ -17,6 +19,7 @@ export const hueOf = (id) => (Number(id) * 47) % 360;
 export const STORE_NAME = {
   steam: 'Steam', epic: 'Epic Games', gog: 'GOG', humble: 'Humble Store', fanatical: 'Fanatical',
   gmg: 'Green Man Gaming', gamesplanet: 'Gamesplanet', microsoft: 'Microsoft Store', danawa: '다나와',
+  humblestore: 'Humble Store', msstore: 'Microsoft Store', blizzard: 'Blizzard',
 };
 export const EDITION = { digital: '다운로드', physical: '패키지', code: '코드' };
 export const CONDITION = { new: '새 상품', used: '중고' };

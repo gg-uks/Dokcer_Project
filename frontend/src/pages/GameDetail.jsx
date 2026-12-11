@@ -7,7 +7,7 @@ import { State, Section, cover } from '../components/ui.jsx';
 import PriceChart from '../components/PriceChart.jsx';
 import Bbcode from '../components/Bbcode.jsx';
 import Icon from '../components/Icon.jsx';
-import { won, dateKST, dateTimeKST, platformName, storeName, editionLabel, CONDITION } from '../lib/format.js';
+import { won, priceText, dateKST, dateTimeKST, platformName, storeName, editionLabel, CONDITION } from '../lib/format.js';
 
 const VERDICT = {
   buy_now: { label: '지금 사세요', cls: 'ok' },
@@ -213,12 +213,12 @@ function Head({ g, user, wished0 }) {
           {g.price_krw != null && (
             <p className="gh-price">
               {g.discount_pct > 0 && <><em>-{g.discount_pct}%</em><s>{won(g.regular_krw)}</s></>}
-              <b>{won(g.price_krw)}</b>
+              <b>{priceText(g.price_krw, g.regular_krw)}</b>
             </p>
           )}
           <div className="gh-act">
             <button type="button" className="gh-btn pri" onClick={() => jump('prices')}>가격 비교하기</button>
-            <button type="button" className="gh-btn" onClick={() => jump('alert')}><Icon name="bell" /> 목표가 알림</button>
+            <button type="button" className="gh-btn" onClick={() => { jump('alert'); document.querySelector('#alert input')?.focus({ preventScroll: true }); }}><Icon name="bell" /> 목표가 알림</button>
             <button type="button" className={wished ? 'gh-btn on' : 'gh-btn'} onClick={toggle} aria-pressed={wished}>
               <Icon name="heart" filled={wished} /> {wished ? '찜함' : '찜하기'}
             </button>
@@ -328,7 +328,7 @@ function Lowest({ id }) {
               return (
                 <div key={i.platform + i.item_condition} className="low-card">
                   <span className="muted">{platformName(i.platform)} · {CONDITION[i.item_condition]}</span>
-                  <p><b>{won(i.price_krw)}</b>{i.discount_pct > 0 && <em className="low-pct">-{i.discount_pct}%</em>}</p>
+                  <p><b>{priceText(i.price_krw, i.regular_krw)}</b>{i.discount_pct > 0 && <em className="low-pct">-{i.discount_pct}%</em>}</p>
                   <small className="muted">{dateKST(i.date)} · {storeName(i.store)} · {editionLabel(i)}</small>
                   {gap != null && (
                     <div className={gap <= 0 ? 'low-now hit' : 'low-now'}>
@@ -364,7 +364,7 @@ function Prices({ id }) {
               <tr className={best ? 'best' : ''}>
                 <td>{storeName(i.store)}{i.platform !== 'PC' && ` · ${platformName(i.platform)}`}</td>
                 <td>{editionLabel(i)}</td>
-                <td className="num">{i.discount_pct > 0 && <s>{won(i.regular_krw)}</s>} <b>{won(i.price_krw)}</b></td>
+                <td className="num">{i.discount_pct > 0 && <s>{won(i.regular_krw)}</s>} <b>{priceText(i.price_krw, i.regular_krw)}</b></td>
                 <td>{i.discount_pct > 0 ? <em className="badge s">-{i.discount_pct}%</em> : ''}{best && <em className="badge low">최저가</em>}</td>
                 <td><a href={i.url || '#'} onClick={() => api.event('click_store', { game_id: Number(id), store: i.store })}>구매 →</a></td>
               </tr>

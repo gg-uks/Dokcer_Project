@@ -120,3 +120,17 @@ def test_resolved_goes_to_first_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(slack_ui.post_alert("경보", [], "fp1"))
     asyncio.run(slack_ui.post_alert("해결", [], "fp1", resolved=True))
     assert calls[0].get("thread_ts") is None and calls[1]["thread_ts"] == "t1"
+
+
+def test_dev_aliases_merge_service_buttons(monkeypatch):
+    from ai_monitor import actions
+    from ai_monitor.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "action_mode", "compose")
+    monkeypatch.setattr(s, "action_services", "api,user-svc,game-svc")
+    monkeypatch.setattr(s, "action_aliases", "user-svc=api,game-svc=api")
+    out = []
+    for svc in ["user", "game"]:
+        out += actions.propose({"alertname": "BackendHigh5xx", "service": svc}, None)
+    assert {p.value for p in out} == {"restart:api"}

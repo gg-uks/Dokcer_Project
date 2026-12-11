@@ -46,6 +46,8 @@ class MonitorSettings(Settings):
         "collector-steam-details,collector-steam-players,collector-steam-review-summary,"
         "collector-steam-reviews,collector-danawa"
     )
+    # 같은 컨테이너가 여러 서비스를 맡을 때 (dev: api 하나가 user-svc ~ event-svc)
+    action_aliases: str = ""  # 예: "user-svc=api,game-svc=api"
 
     # ── 종합 점검 (ai_monitor/diagnose.py) ──
     path_front_url: str = ""  # 프론트 nginx 확인 주소 (예: http://gateway/nginx-health). 비면 생략

@@ -200,6 +200,9 @@
 
   .click { cursor: pointer; }
   .wire.mon { stroke: #b46bff; } .glow.mon { stroke: #b46bff; }
+  .lbl .cnt { font-size: 11px; font-weight: 600; fill: #8fd8cf; }
+  .obj.warn .lbl .cnt, .obj.crit .lbl .cnt { fill: #ffd98a; }
+  .wire.ops { stroke: #d6e4e2; } .glow.ops { stroke: #d6e4e2; }
   .ct.na { border-left-color: var(--na); opacity: .75; } .ct { cursor: pointer; }
 
   /* 인프라(노드) 탭 */
@@ -431,7 +434,7 @@ function cylinders(g, x, y, r, ry, h, n) {     // 화면 좌표 기준 DB 원통
 
 /* ── 종합: 원형 플랫폼 위 그룹 오브젝트 ── */
 const GROUPS = [
-  { id: '웹', t: 180, kind: 'bld', nodes: ['entry', 'front'], sub: '입구, 프론트' },
+  { id: '웹', t: 180, kind: 'bld', nodes: ['entry', 'front', 'router'], sub: '입구, 프론트, 라우팅' },
   { id: 'API', t: 236, kind: 'tower', nodes: ['backend'], sub: '백엔드' },
   { id: '데이터', t: 304, kind: 'db', nodes: ['mariadb', 'mongo', 'valkey', 'es', 'monstache', 'backup'], sub: 'DB, 캐시, 검색' },
   { id: '파이프라인', t: 0, kind: 'line', nodes: ['collector', 'kafka', 'refiner', 'connect'], sub: '수집, Kafka, 정제' },
@@ -485,20 +488,23 @@ function drawGroupBody(g, gdef, grow) {
 
 /* ── 아키텍처: 입체 플랫폼 위 서버 블록 ── */
 const NODES = {
-  user: [0, 0], entry: [1.6, 0], front: [3.2, 0], backend: [4.8, 0],
-  valkey: [6.4, -1.7], es: [8.0, 0], mariadb: [6.4, 2.0],
+  user: [0, 0], entry: [1.3, 0], front: [2.6, 0], router: [3.9, 0], backend: [5.2, 0],
+  valkey: [6.6, -1.7], es: [8.0, 0], mariadb: [6.6, 2.0],
   collector: [0, 4], kafka: [1.6, 4], refiner: [3.2, 4], connect: [4.8, 4], mongo: [6.4, 4], monstache: [8.0, 4],
   prometheus: [0, 6.4], alertmanager: [1.6, 6.4], aimon: [3.2, 6.4], grafana: [4.8, 6.4], loki: [6.4, 6.4], backup: [8.0, 6.4],
 };
 const HUB = new Set(['mariadb', 'es']);
 const WIRES = [
-  ['req', 'user', 'entry'], ['req', 'entry', 'front'], ['req', 'front', 'backend'],
-  ['req', 'backend', 'valkey', [[4.8, 0], [5.6, 0], [5.6, -1.7], [6.4, -1.7]]],
-  ['req', 'backend', 'es'], ['req', 'backend', 'mariadb', [[4.8, 0], [4.8, 2], [6.4, 2]]],
+  ['req', 'user', 'entry'], ['req', 'entry', 'front'], ['req', 'front', 'router'], ['req', 'router', 'backend'],
+  ['req', 'backend', 'valkey', [[5.2, 0], [5.9, 0], [5.9, -1.7], [6.6, -1.7]]],
+  ['req', 'backend', 'es'], ['req', 'backend', 'mariadb', [[5.2, 0], [5.2, 2], [6.6, 2]]],
   ['data', 'collector', 'kafka'], ['data', 'kafka', 'refiner'], ['data', 'refiner', 'connect'],
-  ['data', 'connect', 'mariadb', [[4.8, 4], [5.6, 4], [5.6, 2], [6.4, 2]]], ['data', 'connect', 'mongo'],
+  ['data', 'connect', 'mariadb', [[4.8, 4], [5.9, 4], [5.9, 2], [6.6, 2]]], ['data', 'connect', 'mongo'],
   ['data', 'mongo', 'monstache'], ['data', 'monstache', 'es', [[8, 4], [8, 0]]],
   ['mon', 'prometheus', 'alertmanager'], ['mon', 'alertmanager', 'aimon'], ['mon', 'loki', 'grafana'],
+  // 백업: 매일 MariaDB · MongoDB 를 읽어 감 (흰 실선)
+  ['ops', 'backup', 'mongo', [[8, 6.4], [8, 5.3], [6.4, 5.3], [6.4, 4]]],
+  ['ops', 'backup', 'mariadb', [[8, 6.4], [8, 5.3], [7.5, 5.3], [7.5, 2], [6.6, 2]]],
 ];
 const SLAB = [-1, 9, -2.7, 7.5];
 let PA;
@@ -581,7 +587,7 @@ function buildFlat() {
   }
 }
 function drawFlatNode(g, id, f) {
-  const [X, Y] = NODES[id], [sx, sy] = PA(X, Y), w = (HUB.has(id) ? 0.7 : 0.64) * PS.x, h = 0.36 * PS.y;
+  const [X, Y] = NODES[id], [sx, sy] = PA(X, Y), w = (HUB.has(id) ? 0.6 : 0.54) * PS.x, h = 0.36 * PS.y;
   const body = g.querySelector('.body'); body.innerHTML = '';
   svgEl('rect', { class: 'f1', x: sx - w, y: sy - h, width: 2 * w, height: 2 * h, rx: 3 }, body);
   if (f.boot != null) {   // 부팅 중: 상자 아래에 차오르는 막대
@@ -589,7 +595,7 @@ function drawFlatNode(g, id, f) {
     svgEl('rect', { x: sx - w, y: sy + h - 4, width: 2 * w * r, height: 4, fill: 'var(--boot)' }, body);
   }
   const [lbl, sub] = $(`t-${id}`).querySelectorAll('text');
-  lbl.textContent = f.label;
+  setLabel(lbl, f);
   sub.textContent = subText(f);
 }
 function setArchMode(m) {
@@ -602,11 +608,22 @@ function setArchMode(m) {
 
 function subText(f) {
   if (f.boot != null) return `부팅 중 ${f.boot}초`;
-  if (f.status === 'ok' || f.status === 'na') return f.count ? `${f.sub} (${f.count})` : f.sub;
+  if (f.status === 'ok' || f.status === 'na') return f.sub;
   return f.detail || f.sub;
 }
+// 이름 옆에 붙이는 짧은 개수: '2/2 실행' → 2/2, '브로커 3/3, 노드 5/5 실행' → 브로커 3/3
+const shortCount = (c) => (c || '').replace(/, 노드 .*$/, '').replace(/ 실행$/, '').replace('게이트웨이', 'gw').replace(/^작업 \d+개 /, '');
+function setLabel(lbl, f) {
+  lbl.textContent = f.label;
+  const c = shortCount(f.count);
+  if (c && f.boot == null) {
+    const t = document.createElementNS(NS, 'tspan');
+    t.setAttribute('class', 'cnt'); t.setAttribute('dx', '5'); t.textContent = c;
+    lbl.appendChild(t);
+  }
+}
 function drawNode(g, id, f) {
-  const sig = [archMode, f.status, f.boot, f.label, subText(f)].join('|');
+  const sig = [archMode, f.status, f.boot, f.label, f.count, subText(f)].join('|');
   if (g.dataset.sig === sig) return;
   g.dataset.sig = sig;
   if (archMode === 'flat') return drawFlatNode(g, id, f);
@@ -618,7 +635,7 @@ function drawNode(g, id, f) {
   const ty = Math.min(...top.map((p) => p[1]));
   const [lbl, sub] = $(`t-${id}`).querySelectorAll('text');
   lbl.setAttribute('y', ty - 24); sub.setAttribute('y', ty - 9);
-  lbl.textContent = f.label;
+  setLabel(lbl, f);
   sub.textContent = subText(f);
 }
 

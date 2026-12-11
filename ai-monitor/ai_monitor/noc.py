@@ -38,7 +38,9 @@ RANK = {NA: 0, OK: 1, WARN: 2, CRIT: 3}
 NODES = {
     "user": ("사용자", "브라우저"),
     "entry": ("입구", "HAProxy · HTTPS"),
-    "front": ("프론트", "nginx · React"),
+    "front": ("프론트", "화면 (React)"),
+    # 프론트와 백엔드 사이 리버스 프록시: 운영은 frontend nginx 의 /api 라우팅, dev 는 gateway
+    "router": ("API 라우팅", "/api → 서비스 5개"),
     "backend": ("백엔드", "API 5개"),
     "mariadb": ("MariaDB", "가격 · 게임 · 사용자"),
     "valkey": ("Valkey", "세션 · 캐시"),
@@ -60,7 +62,8 @@ NODES = {
 # 칸 → 컨테이너(서비스) 이름 규칙. 개수 · 멈춤 · 상세 창의 컨테이너 · 로그 필터에 쓴다
 NODE_RX = {
     "entry": r"^haproxy",
-    "front": r"^(frontend\d*|gateway)$",
+    "front": r"^frontend\d*$",
+    "router": r"^(gateway|frontend\d*)$",
     "backend": r"^(api|(user|game|price|review|event)-svc)$",
     "mariadb": r"^mariadb(-pr|-re)?$",
     "valkey": r"^valkey$",
@@ -94,6 +97,7 @@ NODE_GROUP = {
     "user": "웹",
     "entry": "웹",
     "front": "웹",
+    "router": "웹",
     "backend": "API",
     "mariadb": "데이터",
     "valkey": "데이터",
@@ -126,7 +130,7 @@ ALERT_NODE = [
     ("backup", "backup"),
     ("haproxy", "entry"),
     ("frontend", "front"),
-    ("gateway", "front"),
+    ("gateway", "router"),
     ("api", "backend"),
     ("backend", "backend"),
     ("-svc", "backend"),
@@ -668,7 +672,7 @@ async def _refresh() -> dict:
                 events[NODE_GROUP.get(_node_of(i["service"] + " " + i["title"]) or "", "모니터링")][
                     "open"
                 ] += 1
-        lines = {"req": ["user", "entry", "front", "backend", "valkey", "mariadb", "es"]}
+        lines = {"req": ["user", "entry", "front", "router", "backend", "valkey", "mariadb", "es"]}
         lines["data"] = ["collector", "kafka", "refiner", "connect", "mongo", "monstache"]
         lines_count = {
             k: {

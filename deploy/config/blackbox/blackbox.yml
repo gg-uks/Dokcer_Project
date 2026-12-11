@@ -13,3 +13,13 @@ modules:
       headers: { Host: gamenuri.store }
       tls_config:
         server_name: gamenuri.store      # 인증서 이름 확인 (IP 로 붙어도 도메인 인증서로 검사)
+
+  # CI/CD 같은 내부 관리 서버: 사설 인증서라 인증서 검사는 하지 않고 '응답하는지'만 본다
+  http_any:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200, 204, 301, 302, 401]
+      tls_config: { insecure_skip_verify: true }

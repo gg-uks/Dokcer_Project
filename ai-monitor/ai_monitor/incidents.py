@@ -128,6 +128,9 @@ def _ago(t: float) -> str:
 
 # 경보 이름 → 현황판에 보일 짧은 한국어 (없으면 경보 이름 그대로)
 ALERT_KO = {
+    "JobMissed": "정해진 작업 안 돎",
+    "DevopsServiceDown": "CI/CD 서버 응답 없음",
+    "EntryVipDown": "입구 VIP 응답 없음",
     "AiMonitorAiFailing": "AI 판단 실패",
     "AiMonitorDown": "ai-monitor 다운",
     "AlertmanagerToAiMonitorFailing": "경보 전달 실패",

@@ -102,6 +102,7 @@ docker compose -f dev/docker-compose.yml --env-file dev/.env --profile tools run
 docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitoring up -d --build
 ./dev/scripts/fire-alert.sh                 # 가짜 경보 → Alertmanager → ai-monitor (운영과 같은 길)
 DIRECT=1 ./dev/scripts/fire-alert.sh        # ai-monitor /alerts 에 바로 (tests/sample-alert.json)
+# 관제상황판: http://<VM>:8001/noc  (아키텍처: /noc#arch, 평면도: /noc#arch-flat, 인프라: /noc#infra, 컨테이너: /noc#containers, 로그: /noc#logs, 번갈아 보기: /noc?rotate)
 ./dev/scripts/demo.sh api-down            # 장애 시연 (api-down · errors · crash · cpu · status · stop) — 실제 장애처럼 감지 → 조치 → 복구
 docker compose -f dev/docker-compose.yml --env-file dev/.env --profile monitoring logs -f ai-monitor
 ```

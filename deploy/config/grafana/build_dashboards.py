@@ -1235,8 +1235,10 @@ CONTAINERS = CT_NAME.format(
     q=f"count by ({SVC}) (container_last_seen{{{CT}}})"
 )  # 컨테이너 수 (svc 라벨)
 # 관제 현황판은 pending(조건은 맞았고 for: 대기 중)도 센다 — 확정(firing)을 기다리지 않고 화면이 바로 바뀌게
-ALERT_SVC = (  # 경보의 대상 이름을 svc 라벨로 (service → name → 컨테이너 라벨 순)
-    'label_replace(label_replace(label_replace(ALERTS{{alertname!="Watchdog",alertstate=~"firing|pending",severity="{sev}"}}, '
+ALERT_SVC = (  # 경보의 대상 이름을 svc 라벨로 (service → name → 컨테이너 라벨 → job 순, 없으면 기타)
+    "label_replace(label_replace(label_replace(label_replace(label_replace("
+    'ALERTS{{alertname!="Watchdog",alertstate=~"firing|pending",severity="{sev}"}}, '
+    '"svc", "기타", "alertname", ".+"), "svc", "$1", "job", "(.+)"), '
     '"svc", "$1", "container_label_com_docker_swarm_service_name", "(.+)"), '
     '"svc", "$1", "name", "(.+)"), "svc", "$1", "service", "(.+)")'
 )

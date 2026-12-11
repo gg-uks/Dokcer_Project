@@ -18,7 +18,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from ai_monitor import (
     actions,
@@ -26,6 +26,8 @@ from ai_monitor import (
     incidents,
     llm,
     logs,
+    noc,
+    noc_more,
     ops,
     ops_guard,
     pipeline,
@@ -321,6 +323,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(pipeline.loop()),  # ③ 데이터 파이프라인 이상 탐지
         asyncio.create_task(ops.capacity_loop()),  # ⑥ 주간 용량 보고
         asyncio.create_task(ops_guard.watchdog_loop()),  # Prometheus · Alertmanager 감시
+        asyncio.create_task(noc.refresh_loop()),  # 관제상황판을 보는 동안 1초마다 미리 만듦
     ]
     await slack_ui.start()
     yield
@@ -347,6 +350,30 @@ async def alerts(req: Request) -> dict:
     for group in group_alerts(payload.get("alerts", [])):
         asyncio.create_task(handle_group(group))  # Alertmanager 에는 바로 200 (재전송 폭주 방지)
     return {"received": len(payload.get("alerts", []))}
+
+
+@app.get("/noc", response_class=HTMLResponse, include_in_schema=False)
+async def noc_page() -> HTMLResponse:
+    """직접 만든 관제 화면 (겜누리 디자인). 데이터는 /noc/data 를 2초마다 읽는다.
+
+    브라우저가 예전 화면을 들고 있지 않게 캐시하지 않는다.
+    새 배포는 /noc/data 의 page 값이 바뀌면 열린 화면이 알아서 새로고침한다.
+    """
+    return HTMLResponse(noc.PAGE.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/noc/data")
+async def noc_data() -> dict:
+    return {**await noc.data(), "page": noc.page_version()}
+
+
+@app.get("/noc/logs")
+async def noc_logs(kind: str = "bad", service: str = "", node: str = "", limit: int = 60) -> dict:
+    """관제상황판 로그: kind = bad(오류 · 경고) · ok(정상) · access(접속 기록).
+
+    service(정규식) · node 를 주면 그 구성요소 · 노드의 로그만 (상세 창).
+    """
+    return await noc_more.logs(kind, service, node, limit)
 
 
 @app.post("/heartbeat")

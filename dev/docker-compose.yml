@@ -411,7 +411,7 @@ services:
       - ../deploy/config/alloy/config.alloy:/etc/alloy/config.alloy:ro   # 운영과 같은 파일
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data          # 어디까지 읽었는지 (재시작해도 중복 안 됨)
-    environment: { ALLOY_ENV: dev }             # 로그 라벨 env="dev" (운영은 prod)
+    environment: { ALLOY_ENV: dev, ALLOY_NODE: dev-vm }   # 로그 라벨 env · node (운영은 prod · 노드 이름)
     ports: ["${ALLOY_PORT:-12345}:12345"]       # 수집 파이프라인 상태 화면
     depends_on: [loki]
     networks: [dev]
@@ -473,6 +473,9 @@ services:
       # AI 추가 기능: ① 장애 보고서 저장 폴더 · ③ 가격 이상값 점검(읽기 전용 SELECT)
       AI_MONITOR_DATA_DIR: /state                # 이미지에 app 소유로 만들어 둔 폴더
       LOKI_URL: http://loki:3100                 # ② 오류 로그를 Loki 에서 (Alloy 가 이미 가림 처리)
+      # 관제상황판 전체 컨테이너: 이 dev compose 것만 (같은 VM 의 Swarm 시험 스택 제외)
+      NOC_CONTAINER_FILTER: 'container_label_com_docker_compose_project="gamenuri-dev"'
+      NOC_LOG_FILTER: 'project="gamenuri-dev"'      # 관제 로그 탭도 이 compose 것만 (같은 VM 의 Swarm 시험 스택 로그 제외)
       RUNBOOK_BASE_URL: ${RUNBOOK_BASE_URL:-}    # Slack 경보에 대응 절차 링크
       MARIADB_READ_HOST: mariadb-re
       MARIADB_PORT: "3306"

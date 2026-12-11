@@ -118,6 +118,24 @@ docker service logs --tail 100 gamenuri_<서비스>
 - **조치**: HAProxy 재시작 · VIP 넘기기. 인증서 문제면 CertExpiring* 절차
 - **넘길 곳**: 한예찬 (HAProxy · 도메인)
 
+### EntryVipDown
+- **뜻**: 사용자가 실제로 들어오는 **VIP**(Swarm `.243` · Single `.244`, keepalived)로 HTTPS 접속이 실패. gw 두 대 각각은 살아 있어도(EntryDown 없음) VIP 가 어느 쪽에도 안 붙었을 수 있다
+- **확인**: gw-a · gw-b 에서 `ip -br a | grep 192.168.0.24` (VIP 가 어디 있나) · keepalived 컨테이너 로그 · `curl -vk https://192.168.0.243 -H 'Host: gamenuri.store'`
+- **조치**: keepalived 재시작 (MASTER 쪽) · VRRP 가 방화벽에 막혔는지
+- **넘길 곳**: 한예찬 (HAProxy · keepalived)
+
+### DevopsServiceDown
+- **뜻**: devops VM 의 Gitea 또는 Harbor 가 응답 없음 — 서비스는 계속 돌지만 **배포 · 이미지 pull · 새 노드 시작**이 안 된다
+- **확인**: devops VM `docker compose ps` (Gitea) · Harbor `docker compose ps` · 디스크 `df -h`
+- **조치**: 해당 compose 재시작. 확인 주소가 틀렸으면 `deploy/targets/render.py` 의 `DEVOPS_PROBES`
+- **넘길 곳**: 김준영 (인프라 · CI/CD)
+
+### JobMissed
+- **뜻**: 정해진 때만 도는 작업(수집기 8 · backup · backend-alerts)이 예정 간격의 1.5배 + 15분이 지나도 안 돌았다. 간격은 `docker-stack.yml` 의 cron 에서 `gen_replicas.py` 가 계산
+- **확인**: 실행 담당 호스트(mgr1) `crontab -l` · `/opt/game-nuri/repo/deploy/targets/run-job.sh swarm <작업>` 을 손으로 한 번 · `docker service ps gamenuri_<작업>`
+- **조치**: cron 다시 설치 · 작업 이미지 · 비밀값 확인. 수집기면 RawTopicNoData 도 같이 볼 것
+- **넘길 곳**: 수집기 → 한예찬 · backup → 김준영 · backend-alerts → 김준영
+
 ### CertExpiringSoon
 - **뜻**: HTTPS 인증서가 14일 안에 끝남
 - **조치**: certbot 갱신 → `fullchain + privkey` 를 `/etc/haproxy/certs/gamenuri.store.pem` 으로 합침 → `systemctl reload haproxy` (게이트웨이 2대 모두)

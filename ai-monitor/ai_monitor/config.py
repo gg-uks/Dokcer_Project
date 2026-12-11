@@ -60,6 +60,11 @@ class MonitorSettings(Settings):
     check_timeout_sec: float = 2.0
     # 빠른 확인: 이 간격(초)마다 프론트 · 백엔드 응답만 본다. 바뀌면 점검을 바로 깨움 (0 끔)
     fast_probe_sec: float = 1.0
+    # 관제상황판 '전체 컨테이너' 에 넣을 cAdvisor 라벨 조건 (dev: 같은 VM 의 시험 스택 빼기)
+    noc_container_filter: str = ""
+    noc_log_filter: str = (
+        ""  # 관제 로그 탭: Loki 라벨 조건 (dev: project="gamenuri-dev" → 시험 스택 로그 제외)
+    )
     watch_interval_sec: int = 15  # 점검 간격 (0 이면 끔). 🔴 는 바로, 🟡 는 2번 연속(30초)이면 알림
     watch_confirm: int = 2  # 같은 🟡 이상이 이 횟수 연속이어야 알림 (순간 튐 무시)
     watch_crit_immediate: bool = True  # 🔴 는 첫 감지에 바로 알림

@@ -1,6 +1,7 @@
 # 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
 #   PR        : 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) 또는 frontend(npm build). 문서만 바뀌면 아무것도 안 돈다
-#   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:git-sha) → swarm 배포 → 상태 확인
+#   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:sha-<7자>)
+#   태그 push : <이미지>/<X.Y.Z> → 해당 이미지만 X.Y.Z · X.Y · X · sha-<7자> 로 push → swarm 배포 → 상태 확인
 #               ※ swarm 배포 · 상태 확인(deploy job)은 지금 꺼 둠
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD · DEPLOY_SSH_KEY (manager app1 의 deploy 계정 키)
 name: deploy
@@ -8,6 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['*/[0-9]*.[0-9]*.[0-9]*']   # 릴리스: git tag backend/1.0.0 → gamenuri/backend:1.0.0 (+1.0, 1)
     # 아래 경로만 바뀐 머지는 main 에서 빌드하지 않는다 (이미지에 들어가지 않는 것들). PR 검사는 그대로 돈다.
     # 일부러 뺀 것: analysis/ (game_list 가 이미지에 복사됨) · infra/ (es-users-sync 복사됨) · deploy/ · pyproject.toml ·
     #             .dockerignore · .gitea/ (CI 자신). 새 COPY 경로가 생기면 여기에 있는지 확인할 것.
@@ -183,33 +185,62 @@ jobs:
           - { image: ops-tools,     file: deploy/docker/ops-tools.Dockerfile,      args: "" }
     steps:
       - uses: actions/checkout@v4
+      - name: 태그 결정 (main 머지 = sha-<7자> · Git 태그 <이미지>/<X.Y.Z> = X.Y.Z + X.Y + X)
+        id: sel
+        # 태그 푸시는 이름이 맞는 이미지 하나만 빌드한다 (backend/1.0.0 → backend). 나머지 matrix 항목은 아래 단계를 건너뛴다.
+        # 번호는 사람이 Git 태그로 정하고, 이미지에 태그를 붙여 올리는 것은 CI 가 한다. (naming-convention 2장)
+        run: |
+          set -eu
+          SHA7=$(echo "${{ github.sha }}" | cut -c1-7)
+          TAGS="sha-$SHA7"; GO=true; VERSION=""
+          case "${{ github.ref }}" in
+            refs/tags/*)
+              T="${{ github.ref_name }}"; NAME="${T%%/*}"; VERSION="${T#*/}"
+              if [ "$NAME" != "${{ matrix.image }}" ]; then GO=false; fi
+              MAJOR="${VERSION%%.*}"; MINOR="${VERSION%.*}"
+              TAGS="$VERSION $MINOR $MAJOR sha-$SHA7" ;;
+          esac
+          echo "go=$GO" >> "$GITHUB_OUTPUT"
+          echo "sha7=$SHA7" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "${{ matrix.image }}: go=$GO tags=$TAGS"
       - name: Harbor 로그인
+        if: steps.sel.outputs.go == 'true'
         run: echo "${{ secrets.HARBOR_PASSWORD }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
       - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
+        if: steps.sel.outputs.go == 'true'
         # --cache-from $IMG:main 은 뺐다: 러너에 남은 이전 :main 을 캐시로 복원하다 "failed to read diff archive" 로 실패
         # (Docker 29 containerd 저장소 + 구형 빌더). 같은 데몬이라 로컬 레이어 캐시는 그대로 쓰인다.
         run: |
           IMG=$REGISTRY/gamenuri/${{ matrix.image }}
           BA=""; [ -n "${{ matrix.args }}" ] && BA="--build-arg ${{ matrix.args }}"
+          TAG_ARGS=""; for t in ${{ steps.sel.outputs.tags }}; do TAG_ARGS="$TAG_ARGS -t $IMG:$t"; done
+          VER=${{ steps.sel.outputs.version }}
           docker build -f ${{ matrix.file }} $BA \
             --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
             --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:3.8.0 \
             --label org.opencontainers.image.revision=${{ github.sha }} \
-            -t $IMG:${{ github.sha }} -t $IMG:main .
+            --label org.opencontainers.image.version="${VER:-sha-${{ steps.sel.outputs.sha7 }}}" \
+            --label org.opencontainers.image.title=${{ matrix.image }} \
+            $TAG_ARGS .
       - name: Trivy report (HIGH/CRITICAL including unfixed)
+        if: steps.sel.outputs.go == 'true'
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
             $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --exit-code 0 --severity HIGH,CRITICAL \
-            $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
+            $REGISTRY/gamenuri/${{ matrix.image }}:sha-${{ steps.sel.outputs.sha7 }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
+        if: steps.sel.outputs.go == 'true'
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
             $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --exit-code 1 --severity CRITICAL --ignore-unfixed \
-            $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
+            $REGISTRY/gamenuri/${{ matrix.image }}:sha-${{ steps.sel.outputs.sha7 }}
       - name: push
+        if: steps.sel.outputs.go == 'true'
+        # X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 여기서 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
         run: |
-          docker push $REGISTRY/gamenuri/${{ matrix.image }}:${{ github.sha }}
-          docker push $REGISTRY/gamenuri/${{ matrix.image }}:main
+          for t in ${{ steps.sel.outputs.tags }}; do docker push $REGISTRY/gamenuri/${{ matrix.image }}:$t; done
 
   deploy:
     # 배포 잠시 끔 (2026-12-08): swarm · app1 이 아직 없다. 준비되면 아래를 `github.event_name == 'push'` 로 되돌린다
@@ -222,7 +253,7 @@ jobs:
         run: |
           install -m 600 /dev/null /tmp/k && echo "${{ secrets.DEPLOY_SSH_KEY }}" > /tmp/k
           ssh -i /tmp/k -o StrictHostKeyChecking=yes deploy@app1 \
-            "cd /opt/game-nuri/repo && git fetch -q && git checkout -q ${{ github.sha }} && deploy/deploy.sh ${{ github.sha }}"
+            "cd /opt/game-nuri/repo && git fetch -q && git checkout -q ${{ github.sha }} && deploy/deploy.sh sha-$(echo ${{ github.sha }} | cut -c1-7)"
       - name: 수렴 확인 (5분 안에 전 서비스 replicas 맞으면 성공)
         run: |
           for i in $(seq 30); do

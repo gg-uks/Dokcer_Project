@@ -1,6 +1,7 @@
 # 결정 기록
 형식: `YYYY-MM-DD | 결정 | 이유`
 
+- 2026-12-13 | 도커 보안 기준을 CIS Docker Benchmark · NIST SP 800-190 · OWASP 로 잡고, `docs/security.md` 통제 표(C·H·N·I·S·A·M)와 `scripts/security/stack_audit.py` 점수로 전후를 잰다 | "완벽" 을 말이 아니라 기준 대비 수치 · 예외 · 시험 기록으로 보이기 위함. 점수는 render.py 결과(실제 배포) 기준
 - 2026-12-10 | **리뷰 검색 `GET /api/reviews/search`(#28)를 범위에서 제외**하고 챗봇 `POST /api/chat`을 명세(#39)에 넣음. API 개수는 엔드포인트 47개 · 기능 단위 38개로 그대로이며 47개가 모두 구현됨 | 팀장 결정. 리뷰 검색은 명세가 끝까지 확정되지 않았고 화면에서 쓰는 곳도 없음. 11/28 줄의 "47 = 구현 46 + 리뷰 검색 1"은 이 결정으로 "구현 47(챗봇 포함)"로 바뀜
 - 2026-12-09 | 남현식 팀 제외 → 맡던 Kafka·Kafka Connect·ES·Kibana·Monstache·모니터링·A6/A7 을 김남국이 맡음. 모니터링에 ai-monitor·Loki·Alloy·Portainer 포함 | 팀장 지시 (CLAUDE.md 담당표 갱신)
 - 2026-12-08 | Gitea는 `git.gamenuri.internal:3000`, Harbor는 `harbor.gamenuri.internal:8443`, 내부 CA 서명 인증서를 배포. 서비스 도메인 `gamenuri.store`는 유지 | 가비아 DNS 설정 없이 CA 파일 배포로 빨리 구축. 구글 로그인은 공개 도메인이 필요

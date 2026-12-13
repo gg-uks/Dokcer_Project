@@ -8,7 +8,7 @@
 - 어댑터는 **브리지 1개**, 대역 `192.168.0.0/24`, 게이트웨이 `192.168.0.1`.
 - gw · backup · loadgen VM과 VIP는 만들지 않는다.
 - Swarm 구성과 Single(node0) 구성은 **동시에 켜지 않는다.**
-- OS Ubuntu 26.04.1 (Desktop 설치 후 텍스트 모드), Docker 29.1.3, Compose 2.40.3. 디스크 100GB(동적).
+- OS Ubuntu 26.04.1 (Desktop 설치 후 텍스트 모드), Docker 29.10.1(12/13에 공식 저장소 `docker-ce`로 통일, 6장). 디스크 100GB(동적).
 - PC-A, PC-B 모두 i7-10700F(8코어 16스레드), 메모리 32GB.
 
 | 이름 | IP | PC | vCPU | RAM(MB) |
@@ -75,10 +75,77 @@ sudo docker run hello-world     # Docker 동작
 
 ## 5. 남은 작업
 
-- `/etc/hosts` 배포
+- ~~`/etc/hosts` 배포~~ (12/13 완료, 6장)
 - Swarm 초기화(`--advertise-addr 192.168.0.241`) · 노드 참여 · 라벨
-- Harbor CA 배포와 pull 확인
+- Harbor 인증서 배포는 12/13 완료(6장). `docker login`과 pull 확인은 남음
 - HAProxy (Swarm은 app1, Single은 node0 안)
 - 방화벽
 - 백업 저장 위치, 부하 테스트 실행 위치 정하기
 - `deploy/targets/haproxy.cfg`, `render.py`의 옛 주소(`192.168.56.x`) 갱신
+
+## 6. 구축 후 공통 설정 (12/13, Swarm 노드 9대)
+
+Swarm에 가입하기 전에 VM마다 한 일이다. 대상은 mgr1~3, app1~2, data1~3, mon1이고 devops는 제외한다(Harbor가 멈춘다). node0은 1~3을 먼저 했다.
+
+### 6-1. hosts
+
+```bash
+echo '192.168.0.240 harbor.gamenuri.internal git.gamenuri.internal' | sudo tee -a /etc/hosts
+```
+
+### 6-2. Harbor 인증서
+
+Harbor는 자체 서명 인증서라서 VM마다 등록해야 한다. devops의 `harbor.crt`를 `/tmp`로 가져온 뒤 실행한다.
+
+```bash
+sudo mkdir -p /etc/docker/certs.d/harbor.gamenuri.internal:8443
+sudo cp /tmp/harbor.crt /etc/docker/certs.d/harbor.gamenuri.internal:8443/ca.crt    # Docker 용 (재시작 불필요)
+sudo cp /tmp/harbor.crt /usr/local/share/ca-certificates/harbor.crt                 # OS(curl 등)용
+sudo update-ca-certificates
+curl -I https://harbor.gamenuri.internal:8443       # -k 없이 200 이면 성공
+```
+
+### 6-3. 팀원 계정
+
+팀원마다 계정을 나눴다(junyoung, hahnka, namguk, skxorud). 비밀번호 로그인이며, 키 로그인 전환과 방화벽은 배포가 된 뒤 정한다.
+
+```bash
+sudo adduser junyoung                       # 비밀번호는 직접 입력, 나머지 질문은 Enter
+sudo usermod -aG sudo,docker junyoung       # usermod 를 빠뜨리면 sudo · docker 가 막힌다
+id junyoung                                 # groups 에 sudo, docker 가 보이는지
+```
+
+### 6-4. Docker 버전 통일
+
+VM마다 Docker가 달랐다. PC-B는 공식 `docker-ce 29.10.1`, PC-A는 Ubuntu `docker.io 29.1.3`이었다. 클러스터 노드는 같은 버전이 안전해서 PC-A의 4대(mgr3, app2, data3, mon1)를 `docker-ce 29.10.1`로 바꿨다.
+
+```bash
+docker --version                                    # 현재 버전
+apt-cache policy docker-ce | head -5                # Candidate 가 (none) 이면 공식 저장소가 없는 VM
+```
+
+공식 저장소가 없으면 PC-B의 설정 파일 2개(`/etc/apt/keyrings/docker.asc`, `/etc/apt/sources.list.d/docker.list`)를 `scp`로 가져와 같은 위치에 넣고 `sudo apt-get update`를 한다.
+
+```bash
+sudo systemctl stop docker docker.socket
+sudo apt-get remove -y docker.io containerd runc docker-compose-v2    # remove 만 쓴다. purge 는 Harbor 인증서까지 지울 수 있다
+sudo apt-get install -y \
+  docker-ce=5:29.10.1-1~ubuntu.26.04~resolute \
+  docker-ce-cli=5:29.10.1-1~ubuntu.26.04~resolute \
+  docker-ce-rootless-extras=5:29.10.1-1~ubuntu.26.04~resolute \
+  containerd.io
+sudo apt-mark hold docker-ce docker-ce-cli containerd.io             # 한 대만 29.10.2 로 올라가지 않게 고정 (9대 모두)
+docker --version && sudo systemctl is-active docker && docker ps && ls /etc/docker/certs.d/
+```
+
+### 6-5. 겪은 문제
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| `apt-cache policy docker-ce`가 `Candidate: (none)` | PC-A VM에는 공식 저장소가 등록되지 않음 | PC-B의 `docker.asc`, `docker.list`를 복사 후 `apt-get update` |
+| 설치가 `trying to overwrite .../docker-compose` 로 멈추고 Docker 데몬이 안 뜸 | Ubuntu `docker-compose-v2`와 공식 `docker-compose-plugin`이 같은 파일을 가짐 | `docker-compose-v2`를 `remove`한 뒤 같은 `install`을 다시 실행 |
+| 최신 버전이 29.10.2라 PC-B(29.10.1)와 다름 | 저장소 최신 버전을 그대로 설치하면 어긋남 | `docker-ce=5:29.10.1-...`처럼 버전을 지정해 설치 |
+| `install: missing destination file operand` | 명령에서 목적지 경로가 빠짐 | 경로까지 붙여서 다시 실행 |
+| `docker ps` 권한 오류, `sudo` 거부 | `adduser`만 하고 `usermod -aG sudo,docker`를 안 함 | `usermod` 후 다시 로그인 |
+| `curl -sI` 에 아무것도 안 나옴 | `-s`가 오류를 숨김. 원인은 자체 서명 인증서(curl 60) | `-s` 없이 실행해 확인 후 6-2 인증서 등록 |
+

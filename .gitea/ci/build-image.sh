@@ -30,11 +30,13 @@ compute_tags() {
 }
 
 # 베이스 이미지는 Harbor 프록시 캐시에서 받는다. 인자: <이미지> <태그 인자들...>
+# BuildKit 필요 (러너에 docker-buildx). 구형 빌더는 containerd 저장소에서 캐시를 못 찾아 매번 새로 빌드했다 (12/14).
+# --provenance=false: 증명(attestation) 매니페스트 없이 이전과 같은 단일 이미지로 push 한다.
 docker_build() {
   local img=$1; shift
   image_spec "$img" || die "알 수 없는 이미지: $img"
   local ba=(); [ -n "$IMG_ARGS" ] && ba=(--build-arg "$IMG_ARGS")
-  docker build -f "$IMG_FILE" ${ba[@]+"${ba[@]}"} \
+  docker build --provenance=false -f "$IMG_FILE" ${ba[@]+"${ba[@]}"} \
     --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
     --build-arg KAFKA_IMAGE="$KAFKA_IMAGE" \
     --build-arg GO_IMAGE="$GO_IMAGE" \

@@ -134,9 +134,16 @@ PC 브라우저에서 `http://192.168.0.244:8081` → 겜누리 화면. 데이�
 | `ps` 에 MongoDB root 비밀번호가 보임 | 스크립트가 비밀번호를 명령줄 인자로 넘김 | 스크립트 수정: 관리자 비밀번호는 컨테이너 안 `/run/secrets` 에서, 새 계정 비밀번호는 표준 입력으로만. node0 은 시험 환경이라 비밀 재발급은 하지 않았다 |
 | deploy 로봇 secret 을 모름 | 메모장에 적어 둔 것이 사라짐 | 2-4 의 시크릿 새로고침. 새 값은 비밀번호 관리자에 |
 
-## 7. 남은 일
+## 7. 데이터 복원 리허설 (12/14)
 
-- 예전 덤프(MariaDB · MongoDB) 이전 → 검색 인덱스 다시 채우기
+마이그레이션 백업(`D:\gamenuri-migration\backup-final\2026-12-07`)을 node0 운영 DB 에 넣었다.
+절차 · 기준 건수 · 겪은 문제는 `docs/runbooks/backup-restore.md`. 이제는 `deploy/restore.sh --live` 한 번으로 한다.
+결과: MariaDB games 1,000 · price_history 728,929 · MongoDB reviews 462,069 · ES 가 MongoDB 와 같은 건수. 사이트에 목록 · 검색이 보인다.
+PC 수집분(`collected/`) replay 는 아직 — 정제기 상태 저장(볼륨 · `PRICE_STATE_PATH`)을 먼저 고친다.
+
+## 8. 남은 일
+
+- PC 수집분 replay 리허설 (정제기 상태 저장 먼저)
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
 - 되돌리기 시험 (이전 TAG 로 `up -d`)
 - 자동 배포: CI 가 node0 에 SSH 로 `git pull` → `render.py` → `TAG` 변경 → `pull` → `up -d` → `post-deploy.sh` → 헬스체크 · 실패 시 이전 TAG

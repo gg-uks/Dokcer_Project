@@ -84,4 +84,4 @@ fi
 
 echo "▶ 4. Harbor 로그인 (robot\$gamenuri+deploy · 노드가 이미지를 받을 때 --with-registry-auth 로 전달)"
 docker login "$REGISTRY"
-echo "✔ 다음: ./deploy.sh <git-sha>  →  ./post-deploy.sh"
+echo "✔ 다음: ./deploy.sh <sha-7자>  →  ./post-deploy.sh"

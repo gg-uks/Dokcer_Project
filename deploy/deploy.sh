@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 사용: ./deploy.sh <git-sha>      (manager 에서 · CI 의 deploy 단계도 이 스크립트를 호출)
+# 사용: ./deploy.sh <sha-7자>      (manager 에서 · CI 의 deploy 단계도 이 스크립트를 호출)
 #   - config 파일 내용 해시로 이름을 붙인다 → 파일이 바뀐 config 만 새로 만들어 교체 (Swarm config 는 수정 불가)
 #   - 실패한 서비스는 update_config.failure_action=rollback 으로 자동 되돌림
 set -euo pipefail
 cd "$(dirname "$0")"
-TAG="${1:?usage: $0 <git-sha>}"
 set -a; source .env; set +a
+# 인자 TAG 가 .env 의 TAG 보다 우선 — .env 를 읽은 뒤에 정한다 (전에는 .env 가 인자를 덮어썼다)
+TAG="${1:?usage: $0 <sha-7자>   예) ./deploy.sh sha-1a2b3c4}"
 export TAG
 h() { sha256sum "$1" | cut -c1-10; }
 export CFG_NGINX=$(h config/nginx/default.conf) CFG_PROM=$(h config/prometheus/prometheus.yml) \

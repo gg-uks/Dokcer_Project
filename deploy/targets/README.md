@@ -54,7 +54,7 @@ sudo COMPOSE=1 ./deploy/post-deploy.sh
 - Swarm secrets 26개는 위 TARGET_V2 모드로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
 - data3에서 /srv/gamenuri/backup 생성 및 .backup-store 표식, 디스크 마운트 확인. 호스트 rsync는 별도 제한된 SSH 계정으로 backup VM에 전송. NFS 사용하지 않음.
 - 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
-- `TARGET_V2=1 ./deploy/deploy.sh <git-sha>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
+- `TARGET_V2=1 ./deploy/deploy.sh <sha-7자>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
 - HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
 - manager drain으로 cAdvisor는 worker에서만 실행; manager node-exporter는 호스트에서 제공.
 

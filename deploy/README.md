@@ -102,7 +102,7 @@ docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.25
 # 3) manager app1 에서
 cd /opt/game-nuri/repo/deploy
 ./setup-swarm.sh          # 라벨 · secret · .env
-./deploy.sh <git-sha>     # 스택 배포 (CI 의 deploy 단계와 같은 스크립트)
+./deploy.sh <sha-7자>     # 스택 배포 (CI 의 deploy 단계와 같은 스크립트)
 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 · 토픽 · 커넥터
 ```
 

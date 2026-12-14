@@ -40,7 +40,9 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
   | `collector` | `gamenuri/collector` |
   | `refiner` | `gamenuri/refiner` |
   | `ai-monitor` | `gamenuri/ai-monitor` |
-  | `frontend` · `kafka-connect` · `ops-tools` | (아래 "알려진 제한" 참고) |
+  | `frontend` | `gamenuri/frontend` |
+  | `kafka-connect` | `gamenuri/kafka-connect` |
+  | `ops-tools` | `gamenuri/ops-tools` |
 
 - 한 번에 **이미지 하나만** 올라갑니다. 여러 이미지를 릴리스하려면 태그를 이미지마다 따로 만듭니다.
 - `v1.0.0`, `1.0` 처럼 모양이 다르거나 모르는 이미지 이름이면 첫 단계에서 실패합니다 (정상 동작).
@@ -49,7 +51,8 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
 
 ## 알려진 제한
 
-- **`frontend`, `kafka-connect`, `ops-tools`** 는 이미지 보안 문제로 Trivy 스캔(CRITICAL)에서 막혀 있어, 지금은 릴리스 태그를 달아도 push 되지 않습니다. 이미지가 바뀌면 풀립니다.
+- 이미지 7개 모두 main 머지 빌드(Trivy CRITICAL 스캔 포함)는 통과합니다. 다만 **릴리스 태그로 실제로 시험해 본 것은 `backend` 하나뿐**입니다. 나머지 6개는 첫 릴리스 때 실행 결과를 꼭 확인하세요.
+- Trivy 스캔은 **수정판이 있는 CRITICAL** 이 있으면 push 전에 멈춥니다 (HIGH 는 보고만 하고 멈추지 않습니다). 새 취약점이 생기면 이미지가 어느 날 갑자기 막힐 수 있습니다.
 - 릴리스 실행은 `test` 잡을 돌리지 않습니다. 태그는 main 에서 이미 검사를 통과한 커밋에 붙이세요.
 - 태그는 `release.yml` 이 들어 있는 커밋(main 의 `577f100` 이후) 이후의 커밋에만 쓸 수 있습니다.
 - 배포(swarm)는 아직 꺼져 있어서, 태그를 push 해도 서버에는 배포되지 않습니다. Harbor 에 이미지만 올라갑니다.
@@ -60,7 +63,7 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
 |---|---|
 | push 했는데 Actions 에 `release` 실행이 안 생김 | 태그 이름 모양을 확인 (`<이미지>/X.Y.Z`). 그래도 안 생기면 한예찬에게 알린다 |
 | `태그 해석` 단계에서 실패 | 모양이 틀렸거나 모르는 이미지 이름. 로그에 이유가 나온다 |
-| Trivy 스캔 단계에서 실패 | 이미지에 CRITICAL 취약점이 있다. 위의 "알려진 제한" 참고 |
+| Trivy 스캔 단계에서 실패 | 이미지에 수정판이 있는 CRITICAL 취약점이 있다. 로그의 패키지·CVE 를 확인해 베이스 이미지나 패키지를 올린다 (예: kafka-connect 는 #66~#69). 한예찬에게 알린다 |
 | `push` 단계에서 `unauthorized`/`timeout` | Harbor 접속 문제. 한예찬에게 알린다 |
 | 번호를 잘못 붙임 | **태그를 지우고 다시 쓰지 말고** 한예찬에게 먼저 알린다 (원격 태그와 Harbor 이미지를 같이 정리해야 한다) |
 

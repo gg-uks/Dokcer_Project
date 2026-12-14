@@ -1,0 +1,142 @@
+# node0 (Compose · Single) 배포 워크북 (2026-12-14)
+
+node0 VM 한 대에 겜누리 전체 스택을 docker compose 로 띄운 과정이다. 처음부터 따라 하면 같은 결과가 나오도록 실제로 한 순서대로 적었다.
+설정 파일과 명령의 기준은 `deploy/targets/README.md` (Compose 절)이다. 이 문서는 그 절차를 실제로 돌린 기록과 겪은 문제를 남긴다.
+
+## 0. 완성된 모습
+
+| 항목 | 값 |
+|---|---|
+| VM | node0 · `192.168.0.244` (app1 과 같은 IP — **둘 중 하나만 켠다**) · 8 vCPU · 12GiB · Ubuntu 26.04 · Docker 29.10.1 · Compose v5.8.1 |
+| 프로젝트 이름 | `gamenuri-compose` |
+| 이미지 | Harbor `gamenuri/*:sha-a33492f` (main 빌드 9개) + `dockerhub/*` 프록시 캐시 — 28개 |
+| 서비스 | 52개 중 상시 41개. 나머지 11개(수집기 8 · `connect-apply` · `backend-alerts` · `backup`)는 정해진 시간에만 도는 작업이라 `up -d` 로 켜지지 않는다 |
+| 접속 | `http://192.168.0.244:8081` · `:8082` (frontend 1 · 2). HTTPS(HAProxy)는 아직 없다 |
+| 확인 | `/api/health` → `db_write` · `db_read` · `valkey` · `es` 모두 `ok`, 커넥터 25개 RUNNING |
+| 걸린 시간 | 이미지 pull 약 5분 · `up -d` 1분 · `post-deploy.sh` 약 3분 |
+
+## 1. node0 사전 확인 (읽기만)
+
+```bash
+hostname; ip -4 -br addr                          # node0 · 192.168.0.244
+docker --version; docker compose version
+free -h; nproc; df -h /
+grep gamenuri /etc/hosts                          # 192.168.0.240 harbor… git…
+curl -I https://harbor.gamenuri.internal:8443     # -k 없이 200
+sysctl vm.max_map_count                           # 262144 (Elasticsearch)
+```
+
+## 2. 준비 (처음 한 번)
+
+### 2-1. Gitea 인증서 (내부 CA)
+Harbor 는 자체 서명 인증서라 VM 워크북 6-2 에서 이미 등록했지만, **Gitea 는 내부 CA 로 서명돼 있어 따로 등록**해야 clone 이 된다.
+```bash
+scp kevin@192.168.0.240:/opt/ca/ca.crt /tmp/gamenuri-ca.crt      # ca.crt 만. ca.key 는 절대 옮기지 않는다
+sudo cp /tmp/gamenuri-ca.crt /usr/local/share/ca-certificates/gamenuri-ca.crt
+sudo update-ca-certificates                                       # 1 added
+curl -I https://git.gamenuri.internal:3000/                       # -k 없이 200
+```
+Swarm 에서는 레포가 필요한 곳(배포 명령을 실행하는 manager)에만 등록하면 된다. 워커는 Harbor 인증서만 있으면 된다.
+
+### 2-2. 레포 · 렌더링
+```bash
+sudo apt install -y python3-venv
+git clone https://git.gamenuri.internal:3000/gamenuri/docker-project.git ~/game-nuri && cd ~/game-nuri
+python3 -m venv .venv && . .venv/bin/activate && pip install -r deploy/targets/requirements.txt
+python3 deploy/targets/render.py compose          # … 52 services
+grep -n "8081\|8082" deploy/targets/compose.generated.yml    # 192.168.0.244:8081 · :8082
+```
+- Gitea 로그인은 **영문 입력 상태**에서. 한글 상태로 치면 아이디 앞에 보이지 않는 글자가 붙어 `Authentication failed` 가 난다.
+- `python` 이 아니라 `python3`. venv 는 레포 안(`cd` 뒤)에서 만든다.
+
+### 2-3. 비밀 파일 · `.env.compose`
+비밀 파일을 먼저 만든다 (`MONGO_EXPORTER_URI` 가 비밀 파일의 값을 쓴다).
+```bash
+cd ~/game-nuri/deploy
+sudo python3 targets/prepare-compose-secrets.py   # Secrets prepared; no values printed. (파일 36개)
+
+cp .env.example .env.compose && chmod 600 .env.compose
+s(){ if grep -q "^$1=" .env.compose; then sed -i "s|^$1=.*|$1=$2|" .env.compose; else echo "$1=$2" >> .env.compose; fi; }
+s REGISTRY harbor.gamenuri.internal:8443
+s HUB harbor.gamenuri.internal:8443/dockerhub
+s TAG sha-a33492f
+s ES_VERSION 8.19.26
+s KAFKA_CLUSTER_ID "$(python3 -c 'import uuid,base64;print(base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="))')"
+s PUBLIC_BASE_URL http://192.168.0.244:8081
+s COOKIE_SECURE false                             # HTTPS 가 없어서. HAProxy 를 붙이면 true
+s MONGO_EXPORTER_URI "$(sudo cat .secrets-compose/mongo_exporter_uri)"
+grep -E '^[A-Z_]+=$' .env.compose | cut -d= -f1   # 빈 항목 이름만 (값은 출력하지 않는다)
+```
+- 12/14 에 비어 있던 것: `GOOGLE_CLIENT_ID`(구글 로그인) · `TWITCH_CLIENT_ID`(IGDB 수집) · `SMTP_USER`(메일). 비어 있으면 그 기능만 안 되고 나머지는 뜬다.
+- 외부 API 키(Gemini · Steam 등)는 비밀 파일에 `local-dummy` 로 들어간다 → 수집기 · AI 만 실패한다.
+- `.env.compose` 는 비밀번호가 들어 있으니 `cat` 하지 않는다 (git 에는 `.gitignore` 로 안 올라간다).
+
+### 2-4. Harbor 로그인 (pull 전용 로봇)
+```bash
+sudo docker login harbor.gamenuri.internal:8443 -u 'robot$gamenuri+deploy'    # 작은따옴표 필수
+```
+- 비밀 폴더가 root 전용이라 compose 를 `sudo` 로 돌린다 → 로그인도 root 로 한다.
+- 12/14 에 deploy 로봇 secret 을 잃어버려 **Harbor → gamenuri → 로봇 계정 → deploy 선택 → 작업 → 시크릿 새로고침** 으로 다시 받았다. deploy 는 아직 어디서도 안 써서 영향이 없었다.
+  **`+ci` 는 새로고침하지 않는다** (CI 가 Gitea Secrets 의 값으로 push 중 — 바꾸면 CI 가 깨진다).
+
+## 3. 띄우기
+
+```bash
+cd ~/game-nuri
+C="sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml"
+$C config --quiet 2>&1 | grep -v 'variable is not set'; echo "config exit=${PIPESTATUS[0]}"   # 0
+$C pull 2>&1 | grep -v 'variable is not set' | tail -20                                        # 약 5분
+$C up -d 2>&1 | grep -v 'variable is not set' | tail -15
+```
+`variable is not set` 경고는 Swarm 에서만 쓰는 변수(`CFG_*` 등)라 무시한다.
+
+1~2분 뒤:
+```bash
+$C ps -a --format 'table {{.Service}}\t{{.Status}}' 2>/dev/null | grep -Ei 'restart|exit|unhealthy|starting'
+$C ps -q 2>/dev/null | wc -l                     # 41
+```
+이 시점에는 백엔드 5개(`*-svc`)가 `unhealthy` 인 것이 정상이다 (DB 계정이 아직 없다).
+
+## 4. 초기화 (`post-deploy.sh`)
+
+```bash
+sudo COMPOSE=1 ./deploy/post-deploy.sh
+```
+| 단계 | 정상 출력 |
+|---|---|
+| 1. MongoDB | `rs0 초기화`(또는 `이미 있음`) · `+ gamenuri_connect` 등 계정 4개 · `건너뜀 … 컬렉션이 아직 없음`(데이터가 없어서 정상) |
+| 2. MariaDB | `= 테이블 29개` |
+| 3. Elasticsearch | `✔ kibana_system · 인덱스 4 · …` |
+| 4. Kafka | `Created topic …` 29개 + 목록. 토픽마다 나오는 `WARNING: … period ('.') or underscore ('_')` 는 무시 (토픽 이름은 계약이라 바꾸지 않는다) |
+| 5. Connect | 커넥터 25개 `등록` → 모두 `RUNNING`. 가장 오래 걸린다 |
+| 끝 | `✔ 완료.` |
+
+여러 번 실행해도 결과가 같다. 중간에 실패하면 다시 실행한다.
+
+## 5. 확인
+
+```bash
+curl -s -o /dev/null -w "frontend1 %{http_code}\n" http://192.168.0.244:8081/    # 200
+curl -s -o /dev/null -w "frontend2 %{http_code}\n" http://192.168.0.244:8082/    # 200
+curl -s http://192.168.0.244:8081/api/health; echo                              # "status":"ok" …
+```
+PC 브라우저에서 `http://192.168.0.244:8081` → 겜누리 화면. 데이터를 아직 안 넣어서 목록은 비어 있다.
+
+## 6. 겪은 문제
+
+| 증상 | 원인 | 조치 |
+|---|---|---|
+| `git clone` 이 `certificate signer not trusted` | node0 에 내부 CA(Gitea 서명) 미등록 | 2-1 |
+| `ensurepip is not available` | `python3-venv` 미설치 | `sudo apt install -y python3-venv`, 홈에 반쯤 생긴 `~/.venv` 삭제 |
+| `Password for 'https://%E3hahnka@…'` · `Authentication failed` | 한글 입력 상태로 아이디 입력 | 영문으로 바꿔 다시 |
+| `ssh app1` 에서 `This host key is known by … node0` | node0 이 켜진 상태에서 app1 으로 접속 → node0 키가 app1 이름으로 저장 | `ssh-keygen -R app1`. 이 문구가 나오면 `yes` 하지 않는다 (PC `~/.ssh/config` 에 `HostKeyAlias` 로 둘을 구분) |
+| `post-deploy.sh` 가 1단계 `mongosh` 에서 멈추고 `Ctrl+C` 도 안 먹음 | `docker exec -i` 가 터미널 입력을 기다림 | 다른 창에서 `sudo pkill -f post-deploy.sh` → `< /dev/null` 로 다시 실행. **스크립트를 고쳐 이제는 그냥 실행해도 된다** |
+| `ps` 에 MongoDB root 비밀번호가 보임 | 스크립트가 비밀번호를 명령줄 인자로 넘김 | 스크립트 수정: 관리자 비밀번호는 컨테이너 안 `/run/secrets` 에서, 새 계정 비밀번호는 표준 입력으로만. node0 은 시험 환경이라 비밀 재발급은 하지 않았다 |
+| deploy 로봇 secret 을 모름 | 메모장에 적어 둔 것이 사라짐 | 2-4 의 시크릿 새로고침. 새 값은 비밀번호 관리자에 |
+
+## 7. 남은 일
+
+- 예전 덤프(MariaDB · MongoDB) 이전 → 검색 인덱스 다시 채우기
+- HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
+- 되돌리기 시험 (이전 TAG 로 `up -d`)
+- 자동 배포: CI 가 node0 에 SSH 로 `git pull` → `render.py` → `TAG` 변경 → `pull` → `up -d` → `post-deploy.sh` → 헬스체크 · 실패 시 이전 TAG

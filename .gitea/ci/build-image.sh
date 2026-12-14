@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# 이미지 빌드 · Trivy 검사 · push — deploy.yml(main 빌드 · PR 이미지 검사)과 release.yml(태그 릴리스)이 같이 쓴다.
+# 버전과 이미지 목록은 images.sh 한 곳. 워크플로에는 "언제 돌릴지"만 남기고 "무엇을 어떻게"는 여기 둔다.
+#
+#   사용: bash .gitea/ci/build-image.sh <명령> [인자]
+#     login                  Harbor 로그인 (HARBOR_USER · HARBOR_PASSWORD)
+#     build <이미지>         빌드. 태그: main 머지 = sha-<7자> · VERSION 이 있으면 X.Y.Z · X.Y · X · sha-<7자>
+#     trivy-report <이미지>  HIGH/CRITICAL 목록만 보여 준다 (실패시키지 않음)
+#     trivy-gate <이미지>    수정판이 있는 CRITICAL 이면 실패 (push 전에 막는다)
+#     push <이미지>          build 가 붙인 태그를 모두 push
+#     check <이미지>...      PR 용: 빌드만 해 보고 지운다. 하나라도 실패하면 실패 (RUN_ID 필요)
+#     parse-tag              REF_NAME(<이미지>/X.Y.Z)을 읽어 image= · version= 을 GITHUB_OUTPUT 에 쓴다
+#   환경 변수: REGISTRY · GIT_SHA(커밋 해시) · VERSION(릴리스일 때만, X.Y.Z)
+#   X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 push 가 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
+set -eu
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "$HERE/images.sh"
+
+die() { echo "$*" >&2; exit 1; }
+
+# 태그 목록(TAGS)과 라벨용 버전(LABEL_VERSION) 정하기
+compute_tags() {
+  : "${GIT_SHA:?GIT_SHA(커밋 해시)가 필요하다}"
+  SHA7=${GIT_SHA:0:7}
+  if [ -n "${VERSION:-}" ]; then
+    TAGS=("$VERSION" "${VERSION%.*}" "${VERSION%%.*}" "sha-$SHA7"); LABEL_VERSION=$VERSION
+  else
+    TAGS=("sha-$SHA7"); LABEL_VERSION="sha-$SHA7"
+  fi
+}
+
+# 베이스 이미지는 Harbor 프록시 캐시에서 받는다. 인자: <이미지> <태그 인자들...>
+docker_build() {
+  local img=$1; shift
+  image_spec "$img" || die "알 수 없는 이미지: $img"
+  local ba=(); [ -n "$IMG_ARGS" ] && ba=(--build-arg "$IMG_ARGS")
+  docker build -f "$IMG_FILE" ${ba[@]+"${ba[@]}"} \
+    --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
+    --build-arg KAFKA_IMAGE="$KAFKA_IMAGE" \
+    "$@" .
+}
+
+trivy_run() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" image --skip-db-update --skip-java-db-update --cache-backend memory --skip-version-check "$@"; }
+
+cmd_login() {
+  printf '%s' "${HARBOR_PASSWORD:?HARBOR_PASSWORD 가 필요하다}" | docker login "$REGISTRY" -u "${HARBOR_USER:?HARBOR_USER 가 필요하다}" --password-stdin
+}
+
+cmd_build() {
+  local img=$1; compute_tags
+  local ref=$REGISTRY/gamenuri/$img targs=() t
+  for t in "${TAGS[@]}"; do targs+=(-t "$ref:$t"); done
+  # --cache-from $ref:main 은 쓰지 않는다: 러너에 남은 이전 :main 을 캐시로 복원하다 "failed to read diff archive" 로 실패
+  # (Docker 29 containerd 저장소 + 구형 빌더). 같은 데몬이라 로컬 레이어 캐시는 그대로 쓰인다.
+  docker_build "$img" \
+    --label org.opencontainers.image.revision="$GIT_SHA" \
+    --label org.opencontainers.image.version="$LABEL_VERSION" \
+    --label org.opencontainers.image.title="$img" \
+    "${targs[@]}"
+}
+
+cmd_trivy_report() { local img=$1; compute_tags; trivy_run --exit-code 0 --severity HIGH,CRITICAL "$REGISTRY/gamenuri/$img:sha-$SHA7"; }
+cmd_trivy_gate()   { local img=$1; compute_tags; trivy_run --exit-code 1 --severity CRITICAL --ignore-unfixed "$REGISTRY/gamenuri/$img:sha-$SHA7"; }
+
+cmd_push() {
+  local img=$1 t; compute_tags
+  for t in "${TAGS[@]}"; do docker push "$REGISTRY/gamenuri/$img:$t"; done
+}
+
+cmd_check() {
+  : "${RUN_ID:?RUN_ID 가 필요하다}"
+  local fail=0 img tag
+  for img in "$@"; do
+    image_spec "$img" || { echo "알 수 없는 이미지: $img"; fail=1; continue; }
+    tag=pr-check/$img:$RUN_ID
+    echo "::group::build $img"
+    if docker_build "$img" -t "$tag"; then echo "OK   $img"; else echo "FAIL $img"; fail=1; fi
+    echo "::endgroup::"
+    docker rmi "$tag" >/dev/null 2>&1 || true          # 러너 디스크에 쌓이지 않게 (레이어 캐시는 남는다)
+  done
+  return $fail
+}
+
+cmd_parse_tag() {
+  local t=${REF_NAME:?REF_NAME(태그 이름)이 필요하다} name ver
+  name=${t%%/*}; ver=${t#*/}
+  echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "태그 모양이 <이미지>/X.Y.Z 가 아니다: $t"
+  image_spec "$name" || die "알 수 없는 이미지: $name"
+  { echo "image=$name"; echo "version=$ver"; } >> "${GITHUB_OUTPUT:-/dev/stdout}"
+  echo "$name $ver"
+}
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case "$cmd" in
+  login) cmd_login ;;
+  build) cmd_build "${1:?이미지 이름이 필요하다}" ;;
+  trivy-report) cmd_trivy_report "${1:?이미지 이름이 필요하다}" ;;
+  trivy-gate) cmd_trivy_gate "${1:?이미지 이름이 필요하다}" ;;
+  push) cmd_push "${1:?이미지 이름이 필요하다}" ;;
+  check) cmd_check "$@" ;;
+  parse-tag) cmd_parse_tag ;;
+  *) die "사용: build-image.sh login|build|trivy-report|trivy-gate|push|check|parse-tag (인자 설명은 파일 맨 위)" ;;
+esac

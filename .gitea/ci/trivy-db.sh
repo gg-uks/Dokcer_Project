@@ -5,9 +5,10 @@
 # (2026-12-09: 병렬 잡이 같은 trivy-cache 볼륨에 동시에 받다가 trivy.db 가 16KiB 로 깨졌는데,
 #  metadata.json 만 정상이라 Trivy 가 다시 받지 않고 모든 이미지를 "취약점 0" 으로 통과시켰다.)
 set -eu
-: "${REGISTRY:?REGISTRY 환경 변수가 필요하다 (예: harbor.gamenuri.internal:8443)}"
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "$HERE/images.sh"        # REGISTRY · TRIVY_IMAGE (Trivy 버전은 images.sh 한 곳)
 
-T=$REGISTRY/dockerhub/aquasec/trivy:0.76.2
+T=$TRIVY_IMAGE
 CANARY=$REGISTRY/dockerhub/library/alpine:3.21.3     # 오래된 openssl 등이 있어 반드시 취약점이 나온다
 trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$T" "$@"; }
 fetch() { trivy image --download-db-only && trivy image --download-java-db-only; }

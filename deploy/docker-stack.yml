@@ -270,9 +270,14 @@ services:
     environment:
       <<: *common-env
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
+      # 상태 파일: 지난 가격(가격이 바뀐 때만 price_history) · 배운 게임 ID 대응표. 없으면 재시작마다
+      # 모든 가격을 처음 본 것으로 보고 price_history 에 한 줄씩 더 쌓는다 (마이그레이션 HANDOFF 2장)
+      ID_MAP_STATE_PATH: /state/refiner_id_map.json
+      PRICE_STATE_PATH: /state/refiner_last_prices.json
+    volumes: [refiner-state:/state]            # 이미지의 /state 는 app 계정 소유 → 새 볼륨도 쓸 수 있다
     logging: *logging
     deploy:
-      replicas: 2                              # 같은 consumer group → 파티션 나눠 처리
+      replicas: 1                              # 상태 파일을 task 끼리 나눌 수 없어 1개 (12/14, 전엔 2)
       placement: *float
       restart_policy: { condition: any, delay: 10s }
       resources: { reservations: { memory: 128M }, limits: { memory: 384M } }
@@ -906,6 +911,7 @@ volumes:                                       # local 볼륨 → placement 로 
   pushgateway-data: {}
   ai-monitor-data: {}
   collector-state: {}
+  refiner-state: {}                            # 정제기 상태 (TARGET_V2 는 render.py PIN 으로 노드 고정)
   backup-store:                                # backup VM 의 NFS 공유 (swarm 밖 · 다른 PC)
     driver: local
     driver_opts:

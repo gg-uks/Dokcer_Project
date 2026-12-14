@@ -54,7 +54,7 @@ jobs:
         run: |
           # core.quotepath=false: 기본값이면 한글 경로가 따옴표 + 8진수 이스케이프로 나와서 아래 case 규칙에 하나도 안 맞는다
           py=true; fe=true; sx=true; all=true; t=""
-          ALL_IMG="backend collector refiner ai-monitor frontend kafka-connect ops-tools"; im="$ALL_IMG"
+          ALL_IMG="backend collector refiner ai-monitor frontend kafka-connect ops-tools cadvisor monstache"; im="$ALL_IMG"
           add() { case " $t " in *" $1 "*) ;; *) t="$t $1" ;; esac; }
           addi() { for n in "$@"; do case " $im " in *" $n "*) ;; *) im="$im $n" ;; esac; done; }
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -72,6 +72,8 @@ jobs:
                   ai-monitor/requirements.txt) addi ai-monitor ;;
                   frontend/package.json|frontend/package-lock.json|deploy/docker/frontend.Dockerfile) addi frontend ;;
                   deploy/docker/kafka-connect.Dockerfile|deploy/docker/connect-entrypoint.sh) addi kafka-connect ;;
+                  deploy/docker/cadvisor.Dockerfile) addi cadvisor ;;
+                  deploy/docker/monstache.Dockerfile) addi monstache ;;
                   deploy/docker/ops-tools.Dockerfile|deploy/docker/backup.sh|deploy/docker/connect-apply.sh|deploy/docker/connect-exporter.py|pipeline/connect/*|infra/elk/es-users-sync*) addi ops-tools ;;
                 esac
                 case "$f" in
@@ -238,7 +240,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [backend, collector, refiner, ai-monitor, frontend, kafka-connect, ops-tools]   # 이름 → Dockerfile 매핑은 images.sh
+        image: [backend, collector, refiner, ai-monitor, frontend, kafka-connect, ops-tools, cadvisor, monstache]   # 이름 → Dockerfile 매핑은 images.sh
     steps:
       - uses: actions/checkout@v4
       - name: Harbor 로그인

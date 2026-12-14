@@ -1,9 +1,10 @@
-# 겜누리 CI/CD 구축 워크북 (2026-12-14 상태 기준)
+# 겜누리 CI/CD 구축 워크북 (Gitea Actions, 2026-12-14 상태 기준)
 
-Gitea Actions 로 검사 → 이미지 빌드 → Trivy → Harbor push 까지 만든 상태와, 만들면서 겪은 문제를 정리했다.
-Gitea 는 [`WORKBOOK-gitea-구축.md`](WORKBOOK-gitea-구축.md), Harbor 는 [`WORKBOOK-harbor-구축.md`](WORKBOOK-harbor-구축.md)를 먼저 따른다.
-Trivy DB 문제와 CI 속도 개선(12/9)은 [`ci-개선-작업기록-2026-12-09.md`](ci-개선-작업기록-2026-12-09.md)에 있다.
-설정의 기준은 레포의 파일이고, 이 문서는 왜 그렇게 됐는지와 확인 방법을 적는다.
+Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main 머지 시 이미지 7개 build · Trivy · push → Git 태그 릴리스**까지 만드는 순서다.
+앞 단계는 [`WORKBOOK-harbor-구축.md`](WORKBOOK-harbor-구축.md), [`WORKBOOK-gitea-구축.md`](WORKBOOK-gitea-구축.md)를 먼저 끝낸다.
+
+> **(재구성)** 표시: 러너를 처음 설치할 때 친 명령은 기록이 남지 않았다. 그 자리는 레포의 `devops/docker-compose.yml` · `devops/runner-config.yaml` 로 다시 적었고,
+> 이 순서대로 새로 설치해 보지는 않았다. 워크플로 · 태그 · Harbor 정책은 실제로 동작을 확인한 내용이다.
 
 ---
 
@@ -15,103 +16,169 @@ Trivy DB 문제와 CI 속도 개선(12/9)은 [`ci-개선-작업기록-2026-12-09
 | main 머지 | `deploy.yml` | `test` → `trivy-db` → `build` 7개 → Harbor push (`sha-<7자>`) |
 | Git 태그 `<이미지>/X.Y.Z` | `release.yml` | 그 이미지만 빌드 · Trivy · push (`X.Y.Z` · `X.Y` · `X` · `sha-<7자>`) |
 | 매일 18:00 UTC | `secret-history.yml` | git 기록 전체 비밀 정보 검사 |
-| 배포 | – | **꺼져 있음** (`deploy` job `if: false`). 6장 |
+| 배포 | – | **꺼져 있음** (`deploy` job `if: false`). 10장 |
 
-- 이미지 7개: `backend` · `collector` · `refiner` · `ai-monitor` · `frontend` · `kafka-connect` · `ops-tools`
-- `docs/**` 등만 바뀐 머지는 main 에서 빌드하지 않는다 (`deploy.yml` 의 `paths-ignore`)
-- `main` 보호: PR 필수 · 승인 1명 · 필수 검사 `test` · `frontend-check` · `syntax-check` · `secret-scan` (`docker-check` 는 필수가 아니다)
+이미지 7개: `backend` · `collector` · `refiner` · `ai-monitor` · `frontend` · `kafka-connect` · `ops-tools`
 
-## 1. 러너 (devops VM)
+## 1. 준비물 확인
 
-`devops/docker-compose.yml` 의 `runner` (act_runner 0.2.11) + `devops/runner-config.yaml`.
+- Harbor `gamenuri` 프로젝트와 로봇 `robot$gamenuri+ci`(push · pull) → Harbor 워크북 10장. **12/28 만료**라 연장해 둔다.
+- Gitea 레포 `gamenuri/docker-project` 와 `main` 보호 → Gitea 워크북 6장
+- 내부 CA `/opt/ca/ca.crt`
 
-- 라벨 `self-hosted:host`, 동시 job 2개
-- 내부 CA 를 러너와 job 컨테이너에 마운트, `git.` · `harbor.gamenuri.internal` → `192.168.0.240`
-- Secrets: `HARBOR_USER`(`robot$gamenuri+ci`) · `HARBOR_PASSWORD`
+## 2. devops VM 이 Gitea · Harbor 를 믿게 하기
 
-**devops VM 의 `/etc/hosts` 도 `192.168.0.240` 이어야 한다.** 러너 설정만 맞고 VM 의 hosts 가 옛 주소(`192.168.56.10`)이면
-`trivy-db` 가 `dial tcp … i/o timeout` 뒤 `Trivy DB 가 여전히 비어 있다` 로 실패한다 (12/13 실제). 메시지만 보면 DB 문제처럼 보인다.
 ```bash
-grep gamenuri /etc/hosts
-curl https://harbor.gamenuri.internal:8443/api/v2.0/ping     # Pong
+grep gamenuri /etc/hosts        # git. · harbor. 두 이름이 192.168.0.240 이어야 한다
+curl -sS -o /dev/null -w "%{http_code}\n" https://git.gamenuri.internal:3000/     # 200
+curl https://harbor.gamenuri.internal:8443/api/v2.0/ping                          # Pong (-k 없이)
+```
+안 되면 Harbor 워크북 6장, Gitea 워크북 9장을 따른다.
+**hosts 에 옛 주소(`192.168.56.10`)가 남으면 CI 가 실패한다** (11장 첫 줄).
+
+## 3. 러너 설치 (재구성)
+
+### 3-1. 파일 준비
+```bash
+sudo mkdir -p /etc/devops/certs
+sudo cp /opt/ca/ca.crt /etc/devops/certs/ca.crt
+```
+레포의 `devops/runner-config.yaml` 을 `/opt/gitea/runner-config.yaml` 로 복사한다.
+(동시 job 2개, job 컨테이너에 CA 마운트 · `--add-host` 로 두 이름을 `192.168.0.240` 에 연결)
+
+### 3-2. 등록 토큰
+Gitea → 조직 `gamenuri` → **설정 → Actions → Runners** → 새 러너 → 토큰 복사.
+```bash
+cd /opt/gitea
+nano .env        # RUNNER_TOKEN=<복사한 토큰>   (Git · 채팅에 올리지 않는다)
 ```
 
-## 2. CI 가 쓰는 파일 (`.gitea/`)
+### 3-3. compose 에 서비스 추가
+`/opt/gitea/docker-compose.yml` 의 `services:` 아래에 넣고, 맨 아래 `volumes:` 에 `runner-data: {}` 를 추가한다.
+```yaml
+  runner:
+    image: gitea/act_runner:0.2.11
+    depends_on: [gitea]
+    environment:
+      GITEA_INSTANCE_URL: https://git.gamenuri.internal:3000
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${RUNNER_TOKEN:?}
+      GITEA_RUNNER_NAME: devops-runner
+      GITEA_RUNNER_LABELS: "self-hosted:host,ubuntu-latest:docker://node:20-bookworm"
+      CONFIG_FILE: /config.yaml
+    volumes:
+      - ./runner-config.yaml:/config.yaml:ro
+      - runner-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/devops/certs/ca.crt:/etc/ssl/certs/gamenuri-ca.crt:ro
+    extra_hosts: ["git.gamenuri.internal:192.168.0.240", "harbor.gamenuri.internal:192.168.0.240"]
+    restart: unless-stopped
+```
+```bash
+docker compose up -d runner
+docker compose logs --tail 20 runner
+```
+**확인**: Gitea 러너 목록에 `devops-runner` 가 대기(초록) 상태로 보인다.
 
-| 파일 | 하는 일 |
+## 4. Secrets 등록
+
+Gitea → 레포 `docker-project` → **설정 → Actions → Secrets**
+
+| 이름 | 값 |
 |---|---|
-| `ci/images.sh` | 베이스 이미지 · Trivy 버전 · 이미지 ↔ Dockerfile 목록. **버전은 여기 한 곳에서만 올린다** |
-| `ci/build-image.sh` | `login` · `build` · `trivy-report` · `trivy-gate` · `push` · `check` · `parse-tag` |
-| `ci/trivy-db.sh` | Trivy DB 를 받고, 취약한 이미지로 DB 가 비어 있지 않은지 확인 |
-| `ci/check_syntax.py` · `ci/check_secrets.py` | PR 의 문법 · 비밀 검사 |
+| `HARBOR_USER` | `robot$gamenuri+ci` |
+| `HARBOR_PASSWORD` | 로봇 시크릿 |
+| `DEPLOY_SSH_KEY` | 배포를 켤 때 넣는다 (10장) |
 
-**왜 한 곳으로 모았나**: `deploy.yml` 과 `release.yml` 에 같은 설정이 복사돼 있어 두 번 어긋났다 (Kafka 이미지 버전, Trivy 옵션).
-Gitea 1.22 는 재사용 워크플로를 지원하지 않는 것으로 보고 스크립트로 뺐다.
+## 5. main 필수 검사
 
-- Trivy 는 **수정판이 있는 CRITICAL** 만 막는다. HIGH 는 보고만 한다.
-- `build` job 이름과 필수 검사 job 이름은 바꾸지 않는다 (보호 규칙이 이름으로 찾는다).
-- YAML 의 step 이름에 `: ` 를 넣으면 파싱이 깨진다.
+레포 → **설정 → 브랜치 → `main` 규칙 → 상태 검사 필수**에 아래 4개를 넣는다.
+`deploy / test (pull_request)` · `deploy / frontend-check (pull_request)` · `deploy / syntax-check (pull_request)` · `deploy / secret-scan (pull_request)`
 
-## 3. 이미지 태그
+보호 규칙은 job 이름으로 찾으므로 이 job 이름은 바꾸지 않는다. `docker-check` · `build` 는 필수가 아니다.
 
-| 상황 | 태그 |
+## 6. PR 검사 확인
+
+작업 브랜치에서 아무 파일이나 고쳐 PR 을 올린다.
+
+**확인**: `changes` 와 `secret-scan` 은 항상 돌고, 나머지는 바뀐 경로에 따라 돌거나 `Skipped` 다. 전부 초록이면 머지할 수 있다.
+
+| 바꾼 것 | 추가로 도는 것 |
 |---|---|
-| main 머지 | `sha-<7자>` 만. `main` · 40자리 sha 태그는 만들지 않는다 |
-| Git 태그 `backend/1.0.0` | `1.0.0` · `1.0` · `1` · `sha-<7자>` |
+| Python 코드 | `test` |
+| `frontend/` | `frontend-check` |
+| `.sh` · `.yml` · `.json` | `syntax-check` |
+| Dockerfile · requirements · `shared/` · `.gitea/` | `docker-check` (`.gitea/` 는 7개를 차례로 빌드해 몇 분 걸린다) |
 
-- 팀원용 사용법: [`docs/runbooks/release-tags.md`](../../runbooks/release-tags.md)
-- **태그 릴리스를 `release.yml` 로 뺀 이유**: `deploy.yml` 의 `on.push` 에 `branches` · `tags` · `paths-ignore` 를 같이 두었더니
-  태그를 push 해도 실행이 생기지 않았다 (`backend/0.0.1` · `0.0.2`). 원인은 확인하지 못했다.
-- 실제로 릴리스해 본 것은 `backend`(0.0.3) · `frontend`(0.0.1) 뿐이다.
-- PowerShell 5 는 `&&` 가 안 된다. 태그 명령은 한 줄씩 실행한다 (붙여 쓰다가 작업 브랜치에 태그를 만든 적이 있다).
+## 7. main 머지 확인
 
-## 4. 이미지 빌드
+코드가 바뀐 PR 을 머지한다. (`docs/**` 만 바뀐 머지는 빌드하지 않는다)
 
-- **레이어 순서** (`deploy/docker/python-service.Dockerfile`): 서비스 `requirements.txt` → `pip install` → `shared/` → 서비스 소스.
-  `shared` 만 바뀌면 의존성을 다시 받지 않는다. `shared` 설치에 `--no-deps` 를 쓰면 안 된다 (pydantic 이 `shared` 를 통해서만 들어온다).
-- **`.dockerignore`**: `docs` · `devops` · `dev` · `scripts` · `.gitea` 등 제외. 새 `COPY` 경로를 만들면 여기에 걸리는지 확인한다.
-- python 서비스 · ops-tools 는 Alpine 이다 (12/14, #82).
-- PR 에서 `.gitea/` 를 고치면 `docker-check` 가 7개를 차례로 빌드해 몇 분 걸린다.
+**확인**
+1. Actions 에서 `test` → `trivy-db` → `build` 7개가 초록, `deploy` 는 건너뜀
+2. Harbor `gamenuri/<이미지>` 에 `sha-<머지 커밋 7자>` 가 있다
 
-## 5. Harbor 태그 정책 (`gamenuri` 프로젝트 → 정책)
+## 8. 릴리스 태그 확인
 
-**불변 규칙**: 저장소 `**`, 태그 `[0-9]*.[0-9]*.[0-9]*`
-- `X.Y.Z` 태그가 붙은 이미지는 **삭제도 안 된다.** 시험용 `backend:0.0.3` · `frontend:0.0.1` 은 그래서 남아 있다.
-- 같은 번호를 다시 push 하면 막히는지는 시험하지 않았다.
+PowerShell 5 는 `&&` 가 안 되므로 한 줄씩 친다.
+```powershell
+git switch main
+git pull --rebase origin main
+git tag backend/1.0.0
+git push origin backend/1.0.0
+```
+**확인**: `release.yml` 실행이 생기고, Harbor 의 한 이미지에 `1.0.0` · `1.0` · `1` · `sha-<7자>` 가 붙는다.
+⚠️ 9장의 불변 규칙 때문에 **`X.Y.Z` 태그가 붙은 이미지는 지울 수 없다.** 시험 삼아 만들지 않는다.
+자세한 사용법: [`docs/runbooks/release-tags.md`](../../runbooks/release-tags.md)
 
-**보관 규칙** (하나라도 걸리면 보관, 12/14 변경)
+## 9. Harbor 태그 정책
 
+`gamenuri` 프로젝트 → **정책**
+
+### 9-1. 불변 (TAG IMMUTABILITY → 규칙 추가)
+저장소 `**`, 태그 `[0-9]*.[0-9]*.[0-9]*`
+**확인**: `X.Y.Z` 태그 옆에 `Immutable` 표시. (같은 번호를 다시 push 해서 막히는지는 시험하지 않았다)
+
+### 9-2. 보관 (태그 보관 → 규칙 추가, 하나라도 걸리면 보관)
 | 저장소 | 태그 | 보관 |
 |---|---|---|
 | `**` | `*.*.*` | 항상 |
-| `**` | `**` | 저장소마다 최근에 올린 20개 |
+| `**` | `**` | 가장 최근에 push 한 20개 |
 
-- `main` 태그를 항상 보관하던 규칙은 지웠다 (옛 취약 이미지가 계속 남는다). 5개는 하루 머지 수보다 적어 20개로 늘렸다.
-- Schedule 은 **없음** (자동 삭제 안 함). 실행할 때는 **모의 테스트** → 로그의 `DEL` 확인 → 실행 순서.
-- 12/14 에 옛 규칙(최근 5개)으로 한 번 실제 실행해 옛 `sha-` · 40자리 태그 이미지가 삭제됐다.
-- 서버가 쓰는 `sha-` 태그가 최근 20개 밖이면 지워질 수 있으니 실행 전에 확인한다.
-- 디스크는 **관리 → 정리(GC)** 를 돌려야 비워진다.
+1. **모의 테스트**를 누르고, 저장소별 로그에서 `DEL` 로 표시된 태그를 확인한다.
+2. Schedule 은 지금 **없음**. 켤 때는 매주로 하고, **관리 → 정리(GC)** 일정을 그 뒤 시각으로 잡는다 (GC 를 돌려야 디스크가 비워진다).
 
-## 6. 배포 (아직 안 함)
+서버가 쓰는 `sha-` 태그가 최근 20개 밖이면 지워질 수 있다.
+
+## 10. 배포 (아직 안 함)
 
 결정(12/14, `docs/decisions.md`): 당분간 사람이 매니저에서 `deploy/deploy.sh sha-<7자>` 로 배포하고, 검증 뒤 `deploy` job 을 켠다.
-
-- `deploy.sh` 는 `.env` 를 읽은 뒤 인자의 `TAG` 를 적용한다 (전에는 `.env` 가 인자를 덮어썼다). `TAG` 기본값 `main` 은 없앴다 (#80).
-- 이미지 7개를 `TAG` 하나로 받으므로, 바뀐 이미지만 빌드하도록 고치면 배포가 깨진다.
-
-**켜기 전에 할 일**
-- [ ] 배포 설정을 실제 VM(`192.168.0.240~249`, `mgr1~3`)에 맞춘다: `deploy` job 의 SSH 대상(`app1`), `deploy/targets/render.py` 의 노드 IP, `deploy/network/hosts`
+- [ ] 배포 설정을 실제 VM(`192.168.0.240~249`, `mgr1~3`)에 맞춘다: `deploy` job 의 SSH 대상(`app1`), `deploy/targets/render.py` 노드 IP, `deploy/network/hosts`
 - [ ] `elasticsearch` 이미지를 Harbor 에 직접 올린다 (CI 가 만들지 않는다. 명령은 `deploy/README.md`, 버전은 `deploy/.env.example` 의 `ES_VERSION`)
 - [ ] 수동 배포와 이전 `sha-` 로 되돌리기 확인
 - [ ] 데이터 마운트 · 백업 복구 확인 ([`infra/backup/README.md`](../../../infra/backup/README.md))
 - [ ] `DEPLOY_SSH_KEY` 등록, `known_hosts`, `if: false` 해제
-- [ ] Harbor 로봇 계정 12/28 만료 전 연장
 
-## 7. 확인
+## 11. 자주 나는 문제 (실제로 겪은 것)
 
-```bash
-# 최신 main 의 CI 결과: Gitea → Actions 에서 build 7개가 초록
-git log origin/main -1 --oneline
-```
-- Harbor `gamenuri/<이미지>` 에 그 커밋의 `sha-<7자>` 가 있다.
-- Windows 에서 `deploy/targets` 시험은 `PYTHONUTF8=1` 로 돌린다 (안 그러면 cp949 오류).
+| 증상 | 원인 | 조치 |
+|---|---|---|
+| `trivy-db` 가 `i/o timeout` 뒤 `Trivy DB 가 여전히 비어 있다` | devops VM `/etc/hosts` 의 Harbor 주소가 옛 것 (DB 문제가 아니다) | hosts 를 `192.168.0.240` 으로 |
+| 태그를 push 해도 실행이 안 생김 | `deploy.yml` 의 `on.push` 에 `branches` · `tags` · `paths-ignore` 를 같이 둠 (원인 미확인) | 태그는 `release.yml` 로 분리 (적용됨) |
+| main 과 릴리스의 결과가 다름 | 두 워크플로에 설정이 복사돼 있었음 | `.gitea/ci/` 스크립트 한 곳만 고친다 (적용됨) |
+| 워크플로 YAML 파싱 오류 | step 이름에 `: ` | 콜론을 뺀다 |
+| Windows 에서 `deploy/targets` 시험이 `cp949` 오류 | 인코딩 | `PYTHONUTF8=1` |
+
+## 부록 A. CI 가 쓰는 파일과 규칙
+
+| 파일 (`.gitea/ci/`) | 하는 일 |
+|---|---|
+| `images.sh` | 베이스 이미지 · Trivy 버전 · 이미지 ↔ Dockerfile 목록. **버전은 여기서만 올린다** |
+| `build-image.sh` | `login` · `build` · `trivy-report` · `trivy-gate` · `push` · `check` · `parse-tag` |
+| `trivy-db.sh` | Trivy DB 를 받고, 취약한 이미지로 DB 가 비어 있지 않은지 확인 |
+| `check_syntax.py` · `check_secrets.py` | PR 의 문법 · 비밀 검사 |
+
+- Trivy 는 **수정판이 있는 CRITICAL** 만 막고, HIGH 는 보고만 한다.
+- `python-service.Dockerfile` 은 `requirements.txt` 설치 → `shared/` → 서비스 소스 순서다 (캐시). `shared` 설치에 `--no-deps` 를 쓰지 않는다.
+- 새 `COPY` 경로를 만들면 `.dockerignore` 와 `deploy.yml` 의 `paths-ignore` 를 확인한다.
+- 이미지 7개를 `TAG` 하나로 배포하므로, 바뀐 이미지만 빌드하도록 고치지 않는다.
+- Trivy DB 문제와 속도 개선(12/9): [`ci-개선-작업기록-2026-12-09.md`](ci-개선-작업기록-2026-12-09.md)

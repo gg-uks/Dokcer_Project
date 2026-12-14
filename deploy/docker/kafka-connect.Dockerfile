@@ -22,6 +22,13 @@ RUN set -eux; apk upgrade --no-cache; apk add --no-cache curl unzip; P=/opt/kafk
          -o $P/confluentinc-kafka-connect-jdbc-${JDBC_VER}/lib/mariadb-java-client-${MARIADB_DRIVER_VER}.jar; \
     curl -fsSL "$MAVEN/org/mongodb/kafka/mongo-kafka-connect/${MONGO_CONNECTOR_VER}/mongo-kafka-connect-${MONGO_CONNECTOR_VER}-all.jar" \
          -o $P/mongo-kafka-connect/mongo-kafka-connect-${MONGO_CONNECTOR_VER}-all.jar; \
+    # JDBC 플러그인에 기본으로 든 다른 DB 드라이버는 쓰지 않는다 (우리는 MariaDB 만, 위에서 따로 넣음).
+    # mssql-jdbc 등이 Trivy HIGH 를 늘리기만 하므로 지운다. Dialect 는 쓸 때만 드라이버를 찾는다
+    L=$P/confluentinc-kafka-connect-jdbc-${JDBC_VER}/lib; \
+    rm -f $L/mssql-jdbc-*.jar $L/jtds-*.jar $L/postgresql-*.jar $L/sqlite-jdbc-*.jar \
+          $L/ojdbc*.jar $L/ons-*.jar $L/oraclepki-*.jar $L/orai18n-*.jar $L/osdt_*.jar \
+          $L/simplefan-*.jar $L/ucp-*.jar $L/xdb-*.jar $L/xmlparserv2-*.jar; \
+    ls $L; \
     chown -R appuser:appuser $P
 # Kafka 3.9.2 에 든 Netty 4.1.125 → CVE-2026-75595(CRITICAL, netty-handler) 고친 4.1.137 로 교체.
 # Netty 모듈은 버전을 섞으면 안 되므로 /opt/kafka/libs 의 netty-*.jar 를 모두 같은 버전으로 바꾼다

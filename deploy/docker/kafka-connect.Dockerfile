@@ -1,5 +1,8 @@
 # Kafka Connect (distributed) + 플러그인 5종 — infra/kafka/README.md 11번과 같은 버전
-ARG KAFKA_IMAGE=apache/kafka:3.8.0
+# 3.8.0 은 지원 끝난 Alpine 3.20 위에 있어 Trivy CRITICAL → 같은 3.x 줄의 마지막 3.9.2 (2026-02).
+# Connect 만 먼저 올린다. 3.9 Connect 는 3.8 브로커와 그대로 통신한다 (클라이언트 호환).
+# 브로커(kafka1~5) 3.9.2 롤링 업그레이드는 따로 (docs/security.md I-01 후속)
+ARG KAFKA_IMAGE=apache/kafka:3.9.2
 FROM ${KAFKA_IMAGE}
 USER root
 ARG JDBC_VER=10.9.10

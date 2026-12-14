@@ -1,19 +1,34 @@
 # 운영 작업 이미지: backup(mariadb-dump · mongodump) · es-users-sync · connect-apply · connect-exporter
-FROM python:3.12-slim
-# 100.10.0 은 Go 1.21.12 로 빌드되어 Trivy CRITICAL(CVE-2025-68121, crypto/tls) → 100.20.1 (Go 1.27.x, 2026-11)
+#
+# 보안(docs/security.md): Debian slim + MongoDB 배포판 .deb 는 고칠 버전이 없는 시스템 패키지 취약점이 200건 넘고,
+# mongodump 도 배포판이 빌드한 Go 버전에 묶여 있다 → Alpine + mongodump · mongorestore 를 최신 Go 로 직접 빌드
+ARG PYTHON_IMAGE=python:3.12-alpine
+ARG GO_IMAGE=golang:1.27-alpine
+
+# ── mongodump · mongorestore 만 소스에서 빌드 (백업 · 복구에 쓰는 2개) ──
+FROM ${GO_IMAGE} AS mongo-tools
 ARG MONGO_TOOLS_VER=100.20.1
-RUN set -eux; apt-get update; \
-    apt-get install -y --no-install-recommends mariadb-client gettext-base curl ca-certificates gzip findutils; \
-    curl -fsSL "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-debian12-x86_64-${MONGO_TOOLS_VER}.deb" -o /tmp/t.deb; \
-    apt-get install -y /tmp/t.deb; rm -rf /tmp/t.deb /var/lib/apt/lists/*; \
-    # 백업 · 복구에 쓰는 mongodump · mongorestore 만 남긴다 (안 쓰는 도구 = 취약점 · 공격면만 늘림)
-    rm -f /usr/bin/bsondump /usr/bin/mongoexport /usr/bin/mongofiles /usr/bin/mongoimport \
-          /usr/bin/mongostat /usr/bin/mongotop; \
-    mongodump --version; mongorestore --version
+# Trivy 가 지적한 Go 모듈을 고친 버전으로 올린다 (필요하면 여기에 추가)
+ARG GO_MOD_UPGRADES="golang.org/x/net@latest"
+RUN set -eux; apk add --no-cache curl; \
+    curl -fsSL "https://github.com/mongodb/mongo-tools/archive/refs/tags/${MONGO_TOOLS_VER}.tar.gz" | tar xz -C /tmp; \
+    cd /tmp/mongo-tools-${MONGO_TOOLS_VER}; \
+    go get ${GO_MOD_UPGRADES}; \
+    for t in mongodump mongorestore; do \
+      CGO_ENABLED=0 go build -mod=mod -trimpath -o /out/$t ./$t/main; \
+    done; \
+    /out/mongodump --version; go version
+
+FROM ${PYTHON_IMAGE}
+# bash: backup · connect-apply 스크립트 / gettext-envsubst: connect-apply / findutils · coreutils: backup 의 find · stat
+RUN set -eux; apk upgrade --no-cache; \
+    apk add --no-cache bash curl ca-certificates gzip findutils coreutils gettext-envsubst mariadb-client; \
+    /usr/local/bin/python -m pip uninstall -y pip
+COPY --from=mongo-tools /out/mongodump /out/mongorestore /usr/local/bin/
 # MariaDB 클라이언트 11.x 는 기본이 'SSL 필수'인데 서버(10.11)는 내부망이라 TLS 를 안 쓴다
-# → 그대로 두면 es-users-sync · backup 의 mariadb/mariadb-dump 가 'SSL is required' 로 실패
-RUN mkdir -p /etc/mysql/conf.d && printf '[client]\nskip-ssl\n' > /etc/mysql/conf.d/zz-gamenuri-no-ssl.cnf \
- && mkdir -p /etc/mysql/mariadb.conf.d && cp /etc/mysql/conf.d/zz-gamenuri-no-ssl.cnf /etc/mysql/mariadb.conf.d/
+# → 그대로 두면 es-users-sync · backup 의 mariadb/mariadb-dump 가 'SSL is required' 로 실패. Alpine 은 /etc/my.cnf.d
+RUN mkdir -p /etc/my.cnf.d && printf '[client]\nskip-ssl\n' > /etc/my.cnf.d/zz-gamenuri-no-ssl.cnf; \
+    mongodump --version; mongorestore --version; mariadb-dump --version; envsubst --version | head -1
 WORKDIR /app
 COPY pipeline/connect/ /app/pipeline/connect/
 COPY infra/elk/es-users-sync /usr/local/bin/es-users-sync

@@ -9,9 +9,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 TZ=UTC
 # confluent-kafka 는 wheel 이 있어 컴파일러가 필요 없다. lxml 도 wheel 사용.
 RUN groupadd -r app && useradd -r -g app -d /app app
 WORKDIR /app
-COPY shared/ shared/
+# 레이어 순서 = 덜 바뀌는 것부터: 서비스 requirements → shared → 서비스 소스.
+# (shared/ 를 먼저 복사해 한 번에 설치하면 shared 한 줄만 고쳐도 confluent-kafka · lxml 등 전체를 다시 받는다.)
+# shared 의 의존성(pydantic 등)은 어느 requirements.txt 에도 없다 → 아래 shared 설치에서 들어오므로 --no-deps 를 쓰지 말 것.
 COPY ${SERVICE}/requirements.txt ${SERVICE}/requirements.txt
-RUN pip install ./shared -r ${SERVICE}/requirements.txt
+RUN pip install -r ${SERVICE}/requirements.txt
+COPY shared/ shared/
+RUN pip install ./shared
 COPY ${SERVICE}/ ${SERVICE}/
 # 수집기가 읽는 대상 게임 목록 (collector/sources/*.py 가 레포 루트 기준 analysis/game_list 를 찾는다)
 COPY analysis/game_list/ /app/analysis/game_list/

@@ -18,7 +18,7 @@
 - 구글 로그인 리디렉션 주소는 두 입구 모두 등록 (`https://192.168.0.243/...` · `https://192.168.0.244/...` 또는 도메인 2개).
 
 ## 공통 준비
-- Ubuntu 24.04 VM, Docker Engine iptables backend, Compose v2, Python venv, openssl.
+- Ubuntu 26.04 VM, Docker Engine iptables backend, Compose v2, Python venv, openssl.
 - 물리망/VM/NIC 주소 및 정적 라우팅은 팀 승인 후 구성. 기존 Rocky Linux용 node.sh/gateway.sh를 새 주소에 그대로 실행하지 않는다.
 - 별도 테스트 VM에서 `sudo sysctl -w vm.max_map_count=262144` 설정.
 - 기존 Dockerfile의 이미지 8개를 동일 TAG로 빌드하거나 Harbor에서 pull. 기존 `deploy/local/local-up.sh`의 빌드 목록 참고 (스크립트 전체를 실행하면 Swarm이 생성됨).
@@ -30,13 +30,28 @@ python deploy/targets/render.py swarm
 python -m unittest discover -s deploy/targets -p 'test_*.py'
 ```
 
-## Compose (node0: 192.168.56.138 · 입구 https://192.168.0.244)
+## Compose (node0: 192.168.0.244 · app1 과 같은 IP — 둘 중 하나만 켠다)
+처음 확인(12/14): Ubuntu 26.04, Docker 29.10.1, Compose v5.8.1, 8 vCPU · 12GiB, `vm.max_map_count=262144`, Harbor 인증서 · hosts 등록됨.
+HAProxy(HTTPS 입구)는 아직 없다 → 우선 `http://192.168.0.244:8081` (frontend) 로 확인한다.
+
 ```sh
-# deploy/.env.example을 deploy/.env.compose로 복사하고 이미지/외부 주소를 채움.
-# 로컬 빌드라면 REGISTRY=local, HUB=docker.io, TAG=dev.
-# KAFKA_CLUSTER_ID, CADVISOR_IMAGE, ES_VERSION, MONGO_EXPORTER_URI 필수.
-# secrets 및 초기화 절차는 아래 참고.
+# 0. 레포 · 렌더링 (node0 에서)
+git clone https://git.gamenuri.internal:3000/gamenuri/docker-project.git ~/game-nuri && cd ~/game-nuri
+python3 -m venv .venv && . .venv/bin/activate && pip install -r deploy/targets/requirements.txt
+python deploy/targets/render.py compose          # → deploy/targets/compose.generated.yml (git 에서 제외)
+
+# 1. deploy/.env.compose — deploy/.env.example 을 복사해 채운다. 최소한:
+#    REGISTRY=harbor.gamenuri.internal:8443   HUB=harbor.gamenuri.internal:8443/dockerhub
+#    TAG=sha-<main 빌드 7자리>   ES_VERSION=8.19.26   KAFKA_CLUSTER_ID=<kafka-storage random-uuid>
+#    (CADVISOR_IMAGE 는 더 이상 안 쓴다 — Harbor gamenuri/cadvisor:${TAG})
+
+# 2. 비밀 파일 26개 + Harbor 로그인 (pull 전용 robot$gamenuri+deploy)
+sudo python3 deploy/targets/prepare-compose-secrets.py
+sudo docker login harbor.gamenuri.internal:8443   # 비밀 폴더가 root 전용이라 compose 도 sudo 로 → 로그인도 root 로
+
+# 3. 띄우기
 sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml config --quiet
+sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml pull
 sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml up -d
 sudo COMPOSE=1 ./deploy/post-deploy.sh
 ```

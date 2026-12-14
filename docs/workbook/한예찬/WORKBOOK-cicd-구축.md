@@ -3,8 +3,8 @@
 Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main 머지 시 이미지 7개 build · Trivy · push → Git 태그 릴리스**까지 만드는 순서다.
 앞 단계는 [`WORKBOOK-harbor-구축.md`](WORKBOOK-harbor-구축.md), [`WORKBOOK-gitea-구축.md`](WORKBOOK-gitea-구축.md)를 먼저 끝낸다.
 
-> **(재구성)** 표시: 러너를 처음 설치할 때 친 명령은 기록이 남지 않았다. 그 자리는 레포의 `devops/docker-compose.yml` · `devops/runner-config.yaml` 로 다시 적었고,
-> 이 순서대로 새로 설치해 보지는 않았다. 워크플로 · 태그 · Harbor 정책은 실제로 동작을 확인한 내용이다.
+> **(재구성)** 표시: 러너를 처음 설치할 때 친 명령은 기록이 남지 않았다. 설정 · 서비스 파일은 VM 의 것을 그대로 옮겼고, 설치 · 등록 명령은 그 상태에 맞춰 다시 적었다.
+> 그 명령들로 새로 설치해 보지는 않았다. 워크플로 · 태그 · Harbor 정책은 실제로 동작을 확인한 내용이다.
 
 ---
 
@@ -36,48 +36,90 @@ curl https://harbor.gamenuri.internal:8443/api/v2.0/ping                        
 안 되면 Harbor 워크북 6장, Gitea 워크북 9장을 따른다.
 **hosts 에 옛 주소(`192.168.56.10`)가 남으면 CI 가 실패한다** (11장 첫 줄).
 
-## 3. 러너 설치 (재구성)
+## 3. 러너 설치 (systemd 서비스)
 
-### 3-1. 파일 준비
+러너는 **컨테이너가 아니라 devops VM 에 직접 설치**한다. job 도 VM 에서 바로 돈다(`self-hosted:host`). 그래서 job 은 VM 의 `/etc/hosts` · 신뢰 인증서 · Docker 를 그대로 쓴다.
+
+| 항목 | 값 (12/14 VM 에서 확인) |
+|---|---|
+| 서비스 | `/etc/systemd/system/act_runner.service` |
+| 실행 파일 · 버전 | `/usr/local/bin/act_runner` · v0.2.11 |
+| 설정 · 작업 폴더 | `/opt/act_runner/config.yaml` · `/opt/act_runner/work` |
+| 실행 계정 | `act_runner` (그룹 `docker`) |
+
+> 레포의 `devops/docker-compose.yml` `runner` 서비스와 `devops/runner-config.yaml` 은 **쓰지 않는다.**
+
+### 3-1. 계정 · 실행 파일 (재구성)
+job 이 `git` · `node`(actions/checkout) · `docker` · `flock` 을 VM 에서 바로 쓴다.
 ```bash
-sudo mkdir -p /etc/devops/certs
-sudo cp /opt/ca/ca.crt /etc/devops/certs/ca.crt
+sudo apt-get install -y git nodejs
+sudo useradd -r -m -d /opt/act_runner -s /bin/bash -G docker act_runner
+sudo curl -fsSL -o /usr/local/bin/act_runner https://dl.gitea.com/act_runner/0.2.11/act_runner-0.2.11-linux-amd64
+sudo chmod +x /usr/local/bin/act_runner
+/usr/local/bin/act_runner --version      # v0.2.11
 ```
-레포의 `devops/runner-config.yaml` 을 `/opt/gitea/runner-config.yaml` 로 복사한다.
-(동시 job 2개, job 컨테이너에 CA 마운트 · `--add-host` 로 두 이름을 `192.168.0.240` 에 연결)
 
-### 3-2. 등록 토큰
+### 3-2. 설정 `/opt/act_runner/config.yaml` (VM 의 파일 그대로)
+```yaml
+log:
+  level: info
+runner:
+  file: /opt/act_runner/.runner
+  capacity: 2                 # 동시에 도는 잡 수. VM 8GB에 Harbor·Gitea가 같이 있어 2로 시작
+  timeout: 1h
+  labels:
+    - "self-hosted:host"
+    - "ubuntu-latest:docker://node:20-bookworm"
+cache:
+  enabled: true
+container:
+  network: host
+  privileged: false
+  # ubuntu-latest(잡 컨테이너)가 내부 CA를 믿게: CA 파일 읽기 전용 마운트 + git·node가 그 파일을 쓰게.
+  # SSL_CERT_FILE·PIP_CERT 는 일부러 안 넣는다 (넣으면 pip 가 pypi.org 를 못 믿게 됨).
+  options: "-v /usr/local/share/ca-certificates/gamenuri-ca.crt:/etc/gamenuri-ca.crt:ro -e GIT_SSL_CAINFO=/etc/gamenuri-ca.crt -e NODE_EXTRA_CA_CERTS=/etc/gamenuri-ca.crt"
+host:
+  workdir_parent: /opt/act_runner/work
+```
+
+### 3-3. 등록 (재구성)
 Gitea → 조직 `gamenuri` → **설정 → Actions → Runners** → 새 러너 → 토큰 복사.
 ```bash
-cd /opt/gitea
-nano .env        # RUNNER_TOKEN=<복사한 토큰>   (Git · 채팅에 올리지 않는다)
+cd /opt/act_runner
+read -rsp "등록 토큰: " T; echo
+sudo -u act_runner /usr/local/bin/act_runner register --no-interactive --config config.yaml \
+  --instance https://git.gamenuri.internal:3000 --token "$T" --name devops-runner
+unset T
 ```
+`.runner` 파일에 러너 토큰이 저장된다. 열어서 공유하거나 커밋하지 않는다.
 
-### 3-3. compose 에 서비스 추가
-`/opt/gitea/docker-compose.yml` 의 `services:` 아래에 넣고, 맨 아래 `volumes:` 에 `runner-data: {}` 를 추가한다.
-```yaml
-  runner:
-    image: gitea/act_runner:0.2.11
-    depends_on: [gitea]
-    environment:
-      GITEA_INSTANCE_URL: https://git.gamenuri.internal:3000
-      GITEA_RUNNER_REGISTRATION_TOKEN: ${RUNNER_TOKEN:?}
-      GITEA_RUNNER_NAME: devops-runner
-      GITEA_RUNNER_LABELS: "self-hosted:host,ubuntu-latest:docker://node:20-bookworm"
-      CONFIG_FILE: /config.yaml
-    volumes:
-      - ./runner-config.yaml:/config.yaml:ro
-      - runner-data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /etc/devops/certs/ca.crt:/etc/ssl/certs/gamenuri-ca.crt:ro
-    extra_hosts: ["git.gamenuri.internal:192.168.0.240", "harbor.gamenuri.internal:192.168.0.240"]
-    restart: unless-stopped
+### 3-4. 서비스 (VM 의 파일 그대로)
+`/etc/systemd/system/act_runner.service`
+```ini
+[Unit]
+Description=Gitea Actions runner (devops-runner)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+User=act_runner
+Group=act_runner
+WorkingDirectory=/opt/act_runner
+ExecStart=/usr/local/bin/act_runner --config /opt/act_runner/config.yaml daemon
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
 ```
 ```bash
-docker compose up -d runner
-docker compose logs --tail 20 runner
+sudo systemctl daemon-reload
+sudo systemctl enable --now act_runner
+systemctl status act_runner --no-pager
+journalctl -u act_runner -n 20 --no-pager
 ```
-**확인**: Gitea 러너 목록에 `devops-runner` 가 대기(초록) 상태로 보인다.
+**확인**: 서비스가 `active (running)` 이고 Gitea 러너 목록에 `devops-runner` 가 대기(초록) 상태로 보인다.
 
 ## 4. Secrets 등록
 

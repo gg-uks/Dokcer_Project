@@ -54,8 +54,8 @@ sudo COMPOSE=1 ./deploy/restore.sh --live ~/backup-final/2026-12-07
 | 단계 | 하는 일 | 12/14 node0 실측 |
 |---|---|---|
 | 0 | 체크섬 · 덤프에 `USE`/`CREATE DATABASE` 없는지 · 지금 건수 | – |
-| 1 | MariaDB `gamenuri` — 덤프가 테이블마다 `DROP TABLE` 후 다시 만든다. `mariadb-re` 는 복제로 따라온다 | 1~3분 |
-| 2 | MongoDB `gamenuri_raw` — `--drop` 으로 컬렉션을 지우고 채운다 | 수 분, 971,774건 실패 0 |
+| 1 | MariaDB `gamenuri` — 덤프가 테이블마다 `DROP TABLE` 후 다시 만든다. `mariadb-re` 는 복제로 따라온다 | 14초 |
+| 2 | MongoDB `gamenuri_raw` — `--drop` 으로 컬렉션을 지우고 채운다 | 83초, 971,774건 실패 0 |
 | 3 | Monstache 재시작 → ES `games` · `reviews` · `game_aliases` 를 MongoDB 에서 다시 채운다 | 수 분 |
 
 ES 가 다 찼는지 (MongoDB 건수와 같으면 끝):
@@ -73,7 +73,7 @@ $C exec -T elasticsearch sh -c 'f=$(mktemp); printf "machine localhost login ela
 
 ## 5. 기준 건수 (마이그레이션 백업 2026-12-07)
 
-12/14 node0 에서 `--live` 와 같은 명령으로 복원한 결과. 다른 백업은 이보다 많아야 정상이다.
+12/14 node0 에서 복원한 결과 (`restore.sh` 임시 복원 98초 · 수동 운영 복원 모두 같은 건수). 다른 백업은 이보다 많아야 정상이다.
 
 | 저장소 | 항목 | 건수 · 시각 |
 |---|---|---|
@@ -81,7 +81,7 @@ $C exec -T elasticsearch sh -c 'f=$(mktemp); printf "machine localhost login ela
 | | price_history | 728,929 (2024-12-07 ~ **2026-12-07 05:33**) |
 | | player_counts | 332,000 (마지막 **2026-12-07 05:25**) |
 | MongoDB | reviews · games · game_aliases · unmatched | 462,069 · 1,000 · 3,836 · 14,791 |
-| | raw_steam · raw_itad · raw_igdb · raw_danawa | 복원 직후부터 줄어든다 — `ttl_ingested_at_14d` (14일 지난 원본 자동 삭제, 설계대로) |
+| | raw_steam · raw_itad · raw_igdb · raw_danawa | 복원 직후 351,307 · 59,985 · 26,685 · 41,431 → 곧 줄어든다 — `ttl_ingested_at_14d` (14일 지난 원본 자동 삭제, 설계대로) |
 | ES | games · game_aliases · reviews | MongoDB 와 같음 (1,000 · 3,836 · 462,069) |
 
 - 마지막 시각이 백업 시각(05:50) **직전**이면 빠진 것이 없다.

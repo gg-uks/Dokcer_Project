@@ -13,3 +13,15 @@
 **/node_modules
 **/.pytest_cache
 **/.ruff_cache
+
+# 이미지에 복사되지 않는 폴더 (빌드 컨텍스트에서 뺀다: 데몬으로 보내는 양을 줄인다)
+# 새 COPY 경로가 생기면 여기에 걸리는지 확인할 것 (deploy.yml 의 paths-ignore 주석도 같은 기준)
+docs
+devops
+dev
+scripts
+.gitea
+.github
+.claude
+.serena
+.vscode

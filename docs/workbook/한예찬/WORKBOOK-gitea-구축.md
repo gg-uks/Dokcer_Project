@@ -238,7 +238,7 @@ c -X POST $API/repos/migrate -d "{\"clone_addr\":\"$SRC\",\"service\":\"github\"
 c -X POST $API/repos/$ORG/$REPO/branch_protections -d '{"branch_name":"main","enable_push":false,"required_approvals":1,"dismiss_stale_approvals":true}' -o /dev/null -w "protect %{http_code}\n"
 unset GPW
 ```
-**기대 결과** (실제로 나온 값): `org 201`, `developers team id: 2`, `junyoung 204`, `namguk 204`, `skxorud 204`, `owners team id: 1`, `hahnka 204`, `migrate 201`, `protect 201`. 한 번만 실행한다 (두 번째는 `422 이미 있음`).
+**기대 결과** (12/8 실제 값에서 `namguk` 줄만 12/14 변경에 맞춰 옮겨 적음. 이 순서로 다시 실행해 보지는 않음): `org 201`, `developers team id: 2`, `junyoung 204`, `namguk 204`, `skxorud 204`, `owners team id: 1`, `hahnka 204`, `migrate 201`, `protect 201`. 한 번만 실행한다 (두 번째는 `422 이미 있음`).
 
 **누가 어떤 권한인가**
 | 아이디 | 역할 | 이유 |

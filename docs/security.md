@@ -86,7 +86,7 @@ DB 망 분리 · 암호화, privileged 없음, 관리 화면 쓰기 요청 내�
 ### 이미지 · 레지스트리 · CI (NIST: Image · Registry)
 | ID | 통제 | 목표 | 단계 | 담당 |
 |---|---|---|---|---|
-| I-01 | Trivy CRITICAL 3개 해소: frontend(`nginx:1.27-alpine` 지원 종료) · kafka-connect(`apache/kafka:3.8.0`) · ops-tools(Go stdlib · mongo-tools) | CI 통과 | **1** | 이미지 주인 (frontend=김준영) · 보안 |
+| I-01 | ✅ 2026-12-14 완료 — Trivy CRITICAL 0: frontend(nginx 1.30-alpine3.24 + apk upgrade) · kafka-connect(apache/kafka 3.9.2 + apk upgrade + Netty 4.1.137) · ops-tools(mongo-tools 100.20.1, 쓰는 2개만) | CI 통과 | **1** | 이미지 주인 (frontend=김준영) · 보안 |
 | I-02 | 모든 `FROM` 을 Harbor 프록시 경유 (frontend · ops-tools 는 Docker Hub 직접) | 100% | 1 | 보안 |
 | I-03 | `ignore_unfixed` 결정 (harbor.yml.example=true, 어댑터 False, CI --ignore-unfixed) — 한 가지로 | 결정 기록 | 2 | 보안 |
 | I-04 | Harbor 의 취약 이미지 정리 (첫 push `b0f073a…` ×7, ops-tools `1700c1da…`) | 정리 | 2 | 보안 · 한예찬 |
@@ -163,6 +163,10 @@ DB 망 분리 · 암호화, privileged 없음, 관리 화면 쓰기 요청 내�
 | cadvisor | 호스트 디렉터리 다수 읽기 | 컨테이너 지표 | 유지 (privileged 는 아님) |
 | MariaDB · Mongo · Valkey 공식 이미지 | root 로 시작 후 사용자 전환 | 공식 이미지 방식 | cap_drop 시험 후 |
 | pushgateway | `user: 0:0` | 볼륨 쓰기 (모니터링 #47) | 볼륨 소유자 맞추고 제거 (C-01) |
+| kafka-connect: jackson-core · databind 2.16.2 | HIGH 7 · MEDIUM 8 | Kafka 3.9.2 본체가 쓰는 버전. Connect 가 JSON 처리에 직접 쓰고 jackson-module-scala 와 버전이 묶여 있어 jar 만 바꾸면 깨질 위험 | Kafka 4.x 로 올릴 때 |
+| kafka-connect: jetty 9.4.57 | HIGH 2 · MEDIUM 2 · LOW 2 | Connect REST API 서버. 고친 버전 대부분이 Jetty 10/12 (큰 버전) | Kafka 4.x (Jetty 12). 그동안 8083 은 내부망만 (N-02) |
+| kafka-connect: plexus-utils 3.5.1 | HIGH 1 | 플러그인 버전 확인(maven-artifact)이 씀. 고친 버전 3.6.1/4.x | Kafka 4.x |
+| kafka-connect: opentelemetry-api 1.62.0 (ES 싱크 플러그인) | MEDIUM 1 | 플러그인 내부 의존성 | ES 싱크 플러그인 새 버전 나올 때 |
 
 ## 8. 실제 구성과 설정이 어긋난 곳 (VM 구축 워크북 12/10~11 대조)
 

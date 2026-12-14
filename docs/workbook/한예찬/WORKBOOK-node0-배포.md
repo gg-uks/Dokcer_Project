@@ -141,9 +141,29 @@ PC 브라우저에서 `http://192.168.0.244:8081` → 겜누리 화면. 데이�
 결과: MariaDB games 1,000 · price_history 728,929 · MongoDB reviews 462,069 · ES 가 MongoDB 와 같은 건수. 사이트에 목록 · 검색이 보인다.
 PC 수집분(`collected/`) replay 는 아직 — 정제기 상태 저장(볼륨 · `PRICE_STATE_PATH`)을 먼저 고친다.
 
-## 8. 남은 일
+## 8. 정제기 상태 파일 넣기 (12/14)
 
-- PC 수집분 replay 리허설 (정제기 상태 저장 먼저)
+replay 전에 옛 정제기의 상태(지난 가격 · 배운 게임 ID 대응표)를 `refiner-state` 볼륨에 넣는다.
+없으면 모든 가격을 처음 본 것으로 보고 `price_history` 에 한 줄씩 더 쌓인다. **`raw.*` 가 비어 있을 때** 넣는다 (정제기가 덮어쓰기 전에).
+```powershell
+scp -r D:\gamenuri-migration\refiner-state node0:~/          # PC 에서
+```
+```bash
+C="sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml"
+$C up -d refiner                                              # 볼륨을 붙여 다시 만든다
+for f in refiner_id_map.json refiner_last_prices.json; do
+  $C cp ~/refiner-state/var/lib/game-nuri/$f refiner:/state/$f
+done
+$C restart refiner
+$C logs --tail 3 refiner          # "대응표 itad 1000, steam 1036, alias 1571" 이면 읽은 것
+```
+- 넣은 파일은 kevin(1000) 소유로 남지만 괜찮다. 정제기는 임시 파일에 쓰고 바꿔 끼우므로 **폴더(`/state`, app 소유)에 쓰기 권한만 있으면 된다**.
+  확인: `$C exec -T refiner sh -c 'touch /state/.w && rm /state/.w && echo 쓰기 OK'`
+- 컨테이너 안에서 `chown` 은 안 된다 (`cap_drop: ALL` → root 도 `Operation not permitted`). 필요 없으니 하지 않는다.
+
+## 9. 남은 일
+
+- PC 수집분 replay 리허설
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
 - 되돌리기 시험 (이전 TAG 로 `up -d`)
 - 자동 배포: CI 가 node0 에 SSH 로 `git pull` → `render.py` → `TAG` 변경 → `pull` → `up -d` → `post-deploy.sh` → 헬스체크 · 실패 시 이전 TAG

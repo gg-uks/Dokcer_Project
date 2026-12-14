@@ -26,4 +26,4 @@ DEADMAN_ENV=/etc/gamenuri/deadman.env MON_HOST=192.0.2.1 FAIL_LIMIT=1 \
   STATE_DIR=/tmp/deadman-test infra/monitoring/deadman/deadman.sh   # 없는 주소 → Slack 에 알림 1건
 journalctl -t gamenuri-deadman -n 5
 ```
-방화벽: devops(192.168.56.10) → mon1 의 9100 · 3000 이 열려 있어야 한다 (설계도 3. Swarm 의 허용 목록에 9100 · 3000 있음).
+방화벽: devops(192.168.0.240) → mon1 의 9100 · 3000 이 열려 있어야 한다 (설계도 3. Swarm 의 허용 목록에 9100 · 3000 있음).

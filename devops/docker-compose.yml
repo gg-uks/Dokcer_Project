@@ -1,5 +1,5 @@
 # =====================================================================
-#  devops VM (LAN 192.168.0.240 · 호스트 전용 192.168.56.10 · swarm 밖) — 사내 형상관리 Gitea + CI runner
+#  devops VM (LAN 192.168.0.240 · 호스트 전용 192.168.56.240 · swarm 밖) — 사내 형상관리 Gitea + CI runner
 #  Harbor 는 공식 설치 스크립트가 따로 compose 를 만든다 → devops/harbor/README.md
 #  내부 CA: /etc/devops/certs/ca.crt 를 실행 전에 둔다 (runner · job 컨테이너가 마운트)
 #  실행: cp .env.example .env && docker compose up -d

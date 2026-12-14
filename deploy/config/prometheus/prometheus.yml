@@ -83,8 +83,8 @@ scrape_configs:
     metrics_path: /probe
     params: { module: [http_any] }
     static_configs:
-      - { targets: ["https://192.168.56.10:3000/api/healthz"], labels: { name: "Gitea" } }
-      - { targets: ["https://192.168.56.10/api/v2.0/health"], labels: { name: "Harbor" } }
+      - { targets: ["https://192.168.0.240:3000/api/healthz"], labels: { name: "Gitea" } }
+      - { targets: ["https://192.168.0.240:8443/api/v2.0/health"], labels: { name: "Harbor" } }
     relabel_configs:
       - { source_labels: [__address__], target_label: __param_target }
       - { source_labels: [__param_target], target_label: instance }

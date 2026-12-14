@@ -37,6 +37,9 @@ RUN set -eux; apk upgrade --no-cache; apk add --no-cache curl unzip; P=/opt/kafk
 # Connect 워커가 쓰지 않는 명령줄 셸용 jline 은 지운다 (4.x 는 ZooKeeper jar 가 원래 없음)
 ARG SNAPPY_VER=1.1.10.9
 ARG LZ4_VER=1.11.4
+# ES 싱크 플러그인 안의 opentelemetry 1.62.0 → 1.67.0 (CVE-2026-118259 MEDIUM). api · common · context · incubator 를
+# 같은 버전으로 맞춰 바꾼다 (OpenTelemetry 는 모듈끼리 버전을 섞으면 안 됨)
+ARG OTEL_VER=1.67.0
 RUN set -eux; cd /opt/kafka/libs; \
     swap() { g=$1; a=$2; v=$3; \
       u="$MAVEN/$g/$a/$v/$a-$v.jar"; \
@@ -46,6 +49,11 @@ RUN set -eux; cd /opt/kafka/libs; \
       mv "$a-$v.jar.new" "$a-$v.jar"; }; \
     swap org/xerial/snappy snappy-java "$SNAPPY_VER"; \
     swap at/yawk/lz4 lz4-java "$LZ4_VER"; \
+    cd /opt/kafka-plugins/confluentinc-kafka-connect-elasticsearch-${ES_SINK_VER}/lib; \
+    for m in api common context; do swap io/opentelemetry opentelemetry-$m "$OTEL_VER"; done; \
+    swap io/opentelemetry opentelemetry-api-incubator "$OTEL_VER-alpha"; \
+    chown appuser:appuser opentelemetry-*.jar; ls opentelemetry-*.jar; \
+    cd /opt/kafka/libs; \
     rm -f jline-*.jar zookeeper-*.jar /tmp/x.sha1; \
     if ls jline*.jar zookeeper*.jar >/dev/null 2>&1; then echo "지울 jar 남음"; exit 1; fi; \
     ls | sed -n '/jackson-databind\|jetty-server\|netty-handler\|plexus\|snappy\|lz4/p'

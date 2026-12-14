@@ -38,6 +38,7 @@ docker_build() {
     --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
     --build-arg KAFKA_IMAGE="$KAFKA_IMAGE" \
     --build-arg GO_IMAGE="$GO_IMAGE" \
+    --build-arg ALPINE_IMAGE="$ALPINE_IMAGE" \
     "$@" .
 }
 

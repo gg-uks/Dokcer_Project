@@ -6,10 +6,11 @@
 
 PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-alpine
 GO_IMAGE=$REGISTRY/dockerhub/library/golang:1.27-alpine
+ALPINE_IMAGE=$REGISTRY/dockerhub/library/alpine:3.24
 KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0
 TRIVY_IMAGE=$REGISTRY/dockerhub/aquasec/trivy:0.76.2
 
-ALL_IMAGES="backend collector refiner ai-monitor frontend kafka-connect ops-tools"
+ALL_IMAGES="backend collector refiner ai-monitor frontend kafka-connect ops-tools cadvisor monstache"
 
 # image_spec <이름> : IMG_FILE(Dockerfile) 과 IMG_ARGS(--build-arg 로 넘길 값, 없으면 빈 문자열)를 정한다. 모르는 이름이면 실패.
 image_spec() {
@@ -22,6 +23,8 @@ image_spec() {
     frontend)      IMG_FILE=deploy/docker/frontend.Dockerfile ;;
     kafka-connect) IMG_FILE=deploy/docker/kafka-connect.Dockerfile ;;
     ops-tools)     IMG_FILE=deploy/docker/ops-tools.Dockerfile ;;
+    cadvisor)      IMG_FILE=deploy/docker/cadvisor.Dockerfile ;;   # 공식 이미지가 옛 Go 로 빌드돼 최신 Go 로 다시 빌드
+    monstache)     IMG_FILE=deploy/docker/monstache.Dockerfile ;;  # 같은 이유
     *) return 1 ;;
   esac
 }

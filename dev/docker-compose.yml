@@ -208,7 +208,8 @@ services:
 
   # ───────────────────────── --profile reviews (리뷰 목록: MongoDB → ES)
   monstache:                                    # MongoDB → ES (리뷰 · 게임) · 설정은 운영과 같은 파일
-    image: rwynn/monstache:6.8.0
+    build: { context: .., dockerfile: deploy/docker/monstache.Dockerfile }
+    image: gamenuri-dev/monstache:dev
     entrypoint: ["/bin/monstache", "-f", "/config/monstache.toml"]
     environment:
       MONSTACHE_MONGO_URL: mongodb://mongodb-pr:27017/?replicaSet=rs0
@@ -376,7 +377,8 @@ services:
 
   cadvisor:                                     # 컨테이너별 메모리 · CPU · OOM (운영 stack 의 cadvisor 와 같은 지표)
     # v0.54+ 필요: Docker 29 의 containerd 이미지 저장소(기본값)를 v0.49 는 못 읽어 컨테이너 지표가 비었다
-    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.55.1}
+    build: { context: .., dockerfile: deploy/docker/cadvisor.Dockerfile }
+    image: gamenuri-dev/cadvisor:dev
     command: ["--docker_only=true", "--housekeeping_interval=15s"]
     privileged: true
     devices: ["/dev/kmsg"]

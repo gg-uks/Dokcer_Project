@@ -7,7 +7,7 @@
 #     build <이미지>         빌드. 태그: main 머지 = sha-<7자> · VERSION 이 있으면 X.Y.Z · X.Y · X · sha-<7자>
 #     trivy-report <이미지>  HIGH/CRITICAL 목록만 보여 준다 (실패시키지 않음)
 #     trivy-gate <이미지>    수정판이 있는 CRITICAL 이면 실패 (push 전에 막는다)
-#     push <이미지>          build 가 붙인 태그를 모두 push
+#     push <이미지>          build 가 붙인 태그를 모두 push 하고, 러너에 남은 옛 sha- 태그를 지운다 (최신 3개는 남김)
 #     check <이미지>...      PR 용: 빌드만 해 보고 지운다. 하나라도 실패하면 실패 (RUN_ID 필요)
 #     parse-tag              REF_NAME(<이미지>/X.Y.Z)을 읽어 image= · version= 을 GITHUB_OUTPUT 에 쓴다
 #   환경 변수: REGISTRY · GIT_SHA(커밋 해시) · VERSION(릴리스일 때만, X.Y.Z)
@@ -66,6 +66,18 @@ cmd_trivy_gate()   { local img=$1; compute_tags; trivy_run --exit-code 1 --sever
 cmd_push() {
   local img=$1 t; compute_tags
   for t in "${TAGS[@]}"; do docker push "$REGISTRY/gamenuri/$img:$t"; done
+  prune_local "$img"
+}
+
+# push 한 이미지는 러너에 계속 남아 디스크를 채운다 (머지마다 7개). 옛 sha- 태그만 지운다.
+#  - 다 지우지 않는 이유: 남은 이미지의 레이어가 다음 빌드의 캐시다
+#  - 1개가 아니라 3개: 동시에 도는 다른 실행(capacity 2)이 아직 push 하지 않은 이미지를 지우지 않게
+#  - 이번에 만든 태그는 순서와 상관없이 남긴다. 지우기에 실패해도 push 는 이미 끝났으므로 job 은 성공이다
+KEEP_LOCAL=3
+prune_local() {
+  local ref=$REGISTRY/gamenuri/$1 old
+  old=$(docker images --format '{{.Tag}}' "$ref" | grep -E '^sha-[0-9a-f]{7}$' | tail -n +$((KEEP_LOCAL + 1)) | grep -vx "sha-$SHA7") || return 0
+  for t in $old; do docker rmi "$ref:$t" >/dev/null 2>&1 && echo "로컬 정리: $1:$t" || echo "로컬 정리 건너뜀: $1:$t"; done
 }
 
 cmd_check() {

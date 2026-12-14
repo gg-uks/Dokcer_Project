@@ -20,7 +20,7 @@ Harbor가 먼저 있는 devops VM(Docker·네트워크 설정 끝) 위에 얹는
 | 데이터 | `/opt/gitea/data` (Gitea), `/opt/gitea/postgres` (DB), `/opt/gitea/certs` (서버 인증서, 읽기 전용 마운트), `/opt/gitea/.env` (DB 비밀번호, 600) |
 | 인증서 | **내부 CA** `/opt/ca/ca.crt` (10년, 2036-12) → 서버 `git.crt` (2년, 2028-12). SAN = `git.gamenuri.internal`, `192.168.56.10`, `192.168.0.240`, `127.0.0.1` |
 | 계정 | 관리자 `gitadmin`(비상용), 사람 `hahnka`·`namguk`·`junyoung`·`skxorud` (임시 비밀번호, 첫 로그인 때 변경) |
-| 조직·팀 | 조직 `gamenuri` (비공개). Owners = `hahnka`(CI/CD)·`namguk`(보안), developers(쓰기) = `junyoung`(팀장)·`skxorud` |
+| 조직·팀 | 조직 `gamenuri` (비공개). Owners = `hahnka`(CI/CD) · `gitadmin`(비상용), developers(쓰기) = `junyoung`(팀장)·`namguk`(보안)·`skxorud` (2026-12-14에 `namguk`을 Owners → developers 로 변경) |
 | 레포 | `gamenuri/docker-project` ← GitHub `gg-uks/Dokcer_Project` 마이그레이션 (459 커밋, 브랜치 7, 태그 0, 22 MiB) |
 | `main` 보호 | 직접 push 금지, 리뷰 1명, 오래된 승인 무효화 |
 | 가입 | `DISABLE_REGISTRATION=true` (계정은 관리자가 만든다) |
@@ -221,15 +221,15 @@ c() { curl --cacert $CA -sS -u "gitadmin:$GPW" -H 'Content-Type: application/jso
 # 조직
 c -X POST $API/orgs -d "{\"username\":\"$ORG\",\"visibility\":\"private\"}" -o /dev/null -w "org %{http_code}\n"
 
-# 개발자 팀(쓰기 권한): junyoung, skxorud
+# 개발자 팀(쓰기 권한): junyoung, namguk, skxorud
 TID=$(c -X POST $API/orgs/$ORG/teams -d '{"name":"developers","permission":"write","includes_all_repositories":true,"can_create_org_repo":false,"units":["repo.code","repo.issues","repo.pulls","repo.releases","repo.wiki","repo.actions"]}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 echo "developers team id: $TID"
-for u in junyoung skxorud; do c -X PUT $API/teams/$TID/members/$u -o /dev/null -w "$u %{http_code}\n"; done
+for u in junyoung namguk skxorud; do c -X PUT $API/teams/$TID/members/$u -o /dev/null -w "$u %{http_code}\n"; done
 
-# 조직 소유자: hahnka(CI/CD), namguk(보안)
+# 조직 소유자: hahnka(CI/CD). 조직을 만든 gitadmin 도 Owners 에 남는다
 OWN=$(c "$API/orgs/$ORG/teams/search?q=Owners" | python3 -c 'import sys,json;print([t["id"] for t in json.load(sys.stdin)["data"] if t["name"]=="Owners"][0])')
 echo "owners team id: $OWN"
-for u in hahnka namguk; do c -X PUT $API/teams/$OWN/members/$u -o /dev/null -w "$u %{http_code}\n"; done
+for u in hahnka; do c -X PUT $API/teams/$OWN/members/$u -o /dev/null -w "$u %{http_code}\n"; done
 
 # 레포 가져오기 (코드·브랜치·커밋 기록만)
 c -X POST $API/repos/migrate -d "{\"clone_addr\":\"$SRC\",\"service\":\"github\",\"repo_owner\":\"$ORG\",\"repo_name\":\"$REPO\",\"private\":true,\"mirror\":false}" -o /dev/null -w "migrate %{http_code}\n"
@@ -238,13 +238,13 @@ c -X POST $API/repos/migrate -d "{\"clone_addr\":\"$SRC\",\"service\":\"github\"
 c -X POST $API/repos/$ORG/$REPO/branch_protections -d '{"branch_name":"main","enable_push":false,"required_approvals":1,"dismiss_stale_approvals":true}' -o /dev/null -w "protect %{http_code}\n"
 unset GPW
 ```
-**기대 결과** (실제로 나온 값): `org 201`, `developers team id: 2`, `junyoung 204`, `skxorud 204`, `owners team id: 1`, `hahnka 204`, `namguk 204`, `migrate 201`, `protect 201`. 한 번만 실행한다 (두 번째는 `422 이미 있음`).
+**기대 결과** (12/8 실제 값에서 `namguk` 줄만 12/14 변경에 맞춰 옮겨 적음. 이 순서로 다시 실행해 보지는 않음): `org 201`, `developers team id: 2`, `junyoung 204`, `namguk 204`, `skxorud 204`, `owners team id: 1`, `hahnka 204`, `migrate 201`, `protect 201`. 한 번만 실행한다 (두 번째는 `422 이미 있음`).
 
 **누가 어떤 권한인가**
 | 아이디 | 역할 | 이유 |
 |---|---|---|
 | `hahnka` (한예찬) | 조직 소유자 | CI/CD 담당. Actions secrets(Harbor 계정, 배포 SSH 키), 러너 관리 |
-| `namguk` | 조직 소유자 | 보안 담당. GitHub 원본 조직을 만든 사람. 소유자 2명이라 한 명이 없어도 관리된다 |
+| `namguk` | developers (쓰기) | 보안 담당. 12/8에는 조직 소유자였고 12/14에 변경. 설정 · Actions secrets 변경은 `hahnka`에게 요청 |
 | `junyoung` (팀장) | developers (쓰기) | 코드 push·PR·리뷰. 소유자는 "설정을 만질 사람"이지 직급이 아니라서 최소 권한으로 둠 |
 | `skxorud` | developers (쓰기) | 위와 같음 |
 
@@ -317,7 +317,7 @@ curl -sS -o /dev/null -w "%{http_code}\n" https://git.gamenuri.internal:3000/   
 - [x] `/opt/ca`에서 `openssl verify -CAfile ca.crt git.crt` → `git.crt: OK`, SAN 4개
 - [x] `docker compose ps` → gitea·gitea-db `Up`, `curl --cacert /opt/ca/ca.crt https://git.gamenuri.internal:3000/` → 200
 - [x] Windows 브라우저 경고 없이 접속, `gitadmin` 로그인
-- [x] 조직 `gamenuri`, 팀원 4명, Owners 2명·developers 2명
+- [x] 조직 `gamenuri`, 팀원 4명, Owners `hahnka`·`gitadmin` · developers 3명
 - [x] 레포 `gamenuri/docker-project`: 459 커밋, 7 브랜치, `.gitea/workflows/deploy.yml`
 - [x] `main` 보호 (PR 필수, 리뷰 1명)
 - [x] 팀원에게 `ca.crt`·hosts·임시 비밀번호 전달 완료

@@ -96,8 +96,8 @@ VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다
 ```bash
 # 0) 네트워크 · swarm · devops 준비            → network/README.md 5장, ../devops/README.md
 # 1) ES 이미지 (버전이 바뀔 때만)
-docker build -f deploy/docker/elasticsearch.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.25 .
-docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.25
+docker build -f deploy/docker/elasticsearch.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26 .
+docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26
 # 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/deploy.yml)
 # 3) manager app1 에서
 cd /opt/game-nuri/repo/deploy
@@ -151,7 +151,7 @@ docker node ls                                     # 노드 · 매니저 상태
 
 **아직 못 함** — 이 작업 환경은 이미지 저장소 접속이 막혀 이미지를 받을 수 없었다. `deploy/local/` 로 PC 에서 처음 띄울 때 확인된다.
 - 이미지 빌드 (특히 `kafka-connect` 플러그인 다운로드 주소 · `ops-tools` 의 mongodb-database-tools)
-- 이미지 태그: `elasticsearch:8.19.25` · `rwynn/monstache:6.8.0`(셸 포함 여부) · `crazymax/swarm-cronjob:1.13.0` · `percona/mongodb_exporter:0.40.0`
+- 이미지 태그: `elasticsearch:8.19.26` · `rwynn/monstache:6.8.0`(셸 포함 여부) · `crazymax/swarm-cronjob:1.16.1` · `percona/mongodb_exporter:0.55.0`
 - `mariadb:10.11` 의 `MARIADB_MASTER_HOST` 복제 자동 설정 · Rocky Linux 10 용 docker-ce 저장소
 
 ## 모니터링 · 로그 (12/09 추가 — 담당 김남국)
@@ -210,3 +210,12 @@ dev: `http://<VM>:8001/noc`. 운영은 ai-monitor 포트를 열지 않았으므�
 | **배포 표시** | 모든 그래프에 세로선: 앱 컨테이너 시작(배포 · 재시작) · `POST /deploys` 기록 | Grafana annotation |
 | **잠시 끄기** | Slack **[🔕 60분 조용히]** → Alertmanager silence (자동 점검은 음소거). 끝나면 저절로 다시 울림 | `MUTE_MINUTES` · `ALERTMANAGER_URL` |
 
+
+## 공식 이미지 버전 올리기 확인 기록 (2026-12-14)
+- Elasticsearch · Kibana 8.19.25 → 8.19.26: ES 빌드 · push 명령과 버전 표기도 8.19.26 (Harbor 에 8.19.26 이 있어야 첫 배포가 된다)
+- mongodb_exporter 0.40.0 → 0.55.0 (`--collect-all --compatible-mode` 그대로). 대시보드 · 경보 지표 확인
+  - dev(Mongo 1대): mongodb_rs_members_health · mongodb_op_counters_total · mongodb_connections · mongodb_collstats_storageStats_count 나옴
+  - 임시 3대 복제 세트(PRIMARY 1 · SECONDARY 2): 위 지표 + mongodb_mongod_replset_member_replication_lag 가 SECONDARY 2대 각각 나옴 (라벨 name 그대로)
+  - dev 에서 replication_lag 이 없는 것은 SECONDARY 가 없어서. exporter 는 시작 직후 첫 수집이 덜 모이므로 1~2번 뒤에 확인
+- prometheus v3.17.0: promtool check config SUCCESS (규칙 50개), dev Healthy
+- kafka 브로커 4.4.0: dev 에서 Kafka Connect 커넥터 · 작업 54개 RUNNING

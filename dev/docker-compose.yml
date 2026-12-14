@@ -83,7 +83,7 @@ services:
     restart: unless-stopped
 
   valkey:
-    image: valkey/valkey:8.1
+    image: valkey/valkey:8.1-alpine
     networks: [dev]
     restart: unless-stopped
 
@@ -174,7 +174,7 @@ services:
     restart: "no"
 
   kibana:
-    image: kibana:${ES_VERSION:-8.19.25}
+    image: kibana:${ES_VERSION:-8.19.26}
     environment: { ELASTICSEARCH_HOSTS: http://elk:9200 }
     ports: ["${KIBANA_PORT:-5601}:5601"]
     depends_on: [elasticsearch]
@@ -221,7 +221,7 @@ services:
     restart: unless-stopped
 
   kafka:                                        # 브로커 1대 (운영 5대 → 개발 1대 · 이름은 kafka1~3 모두 이걸 가리킴)
-    image: apache/kafka:3.8.0
+    image: apache/kafka:4.4.0
     environment:
       CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
       KAFKA_NODE_ID: 1
@@ -249,7 +249,7 @@ services:
     restart: unless-stopped
 
   kafka-init:                                   # 토픽 생성 (infra/kafka/create-topics.sh · 복제 1)
-    image: apache/kafka:3.8.0
+    image: apache/kafka:4.4.0
     entrypoint: ["bash", "-c", "export PATH=$$PATH:/opt/kafka/bin BS=kafka1:9092 RF=1 PARTITIONS=1; bash /infra/create-topics.sh"]
     volumes: ["../infra/kafka:/infra:ro"]
     depends_on: { kafka: { condition: service_healthy } }
@@ -311,7 +311,7 @@ services:
 
   # ───────────────────────── --profile monitoring (지표 · 경보 · AI 모니터)
   prometheus:
-    image: prom/prometheus:v2.55.1
+    image: prom/prometheus:v3.17.0
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=3d", "--web.enable-lifecycle"]
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -336,7 +336,7 @@ services:
 
   # ── DB exporter (07 데이터베이스 대시보드 · DB 경보) — dev 는 비밀번호 없는 기본값 ──
   mysqld-exporter:
-    image: prom/mysqld-exporter:v0.15.1
+    image: prom/mysqld-exporter:v0.21.0
     command: ["--mysqld.address=mariadb:3306", "--mysqld.username=root"]
     environment:
       MYSQLD_EXPORTER_PASSWORD: ${DB_ROOT_PASSWORD:-root_dev}   # dev 전용 (운영은 exporter 계정 · secret)
@@ -346,20 +346,20 @@ services:
     restart: unless-stopped
 
   valkey-exporter:
-    image: oliver006/redis_exporter:v1.67.0-alpine
+    image: oliver006/redis_exporter:v1.100.0-alpine
     command: ["--redis.addr=redis://valkey:6379"]
     profiles: [monitoring]
     networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
     restart: unless-stopped
 
   pushgateway:                                  # 백업 같은 1회성 작업의 결과 지표
-    image: prom/pushgateway:v1.11.0
+    image: prom/pushgateway:v1.11.5
     profiles: [monitoring]
     networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
     restart: unless-stopped
 
   mongodb-exporter:                             # mongo 와 같은 프로필일 때만
-    image: percona/mongodb_exporter:0.40.0
+    image: percona/mongodb_exporter:0.55.0
     command: ["--collect-all", "--compatible-mode", "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"]
     environment:
       MONGODB_URI: mongodb://mongo:27017/?directConnection=true
@@ -368,7 +368,7 @@ services:
     restart: unless-stopped
 
   elasticsearch-exporter:                       # elasticsearch 와 같은 프로필일 때만
-    image: prometheuscommunity/elasticsearch-exporter:v1.9.0
+    image: prometheuscommunity/elasticsearch-exporter:v1.11.0
     command: ["--es.uri=http://elasticsearch:9200", "--es.indices"]
     profiles: [search, reviews]
     networks: [dev]                             # 다른 서비스와 같은 망 (빠지면 default 망에 따로 떠서 서로 못 찾음)
@@ -392,7 +392,7 @@ services:
     restart: unless-stopped
 
   loki:                                         # 로그 저장소 — 모든 컨테이너 로그 (7일)
-    image: grafana/loki:3.7.4
+    image: grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/loki.yml"]
     volumes:
       # 운영과 같은 파일 (deploy/config/loki). 로그 경보 규칙은 테넌트 폴더 fake/ 아래에 둔다
@@ -404,7 +404,7 @@ services:
     restart: unless-stopped
 
   alloy:                                        # 로그 수집기 — Docker 소켓으로 컨테이너 로그를 읽어 Loki 로
-    image: grafana/alloy:v1.22.0
+    image: grafana/alloy:v1.22.1
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
               "/etc/alloy/config.alloy"]
     volumes:
@@ -419,7 +419,7 @@ services:
     restart: unless-stopped
 
   portainer:                                    # 컨테이너 관리 화면 (상태 · 로그 · 재시작 · 콘솔) https://<VM>:9443
-    image: portainer/portainer-ce:2.45.4        # LTS. 처음 접속 5분 안에 관리자 계정을 만들어야 한다
+    image: portainer/portainer-ce:2.45.5        # LTS. 처음 접속 5분 안에 관리자 계정을 만들어야 한다
     command: ["-H", "unix:///var/run/docker.sock"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -430,7 +430,7 @@ services:
     restart: unless-stopped
 
   alertmanager:
-    image: prom/alertmanager:v0.27.0
+    image: prom/alertmanager:v0.35.1
     command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
     volumes: ["./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
     ports: ["${ALERTMANAGER_PORT:-9093}:9093"]
@@ -496,7 +496,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:12.3.0              # Infinity 플러그인 4.x 는 Grafana 12.2.5 이상 필요 (11.3 은 jsx-runtime 404)
+    image: grafana/grafana:12.4.17              # Infinity 플러그인 4.x 는 Grafana 12.2.5 이상 필요 (11.3 은 jsx-runtime 404)
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_dev}
       # 첫 화면 = 00 관제 현황판 · 대시보드 7개는 deploy/config/grafana/dashboards (build_dashboards.py 로 생성)

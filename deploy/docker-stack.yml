@@ -196,7 +196,7 @@ services:
   #  수집 · 정제 · 적재  (kafka-net)
   # =================================================================
   kafka1: &kafka-broker                        # data1 · 브로커 + 투표자
-    image: ${HUB}/apache/kafka:3.8.0
+    image: ${HUB}/apache/kafka:4.4.0
     hostname: kafka1
     networks: [kafka-net]
     environment:
@@ -238,7 +238,7 @@ services:
       resources: { reservations: { memory: 1200M }, limits: { memory: 1600M } }
 
   kafka4: &kafka-controller                    # app1 · 투표자만
-    image: ${HUB}/apache/kafka:3.8.0
+    image: ${HUB}/apache/kafka:4.4.0
     hostname: kafka4
     networks: [kafka-net]
     environment:
@@ -487,7 +487,7 @@ services:
       resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
 
   valkey:                                      # data1 · 세션 · 캐시 · 실시간 검색어
-    image: ${HUB}/valkey/valkey:8.1
+    image: ${HUB}/valkey/valkey:8.1-alpine
     hostname: valkey
     command: ["sh", "-c", "exec valkey-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass \"$$(cat /run/secrets/valkey_password)\""]
     networks: [db-net]
@@ -603,7 +603,7 @@ services:
   #  모니터링 · AI 모니터링  (mon-net · ops)
   # =================================================================
   prometheus:                                  # 별칭 monitoring (*-svc PROMETHEUS_URL 호환)
-    image: ${HUB}/prom/prometheus:v2.55.1
+    image: ${HUB}/prom/prometheus:v3.17.0
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
               "--storage.tsdb.retention.time=15d", "--web.enable-lifecycle"]
     networks:
@@ -621,7 +621,7 @@ services:
       resources: { reservations: { memory: 640M }, limits: { memory: 1G } }
 
   alertmanager:
-    image: ${HUB}/prom/alertmanager:v0.27.0
+    image: ${HUB}/prom/alertmanager:v0.35.1
     command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
     networks: [mon-net]
     secrets: [slack_webhook]
@@ -674,7 +674,7 @@ services:
       placement: { constraints: [node.labels.tier == ops] }
 
   grafana:                                     # gw1 HAProxy 3000(HTTPS) 로만 공개
-    image: ${HUB}/grafana/grafana:12.3.0         # Infinity 플러그인 4.x 는 12.2.5 이상
+    image: ${HUB}/grafana/grafana:12.4.17         # Infinity 플러그인 4.x 는 12.2.5 이상
     ports: [{ target: 3000, published: 3000, protocol: tcp, mode: ingress }]
     networks: [mon-net]
     environment:
@@ -704,7 +704,7 @@ services:
       placement: { constraints: [node.labels.tier == ops] }
 
   loki:                                        # 로그 저장소 (7일) — Alloy 가 보내고 Grafana · ai-monitor 가 읽는다
-    image: ${HUB}/grafana/loki:3.7.4
+    image: ${HUB}/grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/loki.yml"]
     networks: [mon-net]
     configs:
@@ -718,7 +718,7 @@ services:
       resources: { limits: { memory: 768M } }
 
   alloy:                                       # 로그 수집기 — 노드마다 1개, 그 노드의 컨테이너 로그를 Loki 로
-    image: ${HUB}/grafana/alloy:v1.22.0
+    image: ${HUB}/grafana/alloy:v1.22.1
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
               "/etc/alloy/config.alloy"]
     hostname: "{{.Node.Hostname}}"
@@ -734,7 +734,7 @@ services:
       resources: { limits: { memory: 256M } }
 
   portainer-agent:                             # Portainer 가 각 노드의 컨테이너를 보려고 쓰는 에이전트
-    image: ${HUB}/portainer/agent:2.45.4
+    image: ${HUB}/portainer/agent:2.45.5
     environment: { AGENT_CLUSTER_ADDR: tasks.portainer-agent }
     networks: [mon-net]
     volumes:
@@ -746,7 +746,7 @@ services:
       placement: { constraints: [node.platform.os == linux] }
 
   portainer:                                   # 컨테이너 관리 화면 https://<ops>:9443 (처음 5분 안에 관리자 생성)
-    image: ${HUB}/portainer/portainer-ce:2.45.4
+    image: ${HUB}/portainer/portainer-ce:2.45.5
     command: ["-H", "tcp://tasks.portainer-agent:9001", "--tlsskipverify"]
     ports: [{ target: 9443, published: 9443, protocol: tcp, mode: ingress }]
     networks: [mon-net]
@@ -757,7 +757,7 @@ services:
       placement: { constraints: [node.labels.tier == ops] }
 
   kafka-exporter:
-    image: ${HUB}/danielqsj/kafka-exporter:v1.8.0
+    image: ${HUB}/danielqsj/kafka-exporter:v1.12.0
     command: ["--kafka.server=kafka1:9092", "--kafka.server=kafka2:9092", "--kafka.server=kafka3:9092"]
     networks: [kafka-net, mon-net]
     logging: *logging
@@ -772,7 +772,7 @@ services:
     deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
 
   mysqld-exporter-pr: &mysqld-exporter
-    image: ${HUB}/prom/mysqld-exporter:v0.15.1
+    image: ${HUB}/prom/mysqld-exporter:v0.21.0
     command: ["--config.my-cnf=/run/secrets/mariadb_exporter_cnf", "--mysqld.address=mariadb-pr:3306"]
     networks: [db-net, mon-net]
     secrets: [mariadb_exporter_cnf]
@@ -783,7 +783,7 @@ services:
     command: ["--config.my-cnf=/run/secrets/mariadb_exporter_cnf", "--mysqld.address=mariadb-re:3306"]
 
   mongodb-exporter:
-    image: ${HUB}/percona/mongodb_exporter:0.40.0
+    image: ${HUB}/percona/mongodb_exporter:0.55.0
     # collstats: games · reviews 문서 수 → ES 와 비교해 Monstache 동기화 밀림 확인 (07 데이터베이스)
     command: ["--collect-all", "--compatible-mode", "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"]
     networks: [db-net, mon-net]
@@ -793,7 +793,7 @@ services:
     deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
 
   elasticsearch-exporter:                      # ES 클러스터 상태 · 인덱스별 문서 수 · 힙 · 디스크 (07 데이터베이스)
-    image: ${HUB}/prometheuscommunity/elasticsearch-exporter:v1.9.0
+    image: ${HUB}/prometheuscommunity/elasticsearch-exporter:v1.11.0
     entrypoint: ["/bin/sh", "-c"]              # 비밀번호는 secret 파일에서 (환경 변수로 넘기지 않는다)
     command: ['ES_USERNAME=elastic ES_PASSWORD="$$(cat /run/secrets/es_elastic_password)" exec /bin/elasticsearch_exporter --es.uri=http://elasticsearch:9200 --es.indices --es.timeout=5s']
     networks: [db-net, mon-net]
@@ -802,7 +802,7 @@ services:
     deploy: { replicas: 1, placement: { constraints: [node.labels.es == true] } }
 
   valkey-exporter:                             # Valkey(캐시 · 세션) 생존 · 메모리 · 적중률 (redis_exporter 는 Valkey 호환)
-    image: ${HUB}/oliver006/redis_exporter:v1.67.0-alpine
+    image: ${HUB}/oliver006/redis_exporter:v1.100.0-alpine
     entrypoint: ["/bin/sh", "-c"]
     command: ['REDIS_PASSWORD="$$(cat /run/secrets/valkey_password)" exec /redis_exporter --redis.addr=redis://valkey:6379']
     networks: [db-net, mon-net]
@@ -811,7 +811,7 @@ services:
     deploy: { replicas: 1, placement: { constraints: [node.labels.valkey == true] } }
 
   blackbox-exporter:                           # 사용자 입구(HAProxy · HTTPS)를 밖에서처럼 확인 · 인증서 만료
-    image: ${HUB}/prom/blackbox-exporter:v0.25.0
+    image: ${HUB}/prom/blackbox-exporter:v0.30.0
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
     networks: [mon-net]
     configs: [{ source: blackbox_yml, target: /etc/blackbox/blackbox.yml }]
@@ -819,7 +819,7 @@ services:
     deploy: { replicas: 1, placement: { constraints: [node.labels.tier == ops] } }
 
   pushgateway:                                 # 1회성 작업(백업)이 끝나며 남기는 결과 지표를 받아 둔다
-    image: ${HUB}/prom/pushgateway:v1.11.0
+    image: ${HUB}/prom/pushgateway:v1.11.5
     command: ["--persistence.file=/data/metrics", "--persistence.interval=1m"]
     user: "0:0"                                # 볼륨(/data)에 쓰기 위해 (재시작해도 마지막 백업 시각 유지)
     networks: [mon-net]

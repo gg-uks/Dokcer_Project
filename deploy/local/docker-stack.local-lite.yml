@@ -255,7 +255,7 @@
     "logging": *id001
     "deploy": *id009
   "kafka1":
-    "image": "${HUB}/apache/kafka:3.8.0"
+    "image": "${HUB}/apache/kafka:4.4.0"
     "hostname": "kafka1"
     "networks": &id010
     - "kafka-net"
@@ -293,7 +293,7 @@
         "limits":
           "memory": "900M"
   "kafka2":
-    "image": "${HUB}/apache/kafka:3.8.0"
+    "image": "${HUB}/apache/kafka:4.4.0"
     "hostname": "kafka2"
     "networks": *id010
     "environment":
@@ -326,7 +326,7 @@
         "limits":
           "memory": "900M"
   "kafka3":
-    "image": "${HUB}/apache/kafka:3.8.0"
+    "image": "${HUB}/apache/kafka:4.4.0"
     "hostname": "kafka3"
     "networks": *id010
     "environment":
@@ -359,7 +359,7 @@
         "limits":
           "memory": "900M"
   "kafka4":
-    "image": "${HUB}/apache/kafka:3.8.0"
+    "image": "${HUB}/apache/kafka:4.4.0"
     "hostname": "kafka4"
     "networks": &id013
     - "kafka-net"
@@ -390,7 +390,7 @@
         "limits":
           "memory": "320M"
   "kafka5":
-    "image": "${HUB}/apache/kafka:3.8.0"
+    "image": "${HUB}/apache/kafka:4.4.0"
     "hostname": "kafka5"
     "networks": *id013
     "environment":
@@ -873,7 +873,7 @@
         "limits":
           "memory": "450M"
   "valkey":
-    "image": "${HUB}/valkey/valkey:8.1"
+    "image": "${HUB}/valkey/valkey:8.1-alpine"
     "hostname": "valkey"
     "command":
     - "sh"
@@ -1008,7 +1008,7 @@
       - "swarm.cronjob.schedule=0 3 * * *"
       - "swarm.cronjob.skip-running=true"
   "prometheus":
-    "image": "${HUB}/prom/prometheus:v2.55.1"
+    "image": "${HUB}/prom/prometheus:v3.17.0"
     "command":
     - "--config.file=/etc/prometheus/prometheus.yml"
     - "--storage.tsdb.path=/prometheus"
@@ -1038,7 +1038,7 @@
         "limits":
           "memory": "384M"
   "alertmanager":
-    "image": "${HUB}/prom/alertmanager:v0.27.0"
+    "image": "${HUB}/prom/alertmanager:v0.35.1"
     "command":
     - "--config.file=/etc/alertmanager/alertmanager.yml"
     - "--storage.path=/alertmanager"
@@ -1113,7 +1113,7 @@
       "update_config": *id011
       "restart_policy": *id012
   "kafka-exporter":
-    "image": "${HUB}/danielqsj/kafka-exporter:v1.8.0"
+    "image": "${HUB}/danielqsj/kafka-exporter:v1.12.0"
     "command":
     - "--kafka.server=kafka1:9092"
     - "--kafka.server=kafka2:9092"
@@ -1138,7 +1138,7 @@
     "deploy":
       "replicas": 1
   "pushgateway":
-    "image": "${HUB}/prom/pushgateway:v1.11.0"
+    "image": "${HUB}/prom/pushgateway:v1.11.5"
     "command":
     - "--persistence.file=/data/metrics"
     - "--persistence.interval=1m"

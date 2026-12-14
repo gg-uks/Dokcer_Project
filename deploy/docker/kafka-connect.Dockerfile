@@ -30,11 +30,23 @@ RUN set -eux; apk upgrade --no-cache; apk add --no-cache curl unzip; P=/opt/kafk
     ls $L; \
     chown -R appuser:appuser $P
 # ── Kafka 본체 라이브러리(/opt/kafka/libs) ──
-# 4.4 는 Netty · snappy · lz4 · Jetty(12) · jackson 이 새 버전이라 3.9.2 때의 jar 교체는 뺐다 (옛 버전으로 덮으면 깨짐).
-# 남는 취약 jar 가 있으면 Trivy 결과를 보고 같은 계열의 고친 버전으로만 교체한다.
+# 4.4 는 Jetty 12 · 새 jackson · Netty 라 3.9.2 때의 HIGH 가 대부분 사라졌다 (dev Trivy 2026-12-14).
+# 남은 2개만 같은 계열의 고친 버전으로 바꾼다. 받은 jar 는 Maven Central 의 .sha1 로 확인 (다르면 빌드 중단)
+#  - snappy-java 1.1.10.7 → 1.1.10.9 (CVE-2026-108106 HIGH 등)
+#  - lz4-java(at.yawk.lz4) 1.11.2 → 1.11.4 (CVE-2026-106451 HIGH 등, ES 플러그인도 1.11.4)
 # Connect 워커가 쓰지 않는 명령줄 셸용 jline 은 지운다 (4.x 는 ZooKeeper jar 가 원래 없음)
+ARG SNAPPY_VER=1.1.10.9
+ARG LZ4_VER=1.11.4
 RUN set -eux; cd /opt/kafka/libs; \
-    rm -f jline-*.jar zookeeper-*.jar; \
+    swap() { g=$1; a=$2; v=$3; \
+      u="$MAVEN/$g/$a/$v/$a-$v.jar"; \
+      curl -fsSL "$u" -o "$a-$v.jar.new"; curl -fsSL "$u.sha1" -o /tmp/x.sha1; \
+      echo "$(head -c 40 /tmp/x.sha1)  $a-$v.jar.new" | sha1sum -c -; \
+      for old in "$a"-[0-9]*.jar; do [ -e "$old" ] && rm "$old"; done; \
+      mv "$a-$v.jar.new" "$a-$v.jar"; }; \
+    swap org/xerial/snappy snappy-java "$SNAPPY_VER"; \
+    swap at/yawk/lz4 lz4-java "$LZ4_VER"; \
+    rm -f jline-*.jar zookeeper-*.jar /tmp/x.sha1; \
     if ls jline*.jar zookeeper*.jar >/dev/null 2>&1; then echo "지울 jar 남음"; exit 1; fi; \
     ls | sed -n '/jackson-databind\|jetty-server\|netty-handler\|plexus\|snappy\|lz4/p'
 COPY deploy/docker/connect-entrypoint.sh /usr/local/bin/connect-entrypoint

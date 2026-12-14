@@ -30,18 +30,34 @@ RUN set -eux; apk upgrade --no-cache; apk add --no-cache curl unzip; P=/opt/kafk
           $L/simplefan-*.jar $L/ucp-*.jar $L/xdb-*.jar $L/xmlparserv2-*.jar; \
     ls $L; \
     chown -R appuser:appuser $P
-# Kafka 3.9.2 에 든 Netty 4.1.125 → CVE-2026-75595(CRITICAL, netty-handler) 고친 4.1.137 로 교체.
-# Netty 모듈은 버전을 섞으면 안 되므로 /opt/kafka/libs 의 netty-*.jar 를 모두 같은 버전으로 바꾼다
-# (Maven Central 의 .sha1 로 받은 파일을 확인). 3.x 는 3.9.2 가 마지막이라 기반 이미지로는 못 고침
+# ── Kafka 본체 라이브러리(/opt/kafka/libs) 보안 패치 ──
+# Kafka 3.x 는 3.9.2 가 마지막이라 기반 이미지로는 못 고치는 jar 를 같은 계열의 고쳐진 버전으로 바꾼다.
+# 받은 jar 는 Maven Central 의 .sha1 로 확인한다 (하나라도 다르면 빌드 중단).
+#  - netty-*  4.1.125 → 4.1.137 (CVE-2026-75595 CRITICAL). 모듈끼리 버전을 섞지 않게 전부 교체
+#  - snappy-java 1.1.10.5 → 1.1.10.9 (HIGH 2 · MEDIUM 1, 같은 1.1.10 줄)
+#  - lz4-java(at.yawk.lz4) 1.10.1 → 1.11.4 (HIGH 1 · MEDIUM 4, ES 플러그인이 이미 1.11.4 를 씀)
+# 지우는 것 — Connect 워커가 쓰지 않는 것 (브로커의 옛 ZooKeeper 모드 · 명령줄 셸용):
+#  - zookeeper · zookeeper-jute 3.8.4 (HIGH 2), jline 3.25.1 (HIGH 4 · MEDIUM 2)
+# 남긴 것(예외, docs/security.md 7장): jackson 2.16.2 · jetty 9.4.57 · plexus-utils — Connect 가 직접 쓰고
+# 고친 버전이 다른 큰 버전뿐이라 jar 만 바꾸면 깨질 위험. Kafka 4.x 로 올릴 때 함께 해결
 ARG NETTY_VER=4.1.137.Final
+ARG SNAPPY_VER=1.1.10.9
+ARG LZ4_VER=1.11.4
 RUN set -eux; cd /opt/kafka/libs; \
+    swap() { g=$1; a=$2; v=$3; \
+      u="$MAVEN/$g/$a/$v/$a-$v.jar"; \
+      curl -fsSL "$u" -o "$a-$v.jar.new"; curl -fsSL "$u.sha1" -o /tmp/x.sha1; \
+      echo "$(head -c 40 /tmp/x.sha1)  $a-$v.jar.new" | sha1sum -c -; \
+      for old in "$a"-[0-9]*.jar; do [ -e "$old" ] && rm "$old"; done; \
+      mv "$a-$v.jar.new" "$a-$v.jar"; }; \
     for f in netty-*.jar; do \
-      a=$(echo "$f" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+\.Final\.jar$//'); \
-      u="$MAVEN/io/netty/$a/$NETTY_VER/$a-$NETTY_VER.jar"; \
-      curl -fsSL "$u" -o "$a-$NETTY_VER.jar"; curl -fsSL "$u.sha1" -o /tmp/x.sha1; \
-      echo "$(head -c 40 /tmp/x.sha1)  $a-$NETTY_VER.jar" | sha1sum -c -; \
-      [ "$f" = "$a-$NETTY_VER.jar" ] || rm "$f"; \
-    done; rm -f /tmp/x.sha1; ls netty-*.jar
+      swap io/netty "$(echo "$f" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+\.Final\.jar$//')" "$NETTY_VER"; \
+    done; \
+    swap org/xerial/snappy snappy-java "$SNAPPY_VER"; \
+    swap at/yawk/lz4 lz4-java "$LZ4_VER"; \
+    rm -f zookeeper-[0-9]*.jar zookeeper-jute-*.jar jline-*.jar /tmp/x.sha1; \
+    ls netty-*.jar snappy-java-*.jar lz4-java-*.jar; \
+    if ls zookeeper*.jar jline*.jar >/dev/null 2>&1; then echo "지울 jar 남음"; exit 1; fi
 COPY deploy/docker/connect-entrypoint.sh /usr/local/bin/connect-entrypoint
 USER appuser
 ENV KAFKA_HEAP_OPTS="-Xms512m -Xmx512m"

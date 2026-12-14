@@ -76,7 +76,7 @@ ask_opt slack_app_token  "Slack App-Level Token xapp-"
 echo "▶ 3. deploy/.env"
 if [[ ! -f .env ]]; then
   cp .env.example .env && chmod 600 .env
-  CID=$(docker run --rm "${HUB:-$REGISTRY/dockerhub}/apache/kafka:3.8.0" /opt/kafka/bin/kafka-storage.sh random-uuid)
+  CID=$(docker run --rm "${HUB:-$REGISTRY/dockerhub}/apache/kafka:4.4.0" /opt/kafka/bin/kafka-storage.sh random-uuid)
   sed -i "s|^KAFKA_CLUSTER_ID=.*|KAFKA_CLUSTER_ID=$CID|" .env
   sed -i "s|^MONGO_EXPORTER_URI=.*|MONGO_EXPORTER_URI=mongodb://exporter:$(get mongo_exporter_password)@$M/admin?replicaSet=rs0|" .env
   echo "   .env 생성 (KAFKA_CLUSTER_ID=$CID) — GOOGLE_CLIENT_ID · AI_MODEL 등 빈 값을 채울 것"

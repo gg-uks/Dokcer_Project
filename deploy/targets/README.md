@@ -33,12 +33,13 @@ python -m unittest discover -s deploy/targets -p 'test_*.py'
 ## Compose (node0: 192.168.0.244 · app1 과 같은 IP — 둘 중 하나만 켠다)
 처음 확인(12/14): Ubuntu 26.04, Docker 29.10.1, Compose v5.8.1, 8 vCPU · 12GiB, `vm.max_map_count=262144`, Harbor 인증서 · hosts 등록됨.
 HAProxy(HTTPS 입구)는 아직 없다 → 우선 `http://192.168.0.244:8081` (frontend) 로 확인한다.
+실제로 띄운 기록 · 겪은 문제: `../../docs/workbook/한예찬/WORKBOOK-node0-배포.md`. 처음이면 내부 CA 등록(Gitea clone)과 `python3-venv` 설치가 먼저다.
 
 ```sh
 # 0. 레포 · 렌더링 (node0 에서)
 git clone https://git.gamenuri.internal:3000/gamenuri/docker-project.git ~/game-nuri && cd ~/game-nuri
 python3 -m venv .venv && . .venv/bin/activate && pip install -r deploy/targets/requirements.txt
-python deploy/targets/render.py compose          # → deploy/targets/compose.generated.yml (git 에서 제외)
+python3 deploy/targets/render.py compose          # → deploy/targets/compose.generated.yml (git 에서 제외)
 
 # 1. deploy/.env.compose — deploy/.env.example 을 복사해 채운다. 최소한:
 #    REGISTRY=harbor.gamenuri.internal:8443   HUB=harbor.gamenuri.internal:8443/dockerhub

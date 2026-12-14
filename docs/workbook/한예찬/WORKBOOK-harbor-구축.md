@@ -9,6 +9,8 @@
 > 출처: `devops-설치기록-2026-12-08.md`, `harbor/README.md`, `harbor/01~05-*.sh`, `containerization/cicd-build-schedule.md` 12-2절.
 > 기록에 명령이 남지 않은 부분(Docker 설치, `harbor.service` 파일 내용, Windows PowerShell 명령)은 기록된 동작과 같게 다시 적었고, 그 자리에 **(재구성)** 이라고 표시했다.
 
+> **접속 주소 (2026-12-14)**: devops VM에는 `192.168.0.240`으로 붙는다. 구축 절차에 남은 `192.168.56.10`(호스트 전용 어댑터 · 인증서 SAN)은 12/8 당시 설정 기록이며, 12/14 확인 때는 응답하지 않았다.
+
 ---
 
 ## 0. 완성된 모습
@@ -34,7 +36,7 @@
 **어느 주소로 접속하나** (같은 이름, hosts만 다르다)
 | 어디서 | hosts에 적을 줄 |
 |---|---|
-| devops VM 자신, PC-A 내부망 VM, 한예찬 PC(Windows) | `192.168.56.10 harbor.gamenuri.internal` |
+| devops VM 자신, PC-A 내부망 VM, 한예찬 PC(Windows) | `192.168.0.240 harbor.gamenuri.internal` |
 | 강의실 LAN (강사님 PC, PC-B 쪽) | `192.168.0.240 harbor.gamenuri.internal` |
 
 ---
@@ -195,7 +197,7 @@ sudo docker compose ps --format 'table {{.Name}}\t{{.Status}}'
 
 ```bash
 # 1) 이름 → 주소
-echo '192.168.56.10 harbor.gamenuri.internal' | sudo tee -a /etc/hosts
+echo '192.168.0.240 harbor.gamenuri.internal' | sudo tee -a /etc/hosts
 
 # 2) Docker 신뢰: 폴더 이름 = docker login 주소 그대로 (:8443 까지). 워크북의 cert.d 는 오타
 sudo mkdir -p /etc/docker/certs.d/harbor.gamenuri.internal:8443
@@ -253,10 +255,10 @@ curl https://harbor.gamenuri.internal:8443/api/v2.0/ping   # Pong
 일반 PowerShell이면 hosts·인증서 명령이 `액세스가 거부되었습니다`로 실패한다. 시작 메뉴 → PowerShell 우클릭 → **관리자 권한으로 실행**. (명령은 재구성)
 ```powershell
 # 인증서 가져오기
-scp kevin@192.168.56.10:/opt/harbor/cert/harbor.crt $env:USERPROFILE\Downloads\harbor.crt
+scp kevin@192.168.0.240:/opt/harbor/cert/harbor.crt $env:USERPROFILE\Downloads\harbor.crt
 
 # hosts
-Add-Content -Path C:\Windows\System32\drivers\etc\hosts -Value "192.168.56.10 harbor.gamenuri.internal"
+Add-Content -Path C:\Windows\System32\drivers\etc\hosts -Value "192.168.0.240 harbor.gamenuri.internal"
 # (예전 줄이 있으면 notepad C:\Windows\System32\drivers\etc\hosts 로 지운다)
 
 # 예전 Harbor 인증서가 있으면 지우고, 새 것을 신뢰할 수 있는 루트에 등록
@@ -264,7 +266,7 @@ Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like "*harbor.game
 Import-Certificate -FilePath $env:USERPROFILE\Downloads\harbor.crt -CertStoreLocation Cert:\LocalMachine\Root
 
 # 확인
-ping 192.168.56.10
+ping 192.168.0.240
 curl.exe https://harbor.gamenuri.internal:8443/api/v2.0/ping     # Pong (-k 없이)
 ```
 브라우저를 다시 열어 `https://harbor.gamenuri.internal:8443` → 경고 없이 열리면 된다.
@@ -329,8 +331,8 @@ GC는 시스템 설정이라 `admin`으로 한다. (12/8 기준: 삭제·GC 완�
 
 Harbor를 쓰는 모든 노드에서 한 번씩. `harbor.crt`는 devops에서 `scp`로 가져온다.
 ```bash
-scp kevin@192.168.56.10:/opt/harbor/cert/harbor.crt .
-echo '192.168.56.10 harbor.gamenuri.internal' | sudo tee -a /etc/hosts   # 강의실 LAN 쪽이면 192.168.0.240
+scp kevin@192.168.0.240:/opt/harbor/cert/harbor.crt .
+echo '192.168.0.240 harbor.gamenuri.internal' | sudo tee -a /etc/hosts
 sudo mkdir -p /etc/docker/certs.d/harbor.gamenuri.internal:8443
 sudo cp harbor.crt /etc/docker/certs.d/harbor.gamenuri.internal:8443/ca.crt
 sudo cp harbor.crt /usr/local/share/ca-certificates/harbor.gamenuri.internal.crt

@@ -4,7 +4,8 @@
 # Dockerfile 안의 `ARG KAFKA_IMAGE=…` 기본값은 로컬 빌드용이라 CI 는 아래 값을 --build-arg 로 덮어쓴다.
 : "${REGISTRY:?REGISTRY 환경 변수가 필요하다 (예: harbor.gamenuri.internal:8443)}"
 
-PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim
+PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-alpine
+GO_IMAGE=$REGISTRY/dockerhub/library/golang:1.27-alpine
 KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0
 TRIVY_IMAGE=$REGISTRY/dockerhub/aquasec/trivy:0.76.2
 

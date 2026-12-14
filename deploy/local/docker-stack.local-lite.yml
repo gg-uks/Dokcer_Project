@@ -1085,6 +1085,7 @@
       "ACTION_MODE": "${AI_ACTION_MODE:-off}"
       "SLACK_CHANNEL": "${SLACK_CHANNEL:-}"
       "SLACK_ACTION_USERS": "${SLACK_ACTION_USERS:-}"
+      "SLACK_VIEW_USERS": "${SLACK_VIEW_USERS:-}"
       "PATH_KAFKA_BROKERS": "3"
     "secrets":
     - "source": "gemini_api_key"

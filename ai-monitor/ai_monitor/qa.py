@@ -80,9 +80,7 @@ ago_hours: 몇 시간 전 기준인지 (지금이면 0).
 [자료 목록]
 {catalog}
 
-[질문]
-{question}
-"""
+{question}"""
 
 ANSWER = """{header}
 운영자의 질문에 아래 조회 결과만 근거로 답한다. 숫자는 결과에 있는 것만 쓴다.
@@ -91,12 +89,8 @@ ANSWER = """{header}
 {{"answer": "답 (3~6문장, 핵심 숫자 포함)", "evidence": ["근거가 된 값 (최대 4개)"],
   "next": "더 확인할 것 (없으면 빈 문자열)"}}
 
-[질문]
 {question}
-
-[조회 결과]
-{results}
-"""
+{results}"""
 
 
 def _catalog() -> str:
@@ -105,16 +99,24 @@ def _catalog() -> str:
     return "\n".join(rows)
 
 
-def _within_limit() -> bool:
+def _within_limit(user: str = "") -> str:
+    """한도 안이면 "" , 넘었으면 사람에게 보여 줄 이유. 전체 한도 + 사람별 한도 (보안 A-03)."""
+    s = get_settings()
     today = datetime.now(KST).strftime("%Y-%m-%d")
     usage = store.load("qa_usage", {"day": today, "count": 0})
-    if usage["day"] != today:
+    if usage.get("day") != today:
         usage = {"day": today, "count": 0}
-    if usage["count"] >= get_settings().qa_daily_limit:
-        return False
+    users: dict[str, int] = usage.setdefault("users", {})
+    if usage["count"] >= s.qa_daily_limit:
+        return f"오늘 질문 한도({s.qa_daily_limit}회)를 다 썼습니다. 내일 다시 물어 주세요."
+    if user and users.get(user, 0) >= s.qa_user_daily_limit:
+        n = s.qa_user_daily_limit
+        return f"오늘 한 사람당 질문 한도({n}회)를 다 썼습니다. 내일 다시 물어 주세요."
     usage["count"] += 1
+    if user:
+        users[user] = users.get(user, 0) + 1
     store.save("qa_usage", usage)
-    return True
+    return ""
 
 
 def build_query(name: str, window: str, ago: int) -> str | None:
@@ -252,7 +254,7 @@ def clean(text: str) -> str:
     return re.sub(r"<@[A-Z0-9]+>", "", text).strip()
 
 
-async def answer(question: str) -> str:
+async def answer(question: str, user: str = "") -> str:
     """Slack 에 보낼 답 (mrkdwn)."""
     question = clean(question)[:500]
     if not question:
@@ -260,12 +262,13 @@ async def answer(question: str) -> str:
             "무엇이 궁금한지 같이 적어 주세요. "
             "예) `@Gamenuri Alert 지금 메모리 제일 많이 쓰는 게 뭐야?`"
         )
-    if not _within_limit():
-        limit = get_settings().qa_daily_limit
-        return f"오늘 질문 한도({limit}회)를 다 썼습니다. 내일 다시 물어 주세요."
+    over = _within_limit(user)
+    if over:
+        return over
     now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    asked = llm.data_block("질문", question, 500)
     plan = await llm.ask(
-        PLAN.format(header=llm.header(), now=now, catalog=_catalog(), question=question), "queries"
+        PLAN.format(header=llm.header(), now=now, catalog=_catalog(), question=asked), "queries"
     )
     if not plan:  # AI 없음 → 지금 상태로 대신 답
         d = await diagnose.run()
@@ -275,11 +278,16 @@ async def answer(question: str) -> str:
     started = time.time()
     results = await gather([q for q in plan.get("queries", []) if isinstance(q, dict)])
     ans = await llm.ask(
-        ANSWER.format(header=llm.header(), question=question, results=results or "(없음)"),
+        ANSWER.format(
+            header=llm.header(),
+            question=asked,
+            results=llm.data_block("조회 결과", results or "(없음)"),
+        ),
         "answer",
     )
     if not ans:
-        return f"AI 답변을 만들지 못했습니다. 조회한 값은 이렇습니다.\n```{results[:2500]}```"
+        shown = llm.scrub(results)[:2500]
+        return f"AI 답변을 만들지 못했습니다. 조회한 값은 이렇습니다.\n```{shown}```"
     lines = [ans["answer"]]
     if ans.get("evidence"):
         lines.append("*근거* " + " · ".join(str(e) for e in ans["evidence"][:4]))

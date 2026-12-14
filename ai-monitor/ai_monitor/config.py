@@ -30,6 +30,11 @@ class MonitorSettings(Settings):
     slack_channel: str = ""  # 경보를 올릴 채널 ID (C0…)
     # [실행] 을 누를 수 있는 Slack 멤버 ID (U0…, 쉼표). 비면 아무도 못 누름
     slack_action_users: str = ""
+    # [다시 점검] · /gamenuri-status · 질문(@멘션)을 쓸 수 있는 멤버 (쉼표).
+    # 비면 SLACK_ACTION_USERS 만.
+    # "*" 면 경보 채널의 누구나 (읽기 전용 기능이라도 AI 호출 · 조회 부하가 생겨 기본은 막음)
+    slack_view_users: str = ""
+    slack_view_cooldown_sec: int = 30  # 같은 사람이 [다시 점검] · 상태를 다시 부를 간격
 
     # ── Slack 버튼으로 실행할 조치 (ai_monitor/actions.py) ──
     action_mode: str = "off"  # off | compose | swarm
@@ -103,7 +108,8 @@ class MonitorSettings(Settings):
     pipeline_price_check: bool = True  # MariaDB 읽기 전용으로 가격 이상값 확인
 
     # ④ Slack 질문 응답 (@Gamenuri Alert 질문)
-    qa_daily_limit: int = 50  # 하루 질문 수 상한
+    qa_daily_limit: int = 50  # 하루 질문 수 상한 (전체)
+    qa_user_daily_limit: int = 10  # 한 사람 하루 질문 수 (한 명이 전체 한도를 다 쓰지 않게)
 
     # ⑤ 배포 전후 비교: POST /deploys 후 이 시간 뒤 비교
     deploy_compare_min: int = 10

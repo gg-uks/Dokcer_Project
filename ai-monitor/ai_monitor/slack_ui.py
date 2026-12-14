@@ -11,6 +11,7 @@ SLACK_BOT_TOKEN(xoxb-) · SLACK_APP_TOKEN(xapp-) · SLACK_CHANNEL 이 모두 있
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 
 from ai_monitor import actions
@@ -41,6 +42,29 @@ def enabled() -> bool:
 
 def allowed_users() -> set[str]:
     return {u.strip() for u in get_settings().slack_action_users.split(",") if u.strip()}
+
+
+def can_view(user: str) -> bool:
+    """[다시 점검] · /gamenuri-status · 질문. 조치 권한자 + SLACK_VIEW_USERS ("*" = 누구나)."""
+    view = {u.strip() for u in get_settings().slack_view_users.split(",") if u.strip()}
+    return "*" in view or user in view or user in allowed_users()
+
+
+def in_alert_channel(channel: str) -> bool:
+    """경보 채널에서 온 것만 받는다 (DM · 다른 채널에서 봇을 불러 조회 · AI 를 쓰지 못하게)."""
+    return channel == get_settings().slack_channel
+
+
+_last_view: dict[str, float] = {}  # 사람별 마지막 [다시 점검] · 상태 명령 시각
+
+
+def cooled_down(user: str) -> bool:
+    """같은 사람이 짧은 간격으로 반복 실행(→ 조회 · AI 호출 반복)하지 못하게."""
+    now = time.monotonic()
+    if now - _last_view.get(user, -1e9) < get_settings().slack_view_cooldown_sec:
+        return False
+    _last_view[user] = now
+    return True
 
 
 def action_blocks(proposals: list[Proposal], mutable: bool = False) -> list[dict]:
@@ -283,14 +307,32 @@ def _register(app) -> None:  # noqa: ANN001
         )
 
     @app.action("recheck")
-    async def on_recheck(ack, body) -> None:  # noqa: ANN001 — 누구나 가능 (읽기만)
+    async def on_recheck(ack, body, client) -> None:  # noqa: ANN001 — 읽기 전용이지만 AI 를 부를 수 있음
         await ack()
         from ai_monitor.main import post_status  # 순환 import 방지
 
+        user, channel = body["user"]["id"], body["channel"]["id"]
+        if not can_view(user):
+            await client.chat_postEphemeral(
+                channel=channel, user=user, text="다시 점검할 권한이 없습니다 (SLACK_VIEW_USERS)."
+            )
+            return
+        if not cooled_down(user):
+            await client.chat_postEphemeral(
+                channel=channel, user=user, text="방금 점검했습니다. 잠시 뒤 다시 눌러 주세요."
+            )
+            return
         await post_status(thread_ts=body["message"]["ts"])
 
     @app.command("/gamenuri-status")
-    async def on_status_cmd(ack) -> None:  # noqa: ANN001 — Slack 앱에 명령을 등록했을 때만 동작
+    async def on_status_cmd(ack, command) -> None:  # noqa: ANN001 — Slack 앱에 명령을 등록했을 때만 동작
+        user = command.get("user_id", "")
+        if not can_view(user):
+            await ack("점검을 요청할 권한이 없습니다 (SLACK_VIEW_USERS).")
+            return
+        if not cooled_down(user):
+            await ack("방금 점검했습니다. 잠시 뒤 다시 요청해 주세요.")
+            return
         await ack("점검 중입니다…")
         from ai_monitor.main import post_status
 
@@ -300,13 +342,22 @@ def _register(app) -> None:  # noqa: ANN001
     async def on_mention(event, client) -> None:  # noqa: ANN001 — ④ 질문 응답
         from ai_monitor import qa
 
-        print(f"[qa] 질문 받음: {event.get('text', '')[:80]}")
+        user, channel = event.get("user", ""), event.get("channel", "")
         thread = event.get("thread_ts") or event["ts"]
+        if not in_alert_channel(channel):  # 다른 채널 · DM 은 조용히 무시 (로그만)
+            print(f"[qa] 경보 채널 밖 질문 무시: 채널 {channel}")
+            return
+        if not can_view(user):
+            await client.chat_postEphemeral(
+                channel=channel, user=user, text="질문할 권한이 없습니다 (SLACK_VIEW_USERS)."
+            )
+            return
+        print(f"[qa] 질문 받음 ({user}): {event.get('text', '')[:80]}")
         await client.chat_postMessage(
-            channel=event["channel"], thread_ts=thread, text="🔎 지표를 찾아보는 중…"
+            channel=channel, thread_ts=thread, text="🔎 지표를 찾아보는 중…"
         )
-        reply = await qa.answer(event.get("text", ""))
-        await client.chat_postMessage(channel=event["channel"], thread_ts=thread, text=reply[:3800])
+        reply = await qa.answer(event.get("text", ""), user)
+        await client.chat_postMessage(channel=channel, thread_ts=thread, text=reply[:3800])
 
     @app.event("message")
     async def on_message(ack) -> None:  # noqa: ANN001 — message 구독이 켜져 있어도 경고 없이 무시
@@ -357,6 +408,13 @@ def _register(app) -> None:  # noqa: ANN001
     async def on_dismiss(ack, body, client) -> None:  # noqa: ANN001
         await ack()
         user = body["user"]["id"]
+        if user not in allowed_users():  # 무시는 경보를 닫아 버리므로 조치 권한자만 (보안 A-02)
+            await client.chat_postEphemeral(
+                channel=body["channel"]["id"],
+                user=user,
+                text="무시할 권한이 없습니다 (SLACK_ACTION_USERS).",
+            )
+            return
         _done.add(body["message"]["ts"])
         await client.chat_update(
             channel=body["channel"]["id"],

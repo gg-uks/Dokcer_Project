@@ -1,8 +1,7 @@
 # Kafka Connect (distributed) + 플러그인 5종 — infra/kafka/README.md 11번과 같은 버전
-# 3.8.0 은 지원 끝난 Alpine 3.20 위에 있어 Trivy CRITICAL → 같은 3.x 줄의 마지막 3.9.2 (2026-02).
-# Connect 만 먼저 올린다. 3.9 Connect 는 3.8 브로커와 그대로 통신한다 (클라이언트 호환).
-# 브로커(kafka1~5) 3.9.2 롤링 업그레이드는 따로 (docs/security.md I-01 후속)
-ARG KAFKA_IMAGE=apache/kafka:3.9.2
+# Kafka 3.x(3.9.2) 본체에 묶인 Jetty 9 · jackson 2.16 의 HIGH · MEDIUM 을 없애려고 Connect 만 4.4 로 올린다.
+# 4.x Connect 는 3.8 브로커와 그대로 통신한다 (클라이언트는 2.1 이상 브로커 지원). 브로커 업그레이드는 따로
+ARG KAFKA_IMAGE=apache/kafka:4.4.0
 FROM ${KAFKA_IMAGE}
 USER root
 ARG JDBC_VER=10.9.10
@@ -30,19 +29,17 @@ RUN set -eux; apk upgrade --no-cache; apk add --no-cache curl unzip; P=/opt/kafk
           $L/simplefan-*.jar $L/ucp-*.jar $L/xdb-*.jar $L/xmlparserv2-*.jar; \
     ls $L; \
     chown -R appuser:appuser $P
-# ── Kafka 본체 라이브러리(/opt/kafka/libs) 보안 패치 ──
-# Kafka 3.x 는 3.9.2 가 마지막이라 기반 이미지로는 못 고치는 jar 를 같은 계열의 고쳐진 버전으로 바꾼다.
-# 받은 jar 는 Maven Central 의 .sha1 로 확인한다 (하나라도 다르면 빌드 중단).
-#  - netty-*  4.1.125 → 4.1.137 (CVE-2026-75595 CRITICAL). 모듈끼리 버전을 섞지 않게 전부 교체
-#  - snappy-java 1.1.10.5 → 1.1.10.9 (HIGH 2 · MEDIUM 1, 같은 1.1.10 줄)
-#  - lz4-java(at.yawk.lz4) 1.10.1 → 1.11.4 (HIGH 1 · MEDIUM 4, ES 플러그인이 이미 1.11.4 를 씀)
-# 지우는 것 — Connect 워커가 쓰지 않는 것 (브로커의 옛 ZooKeeper 모드 · 명령줄 셸용):
-#  - zookeeper · zookeeper-jute 3.8.4 (HIGH 2), jline 3.25.1 (HIGH 4 · MEDIUM 2)
-# 남긴 것(예외, docs/security.md 7장): jackson 2.16.2 · jetty 9.4.57 · plexus-utils — Connect 가 직접 쓰고
-# 고친 버전이 다른 큰 버전뿐이라 jar 만 바꾸면 깨질 위험. Kafka 4.x 로 올릴 때 함께 해결
-ARG NETTY_VER=4.1.137.Final
+# ── Kafka 본체 라이브러리(/opt/kafka/libs) ──
+# 4.4 는 Jetty 12 · 새 jackson · Netty 라 3.9.2 때의 HIGH 가 대부분 사라졌다 (dev Trivy 2026-12-14).
+# 남은 2개만 같은 계열의 고친 버전으로 바꾼다. 받은 jar 는 Maven Central 의 .sha1 로 확인 (다르면 빌드 중단)
+#  - snappy-java 1.1.10.7 → 1.1.10.9 (CVE-2026-108106 HIGH 등)
+#  - lz4-java(at.yawk.lz4) 1.11.2 → 1.11.4 (CVE-2026-106451 HIGH 등, ES 플러그인도 1.11.4)
+# Connect 워커가 쓰지 않는 명령줄 셸용 jline 은 지운다 (4.x 는 ZooKeeper jar 가 원래 없음)
 ARG SNAPPY_VER=1.1.10.9
 ARG LZ4_VER=1.11.4
+# ES 싱크 플러그인 안의 opentelemetry 1.62.0 → 1.67.0 (CVE-2026-118259 MEDIUM). api · common · context · incubator 를
+# 같은 버전으로 맞춰 바꾼다 (OpenTelemetry 는 모듈끼리 버전을 섞으면 안 됨)
+ARG OTEL_VER=1.67.0
 RUN set -eux; cd /opt/kafka/libs; \
     swap() { g=$1; a=$2; v=$3; \
       u="$MAVEN/$g/$a/$v/$a-$v.jar"; \
@@ -50,14 +47,16 @@ RUN set -eux; cd /opt/kafka/libs; \
       echo "$(head -c 40 /tmp/x.sha1)  $a-$v.jar.new" | sha1sum -c -; \
       for old in "$a"-[0-9]*.jar; do [ -e "$old" ] && rm "$old"; done; \
       mv "$a-$v.jar.new" "$a-$v.jar"; }; \
-    for f in netty-*.jar; do \
-      swap io/netty "$(echo "$f" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+\.Final\.jar$//')" "$NETTY_VER"; \
-    done; \
     swap org/xerial/snappy snappy-java "$SNAPPY_VER"; \
     swap at/yawk/lz4 lz4-java "$LZ4_VER"; \
-    rm -f zookeeper-[0-9]*.jar zookeeper-jute-*.jar jline-*.jar /tmp/x.sha1; \
-    ls netty-*.jar snappy-java-*.jar lz4-java-*.jar; \
-    if ls zookeeper*.jar jline*.jar >/dev/null 2>&1; then echo "지울 jar 남음"; exit 1; fi
+    cd /opt/kafka-plugins/confluentinc-kafka-connect-elasticsearch-${ES_SINK_VER}/lib; \
+    for m in api common context; do swap io/opentelemetry opentelemetry-$m "$OTEL_VER"; done; \
+    swap io/opentelemetry opentelemetry-api-incubator "$OTEL_VER-alpha"; \
+    chown appuser:appuser opentelemetry-*.jar; ls opentelemetry-*.jar; \
+    cd /opt/kafka/libs; \
+    rm -f jline-*.jar zookeeper-*.jar /tmp/x.sha1; \
+    if ls jline*.jar zookeeper*.jar >/dev/null 2>&1; then echo "지울 jar 남음"; exit 1; fi; \
+    ls | sed -n '/jackson-databind\|jetty-server\|netty-handler\|plexus\|snappy\|lz4/p'
 COPY deploy/docker/connect-entrypoint.sh /usr/local/bin/connect-entrypoint
 USER appuser
 ENV KAFKA_HEAP_OPTS="-Xms512m -Xmx512m"

@@ -60,7 +60,7 @@ jobs:
           # 베이스 이미지 버전(PYTHON_IMAGE · KAFKA_IMAGE)은 deploy.yml 의 build 잡과 같아야 한다. 한쪽을 올리면 이쪽도 올릴 것.
           docker build -f ${{ steps.sel.outputs.file }} $BA \
             --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
-            --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:3.9.2 \
+            --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0 \
             --label org.opencontainers.image.revision=${{ github.sha }} \
             --label org.opencontainers.image.version=${{ steps.sel.outputs.version }} \
             --label org.opencontainers.image.title=${{ steps.sel.outputs.image }} \

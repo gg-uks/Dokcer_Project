@@ -95,9 +95,9 @@ docker logout harbor.gamenuri.internal:8443                         # 공용 VM�
 
 | 태그 | 예 | 누가 올리나 | 배포 파일에 써도 되나 | 보존 |
 |---|---|---|---|---|
-| 릴리스 | `1.3.0` (+ `1.3`, `1`) | CI (`ci` 로봇), Git 태그 `backend/1.3.0` push 시 | **예, 3자리만** | 영구, 덮어쓰기 금지 |
-| 릴리스 후보 | `1.3.0-rc.1` | CI | QA 환경만 | 릴리스 뒤 정리 |
-| 커밋 | `sha-3f9a1c2` | CI, main 머지마다 | 아니오 | 저장소마다 최근 20개 ※ |
+| 릴리스 | `1.3.0` (+ `1.3`, `1`) | CI (`ci` 로봇), Git 태그 `backend/1.3.0` push 시 | 아니오 (당분간 기록용) | 영구, 덮어쓰기 금지 |
+| 릴리스 후보 | `1.3.0-rc.1` | (지금 CI 는 받지 않음) | 아니오 | – |
+| 커밋 | `sha-3f9a1c2` | CI, main 머지마다 | **예 (배포는 이 태그)** | 저장소마다 최근 20개 ※ |
 | 개인 시험 | `dev-login-fix` | **사람 (개발자 역할)** | 아니오 | 저장소마다 최근 20개 ※ |
 | 연결 시험 | `smoke` | 한예찬 | 아니오 | 수시 삭제 |
 
@@ -126,26 +126,24 @@ docker push $REG/backend:dev-login-fix
 git tag backend/1.3.0 && git push origin backend/1.3.0
 ```
 → CI가 `gamenuri/backend:1.3.0`, `1.3`, `1`을 `ci` 로봇으로 올린다 → Harbor가 자동 스캔.
-→ `versions.env`의 `BACKEND_VERSION=1.3.0` 한 줄을 고치는 PR → 머지 → 배포.
-
-**(제안) CI가 생기기 전까지 과도기**: 릴리스 태그가 꼭 필요하면 한예찬이 main 커밋 기준으로 빌드해 올리고, 올린 사람·커밋을 `docs/decisions.md`에 한 줄 남긴다. 다른 사람은 `dev-`만.
+→ 릴리스 태그는 당분간 기록용이다. 서버 배포는 §5-4 의 `sha-` 태그로 한다. 자세한 릴리스 방법: `docs/runbooks/release-tags.md`.
 
 ### 5-3. 받아서 실행하고 싶다 (누구나)
 ```bash
 docker login harbor.gamenuri.internal:8443 -u <내 아이디>
 docker pull harbor.gamenuri.internal:8443/gamenuri/backend:1.3.0
 ```
-compose·stack 파일에는 항상 전체 주소 + 3자리 버전:
-```yaml
-image: ${REGISTRY}/backend:${BACKEND_VERSION}     # REGISTRY=harbor.gamenuri.internal:8443/gamenuri
-```
+특정 커밋의 이미지는 `…/backend:sha-1a2b3c4` 처럼 받는다.
 
 ### 5-4. Swarm·배포 서버에서 (배포 담당)
 ```bash
 docker login harbor.gamenuri.internal:8443 -u 'robot$gamenuri+deploy' --password-stdin   # 시크릿 붙여넣고 Ctrl-D
-docker stack deploy -c stack.yml --with-registry-auth gamenuri
+cd deploy
+./deploy.sh sha-1a2b3c4                 # 이미지 7개가 모두 이 태그. 새 구성(mgr1~3)은 TARGET_V2=1 ./deploy.sh …
 ```
-`--with-registry-auth`가 없으면 워커 노드가 비공개 이미지를 못 받는다. 모든 노드에 §1 Linux 준비가 돼 있어야 한다.
+- 지금은 **사람이 매니저에서 직접 실행**한다 (CI 의 `deploy` job 은 꺼져 있음). 실제 VM 에서는 아직 실행해 보지 않았다.
+- `deploy.sh` 가 `--with-registry-auth` 를 붙인다(없으면 워커가 비공개 이미지를 못 받는다). 모든 노드에 §1 Linux 준비가 돼 있어야 한다.
+- 되돌릴 때는 이전 `sha-` 태그로 다시 실행한다.
 
 ### 5-5. 공식 이미지(mariadb, mongo 등)
 고치지 않으면 공식 이미지를 그대로 쓴다. Harbor에 미러할 때는 `gamenuri/mirror-<이름>:<원본 태그>` (예: `mirror-mariadb:10.11`). 미러는 한예찬이 올린다.

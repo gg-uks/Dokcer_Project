@@ -263,7 +263,7 @@ groups:
         labels: {severity: warning, service: devops}
         annotations:
           summary: "CI/CD 서버 {{ $labels.name }} 응답 없음"
-          description: "devops VM(192.168.56.10)의 Gitea · Harbor. 서비스는 그대로 돌지만 배포 · 이미지 pull 이 안 된다"
+          description: "devops VM(192.168.0.240)의 Gitea · Harbor. 서비스는 그대로 돌지만 배포 · 이미지 pull 이 안 된다"
 
       - alert: CertExpiringSoon
         expr: (probe_ssl_earliest_cert_expiry{job="blackbox-https"} - time()) / 86400 < 14

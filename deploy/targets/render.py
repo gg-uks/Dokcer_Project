@@ -25,7 +25,7 @@ NODES = {
     "data2": "192.168.56.160",
     "data3": "192.168.56.31",
     "mon1": "192.168.56.41",
-    "devops": "192.168.56.10",
+    "devops": "192.168.0.240",
     "backup": "192.168.56.20",
     "gw-a": "192.168.56.126",
     "gw-b": "192.168.56.254",
@@ -34,8 +34,8 @@ NODES = {
 VIPS = {"swarm": "192.168.0.243", "single": "192.168.0.244"}
 # devops VM 의 CI/CD — 바깥 확인(blackbox) 주소. 실제 포트 · 경로가 다르면 여기만 고친다
 DEVOPS_PROBES = {
-    "Gitea": "https://192.168.56.10:3000/api/healthz",
-    "Harbor": "https://192.168.56.10/api/v2.0/health",
+    "Gitea": "https://192.168.0.240:3000/api/healthz",
+    "Harbor": "https://192.168.0.240:8443/api/v2.0/health",
 }
 PIN = {
     "kafka1": "data1",

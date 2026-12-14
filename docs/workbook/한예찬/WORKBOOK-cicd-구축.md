@@ -215,10 +215,19 @@ git push origin backend/1.0.0
 러너는 이미지를 빌드할 때마다 devops VM 디스크를 쓴다. Harbor · Gitea 가 같은 디스크라 **꽉 차면 셋 다 멈춘다.**
 12/14 에는 정리하지 않은 CI 이미지가 350개 · 28GB 까지 쌓여 사용률이 94% 가 됐다.
 
+> **BuildKit 필수.** Ubuntu `docker.io` 에는 buildx 가 없어 `docker build` 가 구형 빌더로 돈다.
+> 구형 빌더는 Docker 29 의 containerd 저장소에서 캐시를 못 찾아 매번 새로 빌드하고(Python 이미지 15초 → 1~2분),
+> 태그 없는 중간 이미지를 남긴다. 러너 VM 에 한 번 설치한다:
+> ```bash
+> sudo apt install -y docker-buildx
+> docker buildx ls        # default * docker … running … BUILDKIT v0.26.x
+> ```
+> 빌드 로그 첫 줄이 `DEPRECATED: The legacy builder…` 이면 buildx 가 빠진 것이다.
+
 | 쌓이는 것 | 정리 | 언제 |
 |---|---|---|
 | CI 가 push 한 `sha-` 이미지 | 이미지마다 최신 3개만 남김 (`.gitea/ci/build-image.sh` 의 push) | 빌드할 때마다 |
-| 태그 없는 빌드 캐시 | 아래 타이머 | 매일 04:00 KST, **디스크 80% 이상일 때만** |
+| BuildKit 빌드 캐시 · 태그 없는 이미지 | 아래 타이머 | 매일 04:00 KST, **디스크 80% 이상일 때만** |
 | Harbor 저장소 | 보관 규칙 → GC (9장) | 수동 |
 
 캐시는 다음 빌드를 빠르게 하므로 여유가 있을 때는 지우지 않는다.
@@ -243,8 +252,10 @@ journalctl -u docker-cache-gc -n 20 --no-pager
 
 ### 12-3. 손으로 정리할 때
 ```bash
-docker image prune -f --filter "until=72h"     # 오래된 캐시만
-docker image prune                              # 태그 없는 것 전부 (다음 빌드가 한 번 느려진다)
+docker system df                                 # Build Cache 줄 = BuildKit 캐시
+docker builder prune -f --filter "until=72h"     # 오래된 빌드 캐시만
+docker image prune -f --filter "until=72h"       # 오래된 태그 없는 이미지만
+docker builder prune                             # 빌드 캐시 전부 (다음 빌드가 한 번 느려진다)
 ```
 - `docker image prune -a` 는 쓰지 않는다. CI 가 쓰는 기반 이미지까지 지워진다.
 - `docker volume prune` · `docker system prune --volumes` 는 쓰지 않는다. 컨테이너에 안 붙은 볼륨의 데이터가 지워진다.

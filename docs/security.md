@@ -167,6 +167,7 @@ DB 망 분리 · 암호화, privileged 없음, 관리 화면 쓰기 요청 내�
 | kafka-connect: jetty 9.4.57 | HIGH 2 · MEDIUM 2 · LOW 2 | Connect REST API 서버. 고친 버전 대부분이 Jetty 10/12 (큰 버전) | Kafka 4.x (Jetty 12). 그동안 8083 은 내부망만 (N-02) |
 | kafka-connect: plexus-utils 3.5.1 | HIGH 1 | 플러그인 버전 확인(maven-artifact)이 씀. 고친 버전 3.6.1/4.x | Kafka 4.x |
 | kafka-connect: opentelemetry-api 1.62.0 (ES 싱크 플러그인) | MEDIUM 1 | 플러그인 내부 의존성 | ES 싱크 플러그인 새 버전 나올 때 |
+| cAdvisor: github.com/docker/docker v28.3.3 | HIGH 2 · MEDIUM 2~3 | v28 이 이 모듈의 마지막(v29 부터 github.com/moby/moby). 남은 항목은 Docker 데몬(서버) 코드 취약점이고 cAdvisor 는 클라이언트 API 로 소켓을 읽기만 함. mon-net 전용 · 외부 포트 없음 | cAdvisor 가 moby/moby 로 옮긴 릴리스를 낼 때 |
 
 ## 8. 실제 구성과 설정이 어긋난 곳 (VM 구축 워크북 12/10~11 대조)
 

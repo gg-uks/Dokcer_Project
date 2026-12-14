@@ -82,8 +82,9 @@ def test_analyze_puts_logs_inside_data(monkeypatch: pytest.MonkeyPatch) -> None:
         "cat /run/secrets/mariadb_password",
         "키 파일 /home/kevin/.ssh/id_ed25519",
         "/etc/haproxy/certs/gamenuri.pem 확인",
-        "token=xoxb-1234-5678-abcdefghijkl",
-        "GEMINI 키 AIzaSyA1234567890abcdefghijklmnop",
+        # 가짜 값. 토큰 모양 문자열을 그대로 쓰면 CI 비밀 검사가 진짜로 오해하므로 실행 때 이어 붙인다
+        "token=" + "xo" + "xb-" + "1234-5678-" + "f" * 12,
+        "GEMINI 키 " + "AI" + "za" + "SyA" + "0" * 32,
         "password: hunter2",
     ],
 )

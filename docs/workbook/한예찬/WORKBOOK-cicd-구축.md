@@ -22,7 +22,7 @@ Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main
 
 ## 1. 준비물 확인
 
-- Harbor `gamenuri` 프로젝트와 로봇 `robot$gamenuri+ci`(push · pull) → Harbor 워크북 10장. **12/28 만료**라 연장해 둔다.
+- Harbor `gamenuri` 프로젝트와 로봇 `robot$gamenuri+ci`(push · pull) → Harbor 워크북 10장. **12/28 만료 — 연장하지 않기로 했다.** 만료 뒤에는 CI 의 Harbor push 가 실패하므로, 다시 쓸 때는 로봇을 새로 만들고 4장 Secrets 를 바꾼다.
 - Gitea 레포 `gamenuri/docker-project` 와 `main` 보호 → Gitea 워크북 6장
 - 내부 CA `/opt/ca/ca.crt`
 
@@ -51,8 +51,10 @@ curl https://harbor.gamenuri.internal:8443/api/v2.0/ping                        
 
 ### 3-1. 계정 · 실행 파일 (재구성)
 job 이 `git` · `node`(actions/checkout) · `docker` · `flock` 을 VM 에서 바로 쓴다.
+`docker build` 는 **BuildKit 필수**다 (`--provenance=false` 를 쓰므로 buildx 가 없으면 빌드가 실패한다, 12장).
 ```bash
-sudo apt-get install -y git nodejs
+sudo apt-get install -y git nodejs docker-buildx
+docker buildx ls                         # default * docker … running … BUILDKIT v0.26.x
 sudo useradd -r -m -d /opt/act_runner -s /bin/bash -G docker act_runner
 sudo curl -fsSL -o /usr/local/bin/act_runner https://dl.gitea.com/act_runner/0.2.11/act_runner-0.2.11-linux-amd64
 sudo chmod +x /usr/local/bin/act_runner
@@ -209,6 +211,9 @@ git push origin backend/1.0.0
 | main 과 릴리스의 결과가 다름 | 두 워크플로에 설정이 복사돼 있었음 | `.gitea/ci/` 스크립트 한 곳만 고친다 (적용됨) |
 | 워크플로 YAML 파싱 오류 | step 이름에 `: ` | 콜론을 뺀다 |
 | Windows 에서 `deploy/targets` 시험이 `cp949` 오류 | 인코딩 | `PYTHONUTF8=1` |
+| Python 이미지 빌드가 15초 → 1~2분, 로그 첫 줄 `DEPRECATED: The legacy builder…` (12/14) | VM 에 `docker-buildx` 가 없어 구형 빌더로 돎. Docker 29 containerd 저장소에서 캐시를 못 찾아 매번 새로 빌드 | `apt install docker-buildx` (12장). 다음 main 빌드부터 backend 1분 43초 → 16초 |
+| `build` 가 `unknown flag: --provenance` | buildx 가 빠짐 (구형 빌더) | 위와 같음 |
+| devops VM 디스크 94% (12/14) | ① push 한 이미지가 로컬에 계속 남음 ② 구형 빌더의 태그 없는 중간 이미지 ③ 옛 형식 태그(`main` · 40자리 sha) 152개는 자동 정리 대상이 아님 | ① push 때 최신 3개만 남김 ② BuildKit + 정리 타이머 (12장) ③ 한 번 손으로 지움 (아래) |
 
 ## 12. 러너 디스크 정리
 
@@ -257,6 +262,10 @@ docker builder prune -f --filter "until=72h"     # 오래된 빌드 캐시만
 docker image prune -f --filter "until=72h"       # 오래된 태그 없는 이미지만
 docker builder prune                             # 빌드 캐시 전부 (다음 빌드가 한 번 느려진다)
 ```
+- 옛 형식 태그(12/13 이전 `main` · 40자리 sha)는 자동 정리가 안 된다. 남아 있으면 한 번만 지운다:
+  ```bash
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep '/gamenuri/' | grep -E ':(main|[0-9a-f]{40})$' | xargs -r docker rmi
+  ```
 - `docker image prune -a` 는 쓰지 않는다. CI 가 쓰는 기반 이미지까지 지워진다.
 - `docker volume prune` · `docker system prune --volumes` 는 쓰지 않는다. 컨테이너에 안 붙은 볼륨의 데이터가 지워진다.
 - 기준(80% · 90% · 72시간)은 판단으로 정했다. 2~3주 journal 을 보고 조정한다 (`CACHE_GC_WARN` · `CACHE_GC_CRIT`).

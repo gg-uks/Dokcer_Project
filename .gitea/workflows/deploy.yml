@@ -191,31 +191,11 @@ jobs:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
-      - name: 이미지 빌드 (main 의 build 잡과 같은 인자)
-        run: |
-          set -eu
-          fail=0
-          for img in ${{ needs.changes.outputs.images }}; do
-            case "$img" in
-              backend)       F=python-service; BA="--build-arg SERVICE=backend" ;;
-              collector)     F=python-service; BA="--build-arg SERVICE=collector" ;;
-              refiner)       F=python-service; BA="--build-arg SERVICE=pipeline" ;;
-              ai-monitor)    F=python-service; BA="--build-arg SERVICE=ai-monitor" ;;
-              frontend)      F=frontend; BA="" ;;
-              kafka-connect) F=kafka-connect; BA="" ;;
-              ops-tools)     F=ops-tools; BA="" ;;
-              *) echo "알 수 없는 이미지: $img"; fail=1; continue ;;
-            esac
-            TAG=pr-check/$img:${{ github.run_id }}
-            echo "::group::build $img"
-            if docker build -f deploy/docker/$F.Dockerfile $BA \
-                 --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
-                 --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0 \
-                 -t "$TAG" .; then echo "OK   $img"; else echo "FAIL $img"; fail=1; fi
-            echo "::endgroup::"
-            docker rmi "$TAG" >/dev/null 2>&1 || true          # 러너 디스크에 쌓이지 않게 (레이어 캐시는 남는다)
-          done
-          exit $fail
+      - name: 이미지 빌드 (main 의 build 잡과 같은 인자 · .gitea/ci/build-image.sh)
+        env:
+          RUN_ID: ${{ github.run_id }}
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: bash .gitea/ci/build-image.sh check $IMAGES
 
   frontend-check:
     # PR 에서만: 프론트 컴파일 오류를 머지 전에 잡는다. (main push 는 build 잡의 이미지 빌드가 같은 일을 한다)
@@ -248,78 +228,32 @@ jobs:
         run: bash .gitea/ci/trivy-db.sh
 
   build:
+    # 빌드 · Trivy · push 의 내용과 베이스 이미지·Trivy 버전은 .gitea/ci/build-image.sh · images.sh 한 곳이다 (release.yml 의 태그 릴리스도 같이 씀).
+    # 여기에는 "언제 · 어떤 이미지를 돌릴지"만 둔다. 태그는 main 머지 = sha-<커밋 7자>.
     if: github.event_name == 'push'
     needs: [test, trivy-db]
     runs-on: self-hosted
+    env:
+      GIT_SHA: ${{ github.sha }}
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - { image: backend,       file: deploy/docker/python-service.Dockerfile, args: "SERVICE=backend" }
-          - { image: collector,     file: deploy/docker/python-service.Dockerfile, args: "SERVICE=collector" }
-          - { image: refiner,       file: deploy/docker/python-service.Dockerfile, args: "SERVICE=pipeline" }
-          - { image: ai-monitor,    file: deploy/docker/python-service.Dockerfile, args: "SERVICE=ai-monitor" }
-          - { image: frontend,      file: deploy/docker/frontend.Dockerfile,       args: "" }
-          - { image: kafka-connect, file: deploy/docker/kafka-connect.Dockerfile,  args: "" }
-          - { image: ops-tools,     file: deploy/docker/ops-tools.Dockerfile,      args: "" }
+        image: [backend, collector, refiner, ai-monitor, frontend, kafka-connect, ops-tools]   # 이름 → Dockerfile 매핑은 images.sh
     steps:
       - uses: actions/checkout@v4
-      - name: 태그 결정 (main 머지 = sha-<7자> · Git 태그 <이미지>/<X.Y.Z> = X.Y.Z + X.Y + X)
-        id: sel
-        # 태그 푸시는 이름이 맞는 이미지 하나만 빌드한다 (backend/1.0.0 → backend). 나머지 matrix 항목은 아래 단계를 건너뛴다.
-        # 번호는 사람이 Git 태그로 정하고, 이미지에 태그를 붙여 올리는 것은 CI 가 한다. (naming-convention 2장)
-        run: |
-          set -eu
-          SHA7=$(echo "${{ github.sha }}" | cut -c1-7)
-          TAGS="sha-$SHA7"; GO=true; VERSION=""
-          case "${{ github.ref }}" in
-            refs/tags/*)
-              T="${{ github.ref_name }}"; NAME="${T%%/*}"; VERSION="${T#*/}"
-              if [ "$NAME" != "${{ matrix.image }}" ]; then GO=false; fi
-              MAJOR="${VERSION%%.*}"; MINOR="${VERSION%.*}"
-              TAGS="$VERSION $MINOR $MAJOR sha-$SHA7" ;;
-          esac
-          echo "go=$GO" >> "$GITHUB_OUTPUT"
-          echo "sha7=$SHA7" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
-          echo "${{ matrix.image }}: go=$GO tags=$TAGS"
       - name: Harbor 로그인
-        if: steps.sel.outputs.go == 'true'
-        run: echo "${{ secrets.HARBOR_PASSWORD }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
+        env:
+          HARBOR_USER: ${{ secrets.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: bash .gitea/ci/build-image.sh login
       - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
-        if: steps.sel.outputs.go == 'true'
-        # --cache-from $IMG:main 은 뺐다: 러너에 남은 이전 :main 을 캐시로 복원하다 "failed to read diff archive" 로 실패
-        # (Docker 29 containerd 저장소 + 구형 빌더). 같은 데몬이라 로컬 레이어 캐시는 그대로 쓰인다.
-        run: |
-          IMG=$REGISTRY/gamenuri/${{ matrix.image }}
-          BA=""; [ -n "${{ matrix.args }}" ] && BA="--build-arg ${{ matrix.args }}"
-          TAG_ARGS=""; for t in ${{ steps.sel.outputs.tags }}; do TAG_ARGS="$TAG_ARGS -t $IMG:$t"; done
-          VER=${{ steps.sel.outputs.version }}
-          docker build -f ${{ matrix.file }} $BA \
-            --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
-            --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0 \
-            --label org.opencontainers.image.revision=${{ github.sha }} \
-            --label org.opencontainers.image.version="${VER:-sha-${{ steps.sel.outputs.sha7 }}}" \
-            --label org.opencontainers.image.title=${{ matrix.image }} \
-            $TAG_ARGS .
+        run: bash .gitea/ci/build-image.sh build ${{ matrix.image }}
       - name: Trivy report (HIGH/CRITICAL including unfixed)
-        if: steps.sel.outputs.go == 'true'
-        run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --cache-backend memory --skip-version-check --exit-code 0 --severity HIGH,CRITICAL \
-            $REGISTRY/gamenuri/${{ matrix.image }}:sha-${{ steps.sel.outputs.sha7 }}
+        run: bash .gitea/ci/build-image.sh trivy-report ${{ matrix.image }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
-        if: steps.sel.outputs.go == 'true'
-        run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --cache-backend memory --skip-version-check --exit-code 1 --severity CRITICAL --ignore-unfixed \
-            $REGISTRY/gamenuri/${{ matrix.image }}:sha-${{ steps.sel.outputs.sha7 }}
+        run: bash .gitea/ci/build-image.sh trivy-gate ${{ matrix.image }}
       - name: push
-        if: steps.sel.outputs.go == 'true'
-        # X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 여기서 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
-        run: |
-          for t in ${{ steps.sel.outputs.tags }}; do docker push $REGISTRY/gamenuri/${{ matrix.image }}:$t; done
+        run: bash .gitea/ci/build-image.sh push ${{ matrix.image }}
 
   deploy:
     # 배포 잠시 끔 (2026-12-08): swarm · app1 이 아직 없다. 준비되면 아래를 `github.event_name == 'push'` 로 되돌린다

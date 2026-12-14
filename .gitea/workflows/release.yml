@@ -23,59 +23,31 @@ jobs:
   release:
     needs: trivy-db
     runs-on: self-hosted
+    # 빌드 · Trivy · push 는 deploy.yml 의 main 빌드와 같은 .gitea/ci/build-image.sh 를 쓴다 (버전은 images.sh 한 곳).
+    env:
+      GIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
-      - name: 태그 해석 (<이미지>/<X.Y.Z> → 이미지 · Dockerfile · 태그 목록)
+      - name: 태그 해석 (<이미지>/<X.Y.Z> → 이미지 · 버전)
         id: sel
-        run: |
-          set -eu
-          T="${{ github.ref_name }}"; NAME="${T%%/*}"; VERSION="${T#*/}"
-          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "태그 모양이 <이미지>/X.Y.Z 가 아니다: $T"; exit 1; }
-          case "$NAME" in
-            backend)       F=python-service; BA="SERVICE=backend" ;;
-            collector)     F=python-service; BA="SERVICE=collector" ;;
-            refiner)       F=python-service; BA="SERVICE=pipeline" ;;
-            ai-monitor)    F=python-service; BA="SERVICE=ai-monitor" ;;
-            frontend)      F=frontend; BA="" ;;
-            kafka-connect) F=kafka-connect; BA="" ;;
-            ops-tools)     F=ops-tools; BA="" ;;
-            *) echo "알 수 없는 이미지: $NAME"; exit 1 ;;
-          esac
-          SHA7=$(echo "${{ github.sha }}" | cut -c1-7)
-          MAJOR="${VERSION%%.*}"; MINOR="${VERSION%.*}"
-          echo "image=$NAME" >> "$GITHUB_OUTPUT"
-          echo "file=deploy/docker/$F.Dockerfile" >> "$GITHUB_OUTPUT"
-          echo "args=$BA" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "sha7=$SHA7" >> "$GITHUB_OUTPUT"
-          echo "tags=$VERSION $MINOR $MAJOR sha-$SHA7" >> "$GITHUB_OUTPUT"
-          echo "$NAME: tags=$VERSION $MINOR $MAJOR sha-$SHA7"
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .gitea/ci/build-image.sh parse-tag
       - name: Harbor 로그인
-        run: echo "${{ secrets.HARBOR_PASSWORD }}" | docker login $REGISTRY -u '${{ secrets.HARBOR_USER }}' --password-stdin
-      - name: 빌드
-        run: |
-          IMG=$REGISTRY/gamenuri/${{ steps.sel.outputs.image }}
-          BA=""; [ -n "${{ steps.sel.outputs.args }}" ] && BA="--build-arg ${{ steps.sel.outputs.args }}"
-          TAG_ARGS=""; for t in ${{ steps.sel.outputs.tags }}; do TAG_ARGS="$TAG_ARGS -t $IMG:$t"; done
-          # 베이스 이미지 버전(PYTHON_IMAGE · KAFKA_IMAGE)은 deploy.yml 의 build 잡과 같아야 한다. 한쪽을 올리면 이쪽도 올릴 것.
-          docker build -f ${{ steps.sel.outputs.file }} $BA \
-            --build-arg PYTHON_IMAGE=$REGISTRY/dockerhub/library/python:3.12-slim \
-            --build-arg KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0 \
-            --label org.opencontainers.image.revision=${{ github.sha }} \
-            --label org.opencontainers.image.version=${{ steps.sel.outputs.version }} \
-            --label org.opencontainers.image.title=${{ steps.sel.outputs.image }} \
-            $TAG_ARGS .
+        env:
+          HARBOR_USER: ${{ secrets.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: bash .gitea/ci/build-image.sh login
+      - name: 빌드 (태그 X.Y.Z · X.Y · X · sha-<7자>)
+        env:
+          VERSION: ${{ steps.sel.outputs.version }}
+        run: bash .gitea/ci/build-image.sh build ${{ steps.sel.outputs.image }}
       - name: Trivy report (HIGH/CRITICAL including unfixed)
-        run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --cache-backend memory --skip-version-check --exit-code 0 --severity HIGH,CRITICAL \
-            $REGISTRY/gamenuri/${{ steps.sel.outputs.image }}:sha-${{ steps.sel.outputs.sha7 }}
+        run: bash .gitea/ci/build-image.sh trivy-report ${{ steps.sel.outputs.image }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · push 안 함)
-        run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-            $REGISTRY/dockerhub/aquasec/trivy:0.76.2 image --skip-db-update --skip-java-db-update --cache-backend memory --skip-version-check --exit-code 1 --severity CRITICAL --ignore-unfixed \
-            $REGISTRY/gamenuri/${{ steps.sel.outputs.image }}:sha-${{ steps.sel.outputs.sha7 }}
+        run: bash .gitea/ci/build-image.sh trivy-gate ${{ steps.sel.outputs.image }}
       - name: push
         # X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 여기서 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
-        run: |
-          for t in ${{ steps.sel.outputs.tags }}; do docker push $REGISTRY/gamenuri/${{ steps.sel.outputs.image }}:$t; done
+        env:
+          VERSION: ${{ steps.sel.outputs.version }}
+        run: bash .gitea/ci/build-image.sh push ${{ steps.sel.outputs.image }}

@@ -1,6 +1,7 @@
 # 결정 기록
 형식: `YYYY-MM-DD | 결정 | 이유`
 
+- 2026-12-14 | **CI 러너(devops VM)의 태그 없는 빌드 캐시는 디스크 80% 이상일 때만 정리한다.** 매일 04:00 KST 타이머가 72시간 지난 것을 지우고, 그래도 90% 이상이면 24시간 지난 것까지. 24시간 안의 캐시 · 볼륨 · 태그 있는 이미지는 자동으로 지우지 않는다 (`devops/maintenance/docker-cache-gc.sh`) | 캐시를 남겨야 빌드가 빠르지만, Harbor · Gitea 와 같은 디스크라 꽉 차면 함께 멈춘다 (12/14 94% 까지 참). 기준값은 2~3주 기록을 보고 조정
 - 2026-12-14 | **CI/CD 방향: main 머지마다 이미지 7개를 `sha-<7자>` 로 만들고, 배포는 당분간 사람이 매니저에서 `deploy/deploy.sh sha-…` 로 한다. 자동 배포(`deploy` job)는 수동 배포가 검증된 뒤 켠다.** 순서: ① 배포 설정(노드 IP · hosts · 매니저)을 실제 VM(192.168.0.240~249, mgr1~3)에 맞춤 → ② 수동 배포와 되돌리기 확인 → ③ 데이터 마운트 · 백업 복구 확인 → ④ 자동 배포. `X.Y.Z` 릴리스 태그는 당분간 기록용 | 지금 배포 설정이 실제 VM 과 달라 자동 배포를 바로 켤 수 없고, 배포가 `TAG` 하나로 7개를 받으므로 바뀐 이미지만 빌드하거나 이미지별 버전으로 배포하지 않는다
 - 2026-12-14 | 공식 이미지 17종 버전 올리기 (prometheus v3.17 · kafka 브로커 4.4 · valkey 8.1-alpine · ES/Kibana 8.19.26 등) | Trivy CRITICAL·HIGH·MEDIUM 감소 (scripts/security/scan_official.py 비교). 확인 기록 deploy/README.md
 - 2026-12-13 | 도커 보안 기준을 CIS Docker Benchmark · NIST SP 800-190 · OWASP 로 잡고, `docs/security.md` 통제 표(C·H·N·I·S·A·M)와 `scripts/security/stack_audit.py` 점수로 전후를 잰다 | "완벽" 을 말이 아니라 기준 대비 수치 · 예외 · 시험 기록으로 보이기 위함. 점수는 render.py 결과(실제 배포) 기준

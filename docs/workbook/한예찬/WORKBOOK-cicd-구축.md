@@ -210,6 +210,46 @@ git push origin backend/1.0.0
 | 워크플로 YAML 파싱 오류 | step 이름에 `: ` | 콜론을 뺀다 |
 | Windows 에서 `deploy/targets` 시험이 `cp949` 오류 | 인코딩 | `PYTHONUTF8=1` |
 
+## 12. 러너 디스크 정리
+
+러너는 이미지를 빌드할 때마다 devops VM 디스크를 쓴다. Harbor · Gitea 가 같은 디스크라 **꽉 차면 셋 다 멈춘다.**
+12/14 에는 정리하지 않은 CI 이미지가 350개 · 28GB 까지 쌓여 사용률이 94% 가 됐다.
+
+| 쌓이는 것 | 정리 | 언제 |
+|---|---|---|
+| CI 가 push 한 `sha-` 이미지 | 이미지마다 최신 3개만 남김 (`.gitea/ci/build-image.sh` 의 push) | 빌드할 때마다 |
+| 태그 없는 빌드 캐시 | 아래 타이머 | 매일 04:00 KST, **디스크 80% 이상일 때만** |
+| Harbor 저장소 | 보관 규칙 → GC (9장) | 수동 |
+
+캐시는 다음 빌드를 빠르게 하므로 여유가 있을 때는 지우지 않는다.
+80% 이상이면 72시간 지난 것, 그래도 90% 이상이면 24시간 지난 것까지 지운다. 그 뒤에도 90% 이상이면 타이머가 실패로 끝난다.
+
+### 12-1. 설치
+레포의 `devops/maintenance/` 세 파일을 devops VM 으로 옮긴 뒤:
+```bash
+sudo install -m 755 docker-cache-gc.sh /usr/local/sbin/docker-cache-gc
+sudo install -m 644 docker-cache-gc.service docker-cache-gc.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now docker-cache-gc.timer
+```
+
+### 12-2. 확인
+```bash
+systemctl list-timers docker-cache-gc.timer        # NEXT 가 다음 04:00
+sudo systemctl start docker-cache-gc.service        # 지금 한 번 (80% 미만이면 "정리하지 않음")
+journalctl -u docker-cache-gc -n 20 --no-pager
+```
+`systemctl status docker-cache-gc` 가 `failed` 이면 정리로도 부족한 것이다. `docker system df` 로 원인을 본다.
+
+### 12-3. 손으로 정리할 때
+```bash
+docker image prune -f --filter "until=72h"     # 오래된 캐시만
+docker image prune                              # 태그 없는 것 전부 (다음 빌드가 한 번 느려진다)
+```
+- `docker image prune -a` 는 쓰지 않는다. CI 가 쓰는 기반 이미지까지 지워진다.
+- `docker volume prune` · `docker system prune --volumes` 는 쓰지 않는다. 컨테이너에 안 붙은 볼륨의 데이터가 지워진다.
+- 기준(80% · 90% · 72시간)은 판단으로 정했다. 2~3주 journal 을 보고 조정한다 (`CACHE_GC_WARN` · `CACHE_GC_CRIT`).
+
 ## 부록 A. CI 가 쓰는 파일과 규칙
 
 | 파일 (`.gitea/ci/`) | 하는 일 |

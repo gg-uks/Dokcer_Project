@@ -26,14 +26,13 @@
    ```
    192.168.0.240 harbor.gamenuri.internal
    ```
-   (PC-A 안의 호스트 전용망에서 쓰는 한예찬 PC만 `192.168.56.10`)
 4. 브라우저를 다시 열고 `https://harbor.gamenuri.internal:8443` → **경고 없이** 열리면 OK.
 5. Docker Desktop을 쓰면 **Docker Desktop 재시작** (인증서를 시작할 때 읽는다).
 
 ### Linux (VM·노드)
 ```bash
 scp kevin@192.168.0.240:/opt/harbor/cert/harbor.crt .
-echo '192.168.0.240 harbor.gamenuri.internal' | sudo tee -a /etc/hosts      # PC-A 내부망 VM이면 192.168.56.10
+echo '192.168.0.240 harbor.gamenuri.internal' | sudo tee -a /etc/hosts
 sudo mkdir -p /etc/docker/certs.d/harbor.gamenuri.internal:8443
 sudo cp harbor.crt /etc/docker/certs.d/harbor.gamenuri.internal:8443/ca.crt
 sudo cp harbor.crt /usr/local/share/ca-certificates/harbor.gamenuri.internal.crt

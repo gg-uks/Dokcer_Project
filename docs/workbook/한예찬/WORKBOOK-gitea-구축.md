@@ -6,6 +6,8 @@ Harbor가 먼저 있는 devops VM(Docker·네트워크 설정 끝) 위에 얹는
 > 출처: `gitea-설치기록-2026-12-08.md`(실제 실행 기록), `devops/docker-compose.yml`·`devops/README.md`(레포의 원래 설계), 12/8 작업 대화.
 > 레포의 원래 설계(`git.gamenuri.store`, Let's Encrypt, named volume)에서 **이름·인증서·볼륨 경로를 바꿨다.** 이유는 0장 "왜 이렇게 했나".
 
+> **접속 주소 (2026-12-14)**: devops VM에는 `192.168.0.240`으로 붙는다. 구축 절차에 남은 `192.168.56.10`(호스트 전용 어댑터 · 인증서 SAN)은 12/8 당시 설정 기록이며, 12/14 확인 때는 응답하지 않았다.
+
 ---
 
 ## 0. 완성된 모습
@@ -36,7 +38,7 @@ Harbor가 먼저 있는 devops VM(Docker·네트워크 설정 끝) 위에 얹는
 | 어디서 | hosts에 적을 줄 |
 |---|---|
 | devops VM 자신 | `127.0.0.1 git.gamenuri.internal` |
-| 한예찬 PC(Windows, devops VM이 도는 PC) | `192.168.56.10 git.gamenuri.internal` (또는 `192.168.0.240`) |
+| 한예찬 PC(Windows, devops VM이 도는 PC) | `192.168.0.240 git.gamenuri.internal` |
 | 팀원 PC·강의실 LAN | `192.168.0.240 git.gamenuri.internal` |
 
 ---
@@ -183,10 +185,10 @@ unset GPW
 
 ## 5. 한예찬 PC(Windows)에서 접속 — **관리자 권한**
 
-1. WinSCP로 `kevin@192.168.56.10:/opt/ca/ca.crt` 를 PC로 받는다 (`ca.key`는 받지 않는다).
+1. WinSCP로 `kevin@192.168.0.240:/opt/ca/ca.crt` 를 PC로 받는다 (`ca.key`는 받지 않는다).
 2. 인증서 신뢰 등록 (클릭): `ca.crt` 더블클릭 → **인증서 설치** → **로컬 컴퓨터** → **모든 인증서를 다음 저장소에 저장 → 신뢰할 수 있는 루트 인증 기관** → 마침 → 보안 경고 **예**.
    - PowerShell로 하면: `Import-Certificate -FilePath "<경로>\ca.crt" -CertStoreLocation Cert:\LocalMachine\Root`
-3. hosts: 관리자 권한 메모장으로 `C:\Windows\System32\drivers\etc\hosts`를 열어 `192.168.56.10 git.gamenuri.internal` 추가.
+3. hosts: 관리자 권한 메모장으로 `C:\Windows\System32\drivers\etc\hosts`를 열어 `192.168.0.240 git.gamenuri.internal` 추가.
 4. 브라우저를 완전히 껐다 켜고 `https://git.gamenuri.internal:3000` 접속.
 
 **확인**: 경고 없이 열리고 `gitadmin`으로 로그인되면 대시보드(Gitea 1.22.6)가 보인다.
@@ -331,7 +333,7 @@ curl -sS -o /dev/null -w "%{http_code}\n" https://git.gamenuri.internal:3000/   
 |---|---|---|
 | `.env: Permission denied` (실제) | `/opt/gitea`를 `sudo mkdir`로 만들어 root 소유 | `sudo chown kevin:kevin /opt/gitea` |
 | 브라우저 `NET::ERR_CERT_AUTHORITY_INVALID` | `ca.crt`를 신뢰 저장소에 안 넣음, 또는 "자동 선택"으로 넣음 | **신뢰할 수 있는 루트 인증 기관**을 직접 선택. 브라우저 완전 재시작 |
-| `This site can't be reached` | hosts에 이름이 없음, 또는 LAN인데 `192.168.56.10`을 씀 | 팀원 PC는 `192.168.0.240` |
+| `This site can't be reached` | hosts에 이름이 없음, 또는 옛 주소 `192.168.56.10`이 남아 있음 | `192.168.0.240`으로 바꾼다 |
 | `x509: certificate is valid for ..., not ...` | SAN에 없는 이름·IP로 접속 | 부록 A로 재발급 |
 | git push가 거부됨 | `main` 보호 (정상) | 브랜치로 PR |
 | Gitea 첫 화면이 설치 화면 | `INSTALL_LOCK`을 안 줌 | `docker-compose.yml`에 추가 후 `docker compose up -d` |

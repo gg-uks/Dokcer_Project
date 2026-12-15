@@ -302,7 +302,7 @@ def render(mode):
             job.pop("dns_sd_configs", None)
             job.pop("relabel_configs", None)
             job["static_configs"] = [
-                {"targets": [d + "-svc:8000"], "labels": {"service": d}} for d in DOMAIN
+                {"targets": [d + "-svc:8000"], "labels": {"service": d, "env": "single"}} for d in DOMAIN
             ]
     prom_file = TARGET / ("prometheus-" + mode + ".generated.yml")
     out["configs"]["prometheus_yml"]["file"] = "./" + prom_file.name

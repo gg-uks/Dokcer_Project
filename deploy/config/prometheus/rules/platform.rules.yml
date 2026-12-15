@@ -40,8 +40,9 @@ groups:
           description: "docker service ps gamenuri_{{ $labels.service }}-svc --no-trunc. 다른 도메인 API 는 계속 동작한다 (장애 격리)"
 
       - alert: BackendDegraded
-        # env="dev" 대상(개발 VM, 서비스당 1개)은 빼고 본다 — 운영 대상엔 env 라벨이 없다
-        expr: sum by (service) (up{job="backend", env!="dev"}) < 2
+        # 서비스당 1개인 환경은 빼고 본다: env="dev"(개발 VM) · env="single"(node0, render.py 가 붙임). Swarm 대상엔 env 라벨이 없다
+        # (전부 다운은 BackendServiceDown 이 env 조건 없이 잡는다)
+        expr: sum by (service) (up{job="backend", env!~"dev|single"}) < 2
         for: 2m
         labels: {severity: warning}
         annotations:

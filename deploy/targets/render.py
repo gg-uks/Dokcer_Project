@@ -3,6 +3,7 @@
 
 import argparse
 import copy
+import os
 import re
 from pathlib import Path
 
@@ -18,6 +19,17 @@ NODE0 = "192.168.0.244"
 # node0 의 node_exporter 는 egress-net 게이트웨이(172.20.<egress 순번>.1)에만 연다 → LAN 에 9100 노출 안 됨.
 # Prometheus 컨테이너가 egress-net 에 있어 여기로 닿는다. 아래 networks 의 subnet · gateway 규칙과 같은 계산.
 NODE0_EXPORTER = f"172.20.{NAMES.index('egress')}.1"
+# Single 의 Slack 조치(재시작) — ai-monitor 는 Docker 소켓을 직접 갖지 않고 이 프록시를 거친다.
+# 지문(digest)으로 고정: 같은 태그로 다른 이미지가 들어오지 못하게. 바꿀 때는 Harbor 취약점 결과 확인 후
+SOCKET_PROXY_IMAGE = (
+    "${HUB}/wollomatic/socket-proxy:1"
+    "@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045"
+)
+# Slack 버튼으로 재시작해도 되는 서비스 (DB · Kafka 브로커 · 모니터링은 뺀다)
+ACTION_SERVICES_SINGLE = (
+    "user-svc", "game-svc", "price-svc", "review-svc", "event-svc",
+    "frontend", "frontend2", "refiner", "kafka-connect", "es-users-sync", "monstache",
+)
 NODES = {
     "mgr1": "192.168.0.241",
     "mgr2": "192.168.0.242",
@@ -232,6 +244,46 @@ def render(mode):
         services["frontend"]["ports"] = [NODE0 + ":8081:80"]
         services["frontend2"] = copy.deepcopy(services["frontend"])
         services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
+        # Slack 조치: ai-monitor ─(sock-net: 둘만, 인터넷 안 됨)─▶ socket-proxy ─▶ docker.sock(읽기 전용)
+        # 프록시가 통과시키는 것: 버전 · 컨테이너 목록/상세(읽기) · 컨테이너 재시작. 나머지는 거절.
+        # 어떤 서비스를 재시작할지는 ai-monitor 가 ACTION_SERVICES 로 다시 막는다.
+        out["networks"]["sock-net"] = {
+            "driver": "bridge",
+            "internal": True,
+            "ipam": {"config": [{"subnet": "172.20.9.0/24", "gateway": "172.20.9.1"}]},
+        }
+        try:
+            docker_gid = os.stat("/var/run/docker.sock").st_gid  # node0 의 docker 그룹 번호
+        except OSError:
+            docker_gid = 0  # 소켓이 없는 곳에서 render 만 할 때
+        api = r"^/(v1\.[0-9]+/)?"
+        services["socket-proxy"] = {
+            "image": SOCKET_PROXY_IMAGE,
+            "command": [
+                "-listenip=0.0.0.0",
+                "-allowfrom=ai-monitor",
+                f"-allowGET={api}(_ping|version|containers/json|containers/[a-zA-Z0-9_.-]+/json)$",
+                f"-allowHEAD={api}_ping$",
+                f"-allowPOST={api}containers/[a-zA-Z0-9_.-]+/restart$",
+            ],
+            "user": f"65534:{docker_gid}",
+            "read_only": True,
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "volumes": ["/var/run/docker.sock:/var/run/docker.sock:ro"],
+            "networks": ["sock-net"],
+            "mem_limit": "32m",
+            "restart": "unless-stopped",
+        }
+        add_net(services["ai-monitor"], "sock-net")
+        services["ai-monitor"]["environment"].update(
+            {
+                "ACTION_MODE": "compose",
+                "ACTION_COMPOSE_PROJECT": "gamenuri-compose",
+                "ACTION_SERVICES": ",".join(ACTION_SERVICES_SINGLE),
+                "DOCKER_HOST": "tcp://socket-proxy:2375",
+            }
+        )
         # 사용자 입구(HTTPS) — 사용자 → haproxy → frontend · frontend2. 설정은 haproxy.compose.cfg,
         # 인증서는 deploy/.tls/gamenuri.store.pem (git 제외). 같은 80 · 443 을 쓰는 VM 의 haproxy 는 먼저 멈춘다.
         services["haproxy"] = {

@@ -6,7 +6,7 @@ global:
 route:
   receiver: ai-monitor
   group_by: [alertname, severity]
-  group_wait: 30s
+  group_wait: 10s                              # 새 경보는 10초만 모아서 바로 보낸다
   group_interval: 5m
   repeat_interval: 4h
   routes:
@@ -38,6 +38,8 @@ inhibit_rules:                                 # 노드가 죽으면 그 노드 
     target_matchers: [alertname=~"KafkaUnderReplicatedPartitions|KafkaWritesBlocked"]
   - source_matchers: [alertname="ServiceDownSingle"]   # 컨테이너가 없으면 그 수집 대상 다운은 당연
     target_matchers: [alertname="TargetDown"]
+  - source_matchers: [alertname="FrontDown"]          # 프론트가 죽으면 그 뒤 /api 실패는 당연
+    target_matchers: [alertname="ApiRouteDown"]
 
 receivers:
   - name: heartbeat

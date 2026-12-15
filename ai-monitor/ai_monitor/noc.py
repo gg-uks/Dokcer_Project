@@ -148,6 +148,8 @@ ALERT_NODE = [
 
 QUERIES = {
     "entry": 'min(probe_success{job="blackbox-https"})',
+    "front": 'avg(probe_success{job="blackbox-front"})',  # 프론트 nginx 2대 중 살아 있는 비율
+    "router": 'avg(probe_success{job="blackbox-router"})',  # /api 를 백엔드로 넘기는 비율
     "mysql": "min(mysql_up)",
     "mongo": "min(mongodb_up)",
     "valkey": "min(redis_up)",
@@ -393,6 +395,13 @@ def _flow(d: diagnose.Diagnosis, m: dict) -> dict[str, dict]:
 
     if (v := _num(m["entry"])) is not None:
         put("entry", OK if v == 1 else CRIT, "HTTPS 정상" if v == 1 else "HTTPS 응답 없음")
+    for key, good, bad in (
+        ("front", "nginx 정상", "nginx 응답 없음"),
+        ("router", "/api 전달 정상", "/api 전달 안 됨"),
+    ):
+        if (v := _num(m[key]) if key in m else None) is not None:
+            st = OK if v == 1 else CRIT if v == 0 else WARN
+            put(key, st, good if st == OK else bad if st == CRIT else bad + " (일부)")
     if (v := _num(m["mysql"])) is not None:
         put("mariadb", OK if v == 1 else CRIT, "동작 중" if v == 1 else "응답 없음")
     if (v := _num(m["mongo"])) is not None:

@@ -148,5 +148,31 @@ class SingleEntryProbeTest(unittest.TestCase):
         job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
         self.assertEqual(len([t for c in job["static_configs"] for t in c["targets"]]), 2)
 
+
+class FrontProbeTest(unittest.TestCase):
+    """프론트 nginx(/nginx-health) · /api 전달(/api/health) 탐침 — 환경별 frontend 주소."""
+
+    def _targets(self, mode, name):
+        _, prom, _ = render(mode)
+        job = next(j for j in prom["scrape_configs"] if j["job_name"] == name)
+        return [t for c in job["static_configs"] for t in c["targets"]]
+
+    def test_compose_probes_node0_frontends(self):
+        self.assertEqual(
+            self._targets("compose", "blackbox-front"),
+            ["http://192.168.0.244:8081/nginx-health", "http://192.168.0.244:8082/nginx-health"],
+        )
+        self.assertEqual(
+            self._targets("compose", "blackbox-router"),
+            ["http://192.168.0.244:8081/api/health", "http://192.168.0.244:8082/api/health"],
+        )
+
+    def test_swarm_probes_app_nodes(self):
+        self.assertEqual(
+            self._targets("swarm", "blackbox-router"),
+            ["http://192.168.0.244:8080/api/health", "http://192.168.0.245:8080/api/health"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

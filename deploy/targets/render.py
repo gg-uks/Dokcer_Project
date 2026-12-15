@@ -292,6 +292,14 @@ def render(mode):
         if job["job_name"] == "blackbox-https":  # HAProxy 입구 — Swarm: v2 게이트웨이 2대, Single: node0 의 HAProxy
             gws = [NODE0] if compose else [NODES[g] for g in ("gw-a", "gw-b")]
             job["static_configs"] = [{"targets": ["https://" + ip + "/" for ip in gws]}]
+        if job["job_name"] in ("blackbox-front", "blackbox-router"):  # 프론트 nginx 2대
+            # Single: node0 의 frontend · frontend2 (8081 · 8082), Swarm: app 노드의 frontend (8080, host 모드)
+            path = "/nginx-health" if job["job_name"] == "blackbox-front" else "/api/health"
+            if compose:
+                fronts = [f"{NODE0}:{p}" for p in (8081, 8082)]
+            else:
+                fronts = [f"{NODES[n]}:8080" for n in ("app1", "app2")]
+            job["static_configs"] = [{"targets": ["http://" + a + path for a in fronts]}]
         if job["job_name"] == "blackbox-vip":  # 두 입구 다 보되, 이 환경의 입구만 own="true" (경보)
             own = "single" if compose else "swarm"
             job["static_configs"] = [

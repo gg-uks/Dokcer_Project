@@ -3,6 +3,7 @@
 Prometheus(cAdvisor)는 '안 보인 지 N초'를 기다려야 해서 경보까지 1분 가까이 걸린다.
 Docker 는 컨테이너가 멈추는 순간 die 이벤트를 준다 → 관제 화면 1~2초, Slack 수 초.
 
+  kill  → 관제 화면에 바로 '멈추는 중' (종료 신호를 보낸 순간 · Slack 은 아직 안 보냄)
   die   → GRACE_SEC 안에 같은 서비스의 start 가 없으면 '멈춤' (docker restart · 재시작 정책은 무시)
   oom   → 뒤따르는 die 의 사유를 '메모리 부족'으로
   start → '멈춤'이었으면 복구
@@ -20,11 +21,12 @@ import httpx
 
 from ai_monitor.config import get_settings
 
-GRACE_SEC = 3.0  # die 뒤 이 시간 안에 start 가 오면 재시작으로 보고 알리지 않는다
+GRACE_SEC = 1.0  # die 뒤 이 시간 안에 start 가 오면 재시작으로 보고 알리지 않는다
 HANDLED_SEC = (
     1800  # 이 시간 안에 이벤트로 알린 서비스는 Prometheus 경보(ServiceDownSingle)를 다시 안 보냄
 )
 
+stopping: dict[str, float] = {}  # 서비스 → 종료 신호를 받은 시각 (아직 안 멈춤)
 down: dict[
     str, dict
 ] = {}  # 서비스 → {"at": 멈춘 시각, "exit": 종료 코드, "oom": bool, "name": 컨테이너}
@@ -60,7 +62,7 @@ def parse(line: str, project: str) -> tuple[str, str, dict] | None:
         return None
     kind = ev.get("Action") or ev.get("status", "")
     attrs = (ev.get("Actor") or {}).get("Attributes") or {}
-    if kind not in ("die", "start", "oom"):
+    if kind not in ("kill", "die", "start", "oom"):
         return None
     if attrs.get("com.docker.compose.project") != project:
         return None
@@ -95,12 +97,16 @@ async def _confirm_down(svc: str, attrs: dict) -> None:
 
 async def handle(kind: str, svc: str, attrs: dict) -> None:
     stats["docker_events"] += 1
-    if kind == "oom":
+    if kind == "kill":
+        stopping.setdefault(svc, time.time())
+    elif kind == "oom":
         _oom[svc] = time.time()
     elif kind == "die":
+        stopping.pop(svc, None)
         if svc not in down and svc not in _pending:
             _pending[svc] = asyncio.create_task(_confirm_down(svc, attrs))
     elif kind == "start":
+        stopping.pop(svc, None)
         if task := _pending.pop(svc, None):
             task.cancel()  # 재시작(die → start)은 알리지 않는다
         if info := down.pop(svc, None):
@@ -116,7 +122,7 @@ async def loop() -> None:
     base = "http://" + s.docker_host.removeprefix("tcp://")
     filters = {
         "type": ["container"],
-        "event": ["die", "start", "oom"],
+        "event": ["kill", "die", "start", "oom"],
         "label": [f"com.docker.compose.project={project}"],
     }
     delay = 1.0

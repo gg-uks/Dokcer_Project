@@ -275,6 +275,11 @@ def render(mode):
             "mem_limit": "32m",
             "restart": "unless-stopped",
         }
+        # 컨테이너 안 PID 1 은 종료 신호(SIGTERM)를 무시한다 → docker stop · 배포마다 10초 기다렸다 강제 종료.
+        # 우리 Python 이미지는 작은 init 을 PID 1 로 두어 신호를 넘긴다 (멈추는 데 1초 안팎)
+        for svc in services.values():
+            if re.search(r"/gamenuri/(backend|refiner|ai-monitor|collector|ops-tools):", svc.get("image", "")):
+                svc["init"] = True
         add_net(services["ai-monitor"], "sock-net")
         services["ai-monitor"]["environment"].update(
             {

@@ -220,6 +220,12 @@ class SingleActionProxyTest(unittest.TestCase):
         for bad in ("mariadb", "mongo", "kafka1", "prometheus"):
             self.assertNotIn(bad, aim["environment"]["ACTION_SERVICES"].split(","))
 
+    def test_compose_python_images_use_init(self):
+        services = render("compose")[0]["services"]
+        for name in ("refiner", "ai-monitor", "price-svc"):
+            self.assertTrue(services[name].get("init"), name)  # 종료 신호가 PID 1 에서 무시되지 않게
+        self.assertNotIn("init", services["mariadb-pr"])  # 외부 이미지는 그대로
+
     def test_swarm_has_no_proxy(self):
         services = render("swarm")[0]["services"]
         self.assertNotIn("socket-proxy", services)

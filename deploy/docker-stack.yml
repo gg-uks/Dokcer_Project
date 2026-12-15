@@ -505,7 +505,7 @@ services:
       resources: { reservations: { memory: 256M }, limits: { memory: 384M } }
 
   elasticsearch:                               # ops · 별칭 elk (docs/network.md 이름 그대로)
-    image: ${REGISTRY}/gamenuri/elasticsearch:${ES_VERSION}
+    image: ${REGISTRY}/gamenuri/elasticsearch:${ES_VERSION}-wolfi
     hostname: elk
     networks:
       db-net: { aliases: [elk] }
@@ -536,7 +536,7 @@ services:
       resources: { reservations: { memory: 2560M }, limits: { memory: 3G } }
 
   kibana:                                      # ops · gw1 HAProxy 5601(HTTPS) 로만 공개
-    image: ${REGISTRY}/gamenuri/kibana:${ES_VERSION}
+    image: ${REGISTRY}/gamenuri/kibana:${ES_VERSION}-wolfi
     ports: [{ target: 5601, published: 5601, protocol: tcp, mode: ingress }]
     networks: [db-net]
     environment:

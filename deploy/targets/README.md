@@ -32,6 +32,7 @@ python -m unittest discover -s deploy/targets -p 'test_*.py'
 
 ## Compose (node0: 192.168.0.244 · app1 과 같은 IP — 둘 중 하나만 켠다)
 처음 확인(12/14): Ubuntu 26.04, Docker 29.10.1, Compose v5.8.1, 8 vCPU · 12GiB, `vm.max_map_count=262144`, Harbor 인증서 · hosts 등록됨.
+호스트 지표: `prometheus-node-exporter` 를 **egress-net 게이트웨이(172.20.5.1:9100)에만** 열어 설치한다 (LAN 에 9100 노출 안 함, Prometheus 대상도 render.py 가 같은 주소로 만든다). 설치 순서는 PR 본문 · 아래 런북.
 HAProxy(HTTPS 입구)는 아직 없다 → 우선 `http://192.168.0.244:8081` (frontend) 로 확인한다.
 실제로 띄운 기록 · 겪은 문제: `../../docs/workbook/한예찬/WORKBOOK-node0-배포.md`. 처음이면 내부 CA 등록(Gitea clone)과 `python3-venv` 설치가 먼저다.
 

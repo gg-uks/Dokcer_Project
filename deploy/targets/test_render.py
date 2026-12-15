@@ -114,5 +114,17 @@ class ImageTagTest(unittest.TestCase):
         )
 
 
+
+class Node0ExporterTest(unittest.TestCase):
+    """node0 node_exporter 는 egress-net 게이트웨이에만 연다 — Prometheus 대상이 그 주소와 같아야 한다."""
+
+    def test_compose_node_target_is_egress_gateway(self):
+        spec, prom, _ = render("compose")
+        gw = spec["networks"]["egress-net"]["ipam"]["config"][0]["gateway"]
+        node = next(j for j in prom["scrape_configs"] if j["job_name"] == "node")
+        targets = [t for c in node["static_configs"] for t in c["targets"]]
+        self.assertEqual(targets, [gw + ":9100"])
+        self.assertFalse(gw.startswith("192.168."), "node_exporter 를 LAN 주소에 열면 안 된다")
+
 if __name__ == "__main__":
     unittest.main()

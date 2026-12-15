@@ -15,6 +15,9 @@ NAMES = ("front", "back", "kafka", "db", "mon", "egress")
 # VM 주소: 강의실 LAN 192.168.0.240~249 (12/11 구성, docs/workbook/김준영/WORKBOOK-vm-구축.md)
 # node0 = Compose(Single) 전용. app1 과 IP 가 같아 둘 중 하나만 켠다
 NODE0 = "192.168.0.244"
+# node0 의 node_exporter 는 egress-net 게이트웨이(172.20.<egress 순번>.1)에만 연다 → LAN 에 9100 노출 안 됨.
+# Prometheus 컨테이너가 egress-net 에 있어 여기로 닿는다. 아래 networks 의 subnet · gateway 규칙과 같은 계산.
+NODE0_EXPORTER = f"172.20.{NAMES.index('egress')}.1"
 NODES = {
     "mgr1": "192.168.0.241",
     "mgr2": "192.168.0.242",
@@ -267,7 +270,7 @@ def render(mode):
     prom = yaml.safe_load((ROOT / "config/prometheus/prometheus.yml").read_text())
     for job in prom["scrape_configs"]:
         if job["job_name"] == "node":
-            hosts = {"node0": NODE0} if compose else NODES
+            hosts = {"node0": NODE0_EXPORTER} if compose else NODES
             job["static_configs"] = [
                 {"targets": [ip + ":9100"], "labels": {"instance": name}}
                 for name, ip in hosts.items()

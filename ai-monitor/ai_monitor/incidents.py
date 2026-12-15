@@ -150,6 +150,8 @@ ALERT_KO = {
     "ElasticsearchDown": "ES 다운",
     "ElasticsearchHeapHigh": "ES 힙 부족",
     "EntryDown": "사용자 입구 응답 없음",
+    "FrontDown": "프론트 nginx 응답 없음",
+    "ApiRouteDown": "/api 전달 실패",
     "ErrorLogSpike": "에러 로그 급증",
     "KafkaBrokerDown": "Kafka 브로커 다운",
     "KafkaConnectStatusStale": "Connect 상태 끊김",

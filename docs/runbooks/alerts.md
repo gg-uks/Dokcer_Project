@@ -118,6 +118,18 @@ docker service logs --tail 100 gamenuri_<서비스>
 - **조치**: HAProxy 재시작 · VIP 넘기기. 인증서 문제면 CertExpiring* 절차
 - **넘길 곳**: 한예찬 (HAProxy · 도메인)
 
+### FrontDown
+- **뜻**: 프론트 nginx(frontend 컨테이너)가 `/nginx-health` 에 응답 없음. 2대 중 1대면 HAProxy 가 다른 쪽으로 보내 사용자는 계속 들어오지만 여유가 없다. 2대 다면 EntryDown 도 같이 울린다
+- **확인**: Single: node0 `docker ps --filter name=frontend` · `curl -s http://192.168.0.244:8081/nginx-health` (8082 도) / Swarm: `docker service ps gamenuri_frontend` · 컨테이너 로그
+- **조치**: frontend 재시작 · 최근 배포 뒤라면 이전 버전으로 (`sudo gamenuri-auto-deploy frontend <이전 버전>`) · 8081/8082 를 막는 방화벽이 blackbox 대역(egress-net)까지 막지 않았는지
+- **넘길 곳**: 한예찬 (Frontend · HAProxy)
+
+### ApiRouteDown
+- **뜻**: 프론트 nginx 는 살아 있는데 `/api/health` 가 실패 — nginx 가 `/api` 요청을 백엔드로 못 넘긴다. 화면은 뜨지만 데이터가 안 나온다
+- **확인**: 같이 울린 경보부터 (BackendServiceDown 이면 백엔드 문제) · `curl -s http://192.168.0.244:8081/api/health` · frontend 로그의 `upstream` 오류 · nginx `/api/` 설정 (`deploy/config/nginx/default.conf`)
+- **조치**: 백엔드가 정상이면 frontend 재시작 (백엔드 주소를 다시 찾음) · nginx 설정을 최근에 바꿨으면 되돌림
+- **넘길 곳**: 한예찬 (nginx) · 김준영 (Backend)
+
 ### EntryVipDown
 - **뜻**: 사용자가 실제로 들어오는 **VIP**(Swarm `.243` · Single `.244`, keepalived)로 HTTPS 접속이 실패. gw 두 대 각각은 살아 있어도(EntryDown 없음) VIP 가 어느 쪽에도 안 붙었을 수 있다
 - **확인**: gw-a · gw-b 에서 `ip -br a | grep 192.168.0.24` (VIP 가 어디 있나) · keepalived 컨테이너 로그 · `curl -vk https://192.168.0.243 -H 'Host: gamenuri.store'`

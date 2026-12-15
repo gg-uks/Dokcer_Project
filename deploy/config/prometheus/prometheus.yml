@@ -68,6 +68,24 @@ scrape_configs:
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: "blackbox-exporter:9115" }
 
+  - job_name: blackbox-front                    # 프론트 nginx 가 살아 있나 (/nginx-health). render.py 가 환경별 주소로
+    metrics_path: /probe
+    params: { module: [http_any] }
+    static_configs: [{ targets: ["http://10.0.1.11:8080/nginx-health"] }]
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
+  - job_name: blackbox-router                   # 프론트 nginx 가 /api 를 백엔드로 넘기나 (/api/health)
+    metrics_path: /probe
+    params: { module: [http_any] }
+    static_configs: [{ targets: ["http://10.0.1.11:8080/api/health"] }]
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
   - job_name: blackbox-vip                      # 사용자가 실제로 들어오는 VIP (keepalived) — 두 환경 다 본다
     metrics_path: /probe
     params: { module: [https_gamenuri] }

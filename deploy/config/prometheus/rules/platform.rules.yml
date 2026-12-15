@@ -249,6 +249,22 @@ groups:
           summary: "사용자 입구 {{ $labels.instance }} 응답 없음 (HTTPS)"
           description: "게이트웨이 HAProxy · 인증서 · 뒤쪽 frontend 확인. 안에서는 멀쩡해도 사용자는 못 들어온다"
 
+      - alert: FrontDown
+        expr: probe_success{job="blackbox-front"} == 0
+        for: 1m
+        labels: {severity: warning, service: frontend}
+        annotations:
+          summary: "프론트 nginx {{ $labels.instance }} 응답 없음"
+          description: "frontend 컨테이너 · nginx 확인. 한 대만 죽으면 HAProxy 가 다른 쪽으로 보내지만 여유가 없다"
+
+      - alert: ApiRouteDown
+        expr: probe_success{job="blackbox-router"} == 0
+        for: 1m
+        labels: {severity: warning, service: frontend}
+        annotations:
+          summary: "프론트 {{ $labels.instance }} 가 /api 를 백엔드로 못 넘김"
+          description: "nginx 는 살아 있는데 /api 전달이 안 된다. nginx /api/ 설정 · 백엔드(BackendServiceDown) 확인"
+
       - alert: EntryVipDown
         # 사용자가 실제로 들어오는 VIP (keepalived). own="true" = 이 환경(Swarm .243 · Single .244)의 입구
         expr: probe_success{job="blackbox-vip", own="true"} == 0

@@ -268,6 +268,11 @@
     main { grid-template-columns: 1fr; grid-template-rows: auto; } .left { grid-row: auto; } .scene { min-height: 620px; } .bottom { grid-template-columns: 1fr; }
     header h1 { font-size: 20px; letter-spacing: .1em; }
   }
+  /* 정보 패널 표: 패널 너비 안에서만. 이름 칸만 줄바꿈, 나머지는 한 줄 */
+  .host.info { min-width: 0; overflow: hidden; }
+  .host.info table { width: 100%; }
+  .host.info td { white-space: nowrap; }
+  .host.info td:first-child { white-space: normal; word-break: keep-all; }
 </style>
 </head>
 <body data-level="ok">
@@ -961,7 +966,7 @@ function infoCards(d) {
     const bad = P.filter((p) => !p.ok && !other(p)).length;
     out.push(`<div class="host info ${bad ? 'bad' : ''}"><h4><span class="dotl" style="${bad ? 'background:var(--crit)' : ''}"></span>바깥에서 확인</h4>`
       + `<div class="role">사용자 · 개발자가 들어오는 주소를 HTTPS 로 직접 확인</div><table class="mini">`
-      + P.map((p) => `<tr><td>${esc(p.name)}${p.own === 'true' ? ' <span class="muted">(이 환경)</span>' : ''}</td>`
+      + P.filter((p) => p.ok || !other(p)).map((p) => `<tr><td>${esc(p.name)}${p.own === 'true' ? ' <span class="muted">(이 환경)</span>' : ''}</td>`
         + `<td class="${p.ok ? 'c-ok' : other(p) ? 'muted' : 'c-crit'}">${p.ok ? '정상' : other(p) ? '꺼짐 (다른 환경)' : '응답 없음'}</td><td>${p.ms == null ? '' : p.ms + 'ms'}</td>`
         + `<td class="${p.cert_days != null && p.cert_days < 14 ? 'c-warn' : 'muted'}">${p.cert_days == null ? '' : `인증서 ${p.cert_days}일`}</td></tr>`).join('')
       + '</table></div>');

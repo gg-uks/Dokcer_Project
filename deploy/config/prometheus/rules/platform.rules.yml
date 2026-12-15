@@ -122,7 +122,7 @@ groups:
         expr: increase(ai_monitor_ai_fail_total[1h]) > 3
         labels: {severity: warning}
         annotations:
-          summary: "AI 해석 실패가 1시간에 {{ $value }}번"
+          summary: "AI 해석 실패가 1시간에 {{ $value | printf \"%.0f\" }}번"
           description: "Gemini 키 · 모델 이름 · 무료 한도 확인. 경보 자체는 지표만 붙여서 계속 전달된다"
 
   # 데이터베이스 · 백업 · 노드 디스크 (07 데이터베이스 대시보드와 같은 지표)
@@ -339,6 +339,33 @@ groups:
         annotations:
           summary: "{{ $labels.service }} 실행 중 컨테이너가 {{ $value }}개 모자람"
           description: "docker service ps gamenuri_{{ $labels.service }} --no-trunc (노드 자원 · placement 제약 · 이미지 pull 실패)"
+
+      - alert: ServiceDownSingle             # Single(node0 compose): 서비스 컨테이너가 하나도 안 떠 있다
+        # cAdvisor 는 compose 라벨을 안 남겨서 컨테이너 이름(gamenuri-compose-<서비스>-1)에서 서비스를 뽑는다.
+        # Swarm 에만 있는 서비스는 뺀다 (test_render.py 가 목록이 맞는지 확인). Swarm 은 위 ServiceReplicasMissing.
+        expr: |
+          (
+            gamenuri:service_replicas_expected{service!~"portainer-agent|swarm-cronjob"} > 0
+            unless on (service)
+            count by (service) (label_replace(
+              time() - container_last_seen{name=~"gamenuri-compose-.+"} < 60,
+              "service", "$1", "name", "gamenuri-compose-(.+)-[0-9]+"))
+          )
+          and on () (count(time() - container_last_seen{name=~"gamenuri-compose-.+"} < 60) > 0)
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} 컨테이너가 떠 있지 않음 (Single)"
+          description: "node0: docker ps -a --filter name=gamenuri-compose-{{ $labels.service }} · docker logs 로 종료 이유 확인"
+
+      - alert: TargetDown                    # 지표 수집 대상(exporter · 탐침 · cAdvisor)이 응답 없음
+        # 따로 경보가 있는 것(node · backend · ai-monitor · kafka)은 뺀다. 수집기가 죽으면 그 DB 경보도 못 울린다
+        expr: up{job!~"node|backend|ai-monitor|kafka"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "수집 대상 {{ $labels.job }} ({{ $labels.instance }}) 응답 없음"
+          description: "이 대상이 주던 지표 · 경보가 멈춘다. 해당 exporter 컨테이너 상태와 로그 확인"
 
   # 감시 시스템 자체 감시 — 늘 울린다. Alertmanager 가 1분마다 ai-monitor /heartbeat 로 보내고,
   # 끊기면(Prometheus · Alertmanager 가 죽음) ai-monitor 가 Slack 에 직접 알린다. 관제 화면 집계에서는 뺀다.

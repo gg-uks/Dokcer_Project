@@ -152,6 +152,8 @@ ALERT_KO = {
     "EntryDown": "사용자 입구 응답 없음",
     "FrontDown": "프론트 nginx 응답 없음",
     "ApiRouteDown": "/api 전달 실패",
+    "ServiceDownSingle": "서비스 컨테이너 없음",
+    "TargetDown": "수집 대상 응답 없음",
     "ErrorLogSpike": "에러 로그 급증",
     "KafkaBrokerDown": "Kafka 브로커 다운",
     "KafkaConnectStatusStale": "Connect 상태 끊김",

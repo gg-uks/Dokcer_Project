@@ -142,6 +142,18 @@ docker service logs --tail 100 gamenuri_<서비스>
 - **조치**: 해당 compose 재시작. 확인 주소가 틀렸으면 `deploy/targets/render.py` 의 `DEVOPS_PROBES`
 - **넘길 곳**: 김준영 (인프라 · CI/CD)
 
+### ServiceDownSingle
+- **뜻**: Single(node0)에서 그 서비스 컨테이너가 하나도 안 떠 있다 (멈춤 · 재시작 반복 · 지워짐)
+- **확인**: node0 `docker ps -a --filter name=gamenuri-compose-<서비스>` · `docker logs --tail 50 <컨테이너>` (종료 이유)
+- **조치**: 원인을 본 뒤 `docker compose ... up -d --no-deps <서비스>` · 반복해서 죽으면 최근 배포 버전을 되돌림
+- **넘길 곳**: 그 서비스 담당 (CLAUDE.md 담당표)
+
+### TargetDown
+- **뜻**: Prometheus 가 지표를 가져오는 대상(exporter · 탐침 · cAdvisor)이 응답 없음 — 그 대상이 주던 지표와 경보가 멈춘다
+- **확인**: 경보의 job · instance → 해당 exporter 컨테이너 상태 · 로그 · 대상 DB 비밀번호가 바뀌지 않았는지
+- **조치**: exporter 재시작 · 연결 설정 확인
+- **넘길 곳**: 남현식 (모니터링)
+
 ### JobMissed
 - **뜻**: 정해진 때만 도는 작업(수집기 8 · backup · backend-alerts)이 예정 간격의 1.5배 + 15분이 지나도 안 돌았다. 간격은 `docker-stack.yml` 의 cron 에서 `gen_replicas.py` 가 계산
 - **확인**: 실행 담당 호스트(mgr1) `crontab -l` · `/opt/game-nuri/repo/deploy/targets/run-job.sh swarm <작업>` 을 손으로 한 번 · `docker service ps gamenuri_<작업>`

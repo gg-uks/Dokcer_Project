@@ -1,4 +1,4 @@
-# 겜누리 릴리스 — Git 태그 <이미지>/<X.Y.Z> 를 push 하면 그 이미지 하나만 빌드 · Trivy · Harbor push
+# 겜누리 릴리스 — Git 태그 <이미지>/<X.Y.Z> 를 push 하면 그 이미지 하나만 빌드 · Trivy · Harbor push → 자동 배포(deploy job)
 #   backend/1.0.0 → gamenuri/backend 에 1.0.0 · 1.0 · 1 · sha-<7자>  (번호는 사람이 Git 태그로 정한다. naming-convention 2장)
 #   이미지 이름: backend · collector · refiner · ai-monitor · frontend · kafka-connect · ops-tools · cadvisor · monstache
 #   (목록의 기준은 .gitea/ci/images.sh 의 image_spec. 첫 릴리스 1.0.0 = 26b4faa, 2026-12-15)
@@ -52,3 +52,31 @@ jobs:
         env:
           VERSION: ${{ steps.sel.outputs.version }}
         run: bash .gitea/ci/build-image.sh push ${{ steps.sel.outputs.image }}
+
+  deploy:
+    # 릴리스한 이미지 하나를 지금 켜져 있는 환경에 자동 배포한다 (실패하면 서버 스크립트가 이전 버전으로 되돌리고 빨간색).
+    #   어느 환경인지는 Gitea 저장소 변수로 고른다 (설정 → Actions → 변수). node0 과 Swarm 은 IP 가 같아 동시에 켜지 않는다.
+    #     DEPLOY_HOST : node0 이면 node0 주소, Swarm 이면 mgr1 주소. 비워 두면 배포하지 않는다 (Harbor 에 올리기까지만)
+    #     DEPLOY_USER : 그 서버의 SSH 계정
+    #   compose 인지 swarm 인지는 서버의 /etc/game-nuri/auto-deploy.env 가 정한다. 서버 쪽 내용: deploy/targets/auto-deploy.sh
+    #   시크릿: DEPLOY_SSH_KEY (배포 전용 키 — 서버에서 그 스크립트만 실행하도록 강제 명령이 걸려 있다) · DEPLOY_KNOWN_HOSTS
+    #   설치 · 설정 순서: docs/runbooks/auto-deploy.md
+    needs: release
+    if: vars.DEPLOY_HOST != ''
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 태그 해석
+        id: sel
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .gitea/ci/build-image.sh parse-tag
+      - name: 배포 (${{ vars.DEPLOY_HOST }})
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          IMAGE: ${{ steps.sel.outputs.image }}
+          VERSION: ${{ steps.sel.outputs.version }}
+        run: bash .gitea/ci/remote-deploy.sh

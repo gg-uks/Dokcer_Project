@@ -127,7 +127,7 @@ TARGET_V2=1 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 
 # 4) 일정: 초기화 · 데이터 복원이 끝난 뒤에만 targets/swarm.generated.cron 을 mgr1 crontab 에 (시간대 Asia/Seoul)
 ```
 
-- 지금은 **배포를 사람이 한다.** CI 의 `deploy` job 은 꺼 두었다 (`if: false`, `docs/decisions.md` 12-14). 수동 배포 · 되돌리기 · 백업 복구가 확인된 뒤 켠다.
+- **처음 배포 · 설정 변경은 사람이 한다** (위 명령). 이미지 버전만 바꾸는 배포는 릴리스 태그를 push 하면 CI 가 자동으로 한다 — `release.yml` 의 `deploy` job → 서버의 `gamenuri-auto-deploy` (`docs/runbooks/auto-deploy.md`). main 머지(`sha-`)는 배포하지 않는다.
 - **이미지별 태그**: 인자 태그가 기본값이고, 이미지마다 `<이미지>_TAG` 로 따로 줄 수 있다. 변수는 `BACKEND_TAG` · `COLLECTOR_TAG` · `REFINER_TAG` · `AI_MONITOR_TAG` · `FRONTEND_TAG` · `KAFKA_CONNECT_TAG` · `OPS_TOOLS_TAG` · `CADVISOR_TAG` · `MONSTACHE_TAG`.
   ```bash
   TARGET_V2=1 ./deploy.sh 1.0.0                      # 9개 모두 1.0.0

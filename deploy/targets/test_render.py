@@ -1,6 +1,10 @@
+import re
 import unittest
+from pathlib import Path
 
-from render import render
+from render import compose_image, render
+
+STACK = Path(__file__).resolve().parents[1] / "docker-stack.yml"
 
 
 class NetworkPolicyTest(unittest.TestCase):
@@ -54,6 +58,9 @@ class NetworkPolicyTest(unittest.TestCase):
                     self.assertEqual(
                         spec["networks"]["kafka-net"]["driver_opts"]["encrypted"], "true"
                     )
+                    # docker stack 은 ipam 의 gateway 를 거부한다 (additional property 'gateway')
+                    for net in spec["networks"].values():
+                        self.assertNotIn("gateway", net["ipam"]["config"][0])
                     self.assertEqual(
                         services["backup"]["deploy"]["placement"]["constraints"],
                         ["node.hostname == data3"],
@@ -64,6 +71,47 @@ class NetworkPolicyTest(unittest.TestCase):
                         services["loki"]["deploy"]["placement"]["constraints"],
                         ["node.hostname == mon1"],
                     )
+
+
+class ImageTagTest(unittest.TestCase):
+    IMAGES = [
+        "backend",
+        "collector",
+        "refiner",
+        "ai-monitor",
+        "frontend",
+        "kafka-connect",
+        "ops-tools",
+        "cadvisor",
+        "monstache",
+    ]
+
+    def test_required_messages_have_no_hyphen(self):
+        # docker stack(29.10)은 ${X:?…} 안내 문구 속 '-' 를
+        # 기본값 문법으로 읽어 이미지 태그를 깨뜨린다
+        text = STACK.read_text(encoding="utf-8")
+        bad = [m for m in re.findall(r"\$\{[A-Za-z_]+:\?([^}]*)\}", text) if "-" in m]
+        self.assertEqual(bad, [])
+
+    def test_per_image_tag(self):
+        for mode in ("compose", "swarm"):
+            services = render(mode)[0]["services"]
+            for name, svc in services.items():
+                m = re.search(r"/gamenuri/([a-z-]+):(.*)$", svc.get("image", ""))
+                if not m or m.group(1) in ("elasticsearch", "kibana"):
+                    continue
+                with self.subTest(mode=mode, service=name):
+                    self.assertIn(m.group(1), self.IMAGES)
+                    var = m.group(1).upper().replace("-", "_") + "_TAG"
+                    head = "${" + var + (":-${TAG:?" if mode == "compose" else ":?")
+                    self.assertTrue(m.group(2).startswith(head), m.group(2))
+
+    def test_compose_image(self):
+        self.assertEqual(
+            compose_image("r/gamenuri/backend:${BACKEND_TAG:?msg}"),
+            "r/gamenuri/backend:${BACKEND_TAG:-${TAG:?TAG 를 지정 (예 sha 7자 · 1.0.0). "
+            "이미지별로는 BACKEND_TAG=1.0.1 처럼}}",
+        )
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 
 import argparse
 import copy
+import re
 from pathlib import Path
 
 import yaml
@@ -88,6 +89,18 @@ EGRESS = {
 }
 
 
+# 이미지별 태그 변수 ${BACKEND_TAG:?…}
+#   → Compose 에서는 비어 있으면 TAG 를 쓰게 ${BACKEND_TAG:-${TAG:?…}}
+# docker compose 는 중첩 기본값을 읽지만 docker stack 은 못 읽는다.
+# Swarm 은 deploy.sh 가 변수를 채운다.
+IMAGE_TAG = re.compile(r"\$\{([A-Z_]+_TAG):\?[^}]*\}")
+TAG_REQUIRED = "${TAG:?TAG 를 지정 (예 sha 7자 · 1.0.0). 이미지별로는 BACKEND_TAG=1.0.1 처럼}"
+
+
+def compose_image(image):
+    return IMAGE_TAG.sub(lambda m: "${" + m.group(1) + ":-" + TAG_REQUIRED + "}", image)
+
+
 def add_net(service, name):
     networks = service.setdefault("networks", [])
     if name not in networks:
@@ -144,6 +157,8 @@ def render(mode):
             if compose:
                 svc["security_opt"] = ["no-new-privileges:true"]
         if compose:
+            if "image" in svc:
+                svc["image"] = compose_image(svc["image"])
             svc.pop("deploy", None)
             limits = dep.get("resources", {}).get("limits", {})
             if "memory" in limits:
@@ -195,10 +210,13 @@ def render(mode):
     for idx, name in enumerate(NAMES):
         key = name + "-net"
         subnet = f"172.20.{idx}.0/24" if compose else f"10.11.{idx}.0/24"
-        gateway = subnet.replace(".0/24", ".1")
+        ipam = {"subnet": subnet}
+        # docker stack(파일 형식 3.x)은 ipam 에 gateway 를 못 받는다. overlay 는 .1 을 알아서 쓴다
+        if compose:
+            ipam["gateway"] = subnet.replace(".0/24", ".1")
         net = {
             "driver": "bridge" if compose else "overlay",
-            "ipam": {"config": [{"subnet": subnet, "gateway": gateway}]},
+            "ipam": {"config": [ipam]},
         }
         if name in {"back", "kafka", "db", "mon"}:
             net["internal"] = True

@@ -122,12 +122,20 @@ docker push harbor.gamenuri.internal:8443/gamenuri/kibana:8.19.26-wolfi.1
 # 3) 매니저 mgr1 에서
 cd /opt/game-nuri/repo/deploy
 TARGET_V2=1 ./setup-swarm.sh          # 매니저 drain · app 라벨 · secret · .env
-TARGET_V2=1 ./deploy.sh <sha-7자>     # 스택 배포
+TARGET_V2=1 ./deploy.sh <태그>        # 스택 배포 (sha-<7자> 또는 1.0.0. 이미지별 태그는 아래)
 TARGET_V2=1 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 · 토픽 · 커넥터
 # 4) 일정: 초기화 · 데이터 복원이 끝난 뒤에만 targets/swarm.generated.cron 을 mgr1 crontab 에 (시간대 Asia/Seoul)
 ```
 
 - 지금은 **배포를 사람이 한다.** CI 의 `deploy` job 은 꺼 두었다 (`if: false`, `docs/decisions.md` 12-14). 수동 배포 · 되돌리기 · 백업 복구가 확인된 뒤 켠다.
+- **이미지별 태그**: 인자 태그가 기본값이고, 이미지마다 `<이미지>_TAG` 로 따로 줄 수 있다. 변수는 `BACKEND_TAG` · `COLLECTOR_TAG` · `REFINER_TAG` · `AI_MONITOR_TAG` · `FRONTEND_TAG` · `KAFKA_CONNECT_TAG` · `OPS_TOOLS_TAG` · `CADVISOR_TAG` · `MONSTACHE_TAG`.
+  ```bash
+  TARGET_V2=1 ./deploy.sh 1.0.0                      # 9개 모두 1.0.0
+  BACKEND_TAG=1.0.1 TARGET_V2=1 ./deploy.sh 1.0.0    # backend 만 1.0.1
+  BACKEND_TAG=1.0.0 TARGET_V2=1 ./deploy.sh 1.0.0    # backend 만 되돌리기
+  ```
+  우선순위는 명령줄 → `.env` 의 `<이미지>_TAG` → 인자 태그. `deploy.sh` 가 시작할 때 이미지마다 쓸 태그를 출력한다. 버전 번호 붙이는 법: `docs/runbooks/release-tags.md`
+  (`docker stack` 은 `${A:-${B}}` 같은 중첩 기본값을 못 읽어서 `deploy.sh` 가 변수를 채운다. 그래서 Swarm 은 반드시 `deploy.sh` 로 배포한다)
 - 발표까지는 수집 일정(4번)을 켜지 않는다 — 데이터는 백업 복원 + PC 수집분 replay 로 채운다 (`infra/backup/README.md` 8.9).
 
 ## 7. 운영 명령

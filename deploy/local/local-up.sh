@@ -11,6 +11,8 @@ cd "$(dirname "$0")/.."                       # deploy/
 ROOT=$(cd .. && pwd)
 STACK=local/docker-stack.local.yml; [[ "${LITE:-0}" == 1 ]] && STACK=local/docker-stack.local-lite.yml
 TAG=dev; REG=local
+# 배포 파일은 이미지마다 <이미지>_TAG 를 받는다 (deploy.sh 와 같이 비어 있으면 TAG). 로컬은 모두 dev
+for v in BACKEND COLLECTOR REFINER AI_MONITOR FRONTEND KAFKA_CONNECT OPS_TOOLS CADVISOR MONSTACHE; do export "${v}_TAG=${TAG}"; done
 step() { printf '\n\033[1;34m▶ %s\033[0m\n' "$*"; }
 
 step "0. 사전 확인"

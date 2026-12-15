@@ -113,7 +113,11 @@ Single(node0) 은 `targets/README.md` Compose 장과 `docs/workbook/한예찬/WO
 
 ```bash
 # 0) VM · swarm · devops 준비                  → docs/workbook/김준영/WORKBOOK-vm-구축.md, ../devops/README.md
-# 1) ES 이미지 (버전이 바뀔 때만)              → deploy/docker/elasticsearch.Dockerfile
+# 1) ES · Kibana 이미지 (버전이 바뀔 때만)
+docker build -f deploy/docker/elasticsearch.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26-wolfi .
+docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26-wolfi
+docker build -f deploy/docker/kibana.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/kibana:8.19.26-wolfi .
+docker push harbor.gamenuri.internal:8443/gamenuri/kibana:8.19.26-wolfi
 # 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/deploy.yml, 태그 sha-<7자>)
 # 3) 매니저 mgr1 에서
 cd /opt/game-nuri/repo/deploy

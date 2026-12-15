@@ -5,6 +5,8 @@
 #   사용: bash .gitea/ci/build-image.sh <명령> [인자]
 #     login                  Harbor 로그인 (HARBOR_USER · HARBOR_PASSWORD)
 #     build <이미지>         빌드. 태그: main 머지 = sha-<7자> · VERSION 이 있으면 X.Y.Z · X.Y · X · sha-<7자>
+#     promote <이미지>       릴리스용 (VERSION 필요): main 머지 때 Harbor 에 올린 sha-<7자> 를 받아 X.Y.Z · X.Y · X 태그만 붙인다
+#                            (다시 빌드하지 않음 → 검사한 이미지 = 배포하는 이미지). 그 sha- 가 없으면 build 로 대신한다
 #     trivy-report <이미지>  HIGH/CRITICAL 목록만 보여 준다 (실패시키지 않음)
 #     trivy-gate <이미지>    수정판이 있는 CRITICAL 이면 실패 (push 전에 막는다)
 #     push <이미지>          build 가 붙인 태그를 모두 push 하고, 러너에 남은 옛 sha- 태그를 지운다 (최신 3개는 남김)
@@ -63,6 +65,32 @@ cmd_build() {
     "${targs[@]}"
 }
 
+# 릴리스 = 승격. main 머지(ci.yml build 잡)가 이 커밋에서 이 이미지를 만들었으면 그것을 그대로 쓴다.
+# 없는 경우(이 커밋에서 이미지가 안 바뀜 · 태그를 main 머지 커밋이 아닌 곳에 붙임)에만 이 커밋에서 새로 빌드한다.
+# 라벨 revision 이 이 커밋 전체 해시와 같아야 승격한다 (7자 충돌 · 엉뚱한 이미지 방지).
+# 뒤의 trivy-gate 는 그대로 돈다: 머지 뒤 새로 알려진 취약점이 있을 수 있다. push 는 받은 이미지 그대로라 digest 가 같다.
+cmd_promote() {
+  local img=$1 ref src rev t; compute_tags
+  [ -n "${VERSION:-}" ] || die "promote 는 릴리스(VERSION=X.Y.Z)에서만 쓴다"
+  image_spec "$img" || die "알 수 없는 이미지: $img"
+  ref=$REGISTRY/gamenuri/$img; src=$ref:sha-$SHA7
+  if docker pull -q "$src" >/dev/null 2>&1; then
+    rev=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$src" 2>/dev/null || true)
+    if [ "$rev" = "$GIT_SHA" ]; then
+      for t in "${TAGS[@]}"; do [ "$ref:$t" = "$src" ] || docker tag "$src" "$ref:$t"; done
+      echo "승격: $img:sha-$SHA7 (main 머지 때 만들어 검사한 이미지) → ${TAGS[*]} — 다시 빌드하지 않음"
+      docker inspect -f '원본 digest: {{ index .RepoDigests 0 }}' "$src" || true
+      echo "promoted=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+      return 0
+    fi
+    echo "$src 는 있지만 다른 커밋($rev)의 이미지다 → 이 커밋에서 새로 빌드한다"
+  else
+    echo "$src 가 Harbor 에 없다 (이 커밋에서 $img 가 바뀌지 않았거나, 태그가 main 머지 커밋이 아닌 곳에 붙음) → 이 커밋에서 새로 빌드한다"
+  fi
+  echo "promoted=false" >> "${GITHUB_OUTPUT:-/dev/null}"
+  cmd_build "$img"
+}
+
 cmd_trivy_report() { local img=$1; compute_tags; trivy_run --exit-code 0 --severity HIGH,CRITICAL "$REGISTRY/gamenuri/$img:sha-$SHA7"; }
 cmd_trivy_gate()   { local img=$1; compute_tags; trivy_run --exit-code 1 --severity CRITICAL --ignore-unfixed "$REGISTRY/gamenuri/$img:sha-$SHA7"; }
 
@@ -110,10 +138,11 @@ cmd=${1:-}; [ $# -gt 0 ] && shift
 case "$cmd" in
   login) cmd_login ;;
   build) cmd_build "${1:?이미지 이름이 필요하다}" ;;
+  promote) cmd_promote "${1:?이미지 이름이 필요하다}" ;;
   trivy-report) cmd_trivy_report "${1:?이미지 이름이 필요하다}" ;;
   trivy-gate) cmd_trivy_gate "${1:?이미지 이름이 필요하다}" ;;
   push) cmd_push "${1:?이미지 이름이 필요하다}" ;;
   check) cmd_check "$@" ;;
   parse-tag) cmd_parse_tag ;;
-  *) die "사용: build-image.sh login|build|trivy-report|trivy-gate|push|check|parse-tag (인자 설명은 파일 맨 위)" ;;
+  *) die "사용: build-image.sh login|build|promote|trivy-report|trivy-gate|push|check|parse-tag (인자 설명은 파일 맨 위)" ;;
 esac

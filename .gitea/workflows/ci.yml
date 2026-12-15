@@ -5,7 +5,8 @@
 #               쉘/YAML/JSON 문법 · 바뀐 이미지의 빌드(push 없이)
 #   main push : 검사 → Trivy DB 받기·검증 → **이 머지로 바뀐 이미지만** 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:sha-<7자>)
 #               바뀐 이미지가 없으면(CI 설정 · 배포 설정만 바뀐 머지) 빌드하지 않는다 → 그 커밋의 sha- 태그는 없다
-#   매주 (schedule): 9개 전부 다시 빌드 — 오래 안 바뀐 이미지도 베이스 이미지 보안 패치를 받게 (main 최신 커밋의 sha- 를 덮어쓴다)
+#   매주 (schedule): 9개 전부 베이스 이미지를 새로 받아(--pull) 빌드 → Trivy. **push 하지 않는다** (sha- 는 Harbor 에서 불변이라 덮어쓸 수 없다).
+#               새 취약점을 알리고, 러너의 베이스 캐시를 새로 해서 다음 머지 빌드가 패치된 베이스를 쓰게 한다
 #   태그 push : release.yml 이 맡는다 (<이미지>/<X.Y.Z> → main 때 만든 sha- 이미지를 다시 빌드하지 않고 X.Y.Z 로 승격 → 자동 배포)
 #   "빌드는 한 번, 릴리스는 승격" (2026-12-15, docs/decisions.md): 검사한 이미지 = 배포하는 이미지
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD  (배포용 DEPLOY_* 는 release.yml)
@@ -13,7 +14,7 @@ name: ci
 on:
   pull_request:
   schedule:
-    - cron: '0 20 * * 0'       # 매주 월 05:00 KST — 9개 전부 다시 빌드 (secret-history 03:00 · zap 04:30 다음)
+    - cron: '0 20 * * 0'       # 매주 월 05:00 KST — 9개 전부 --pull 빌드 + Trivy, push 안 함 (secret-history 03:00 · zap 04:30 다음)
   push:
     branches: [main]
     # 아래 경로만 바뀐 머지는 main 에서 빌드하지 않는다 (이미지에 들어가지 않는 것들). PR 검사는 그대로 돈다.
@@ -80,7 +81,7 @@ jobs:
           if [ "$mode" = push ]; then
               # main push: 검사는 전부 돌고(위 기본값), 이미지는 이 머지로 내용이 바뀌는 것만 만든다.
               # 여기에 없는 파일(docs · .gitea/zap · deploy/config · deploy/targets …)만 바뀌면 im 이 비어 빌드하지 않는다.
-              # 새 COPY 경로를 Dockerfile 에 넣으면 여기에도 넣을 것 (놓쳐도 매주 전체 빌드가 따라잡는다).
+              # 새 COPY 경로를 Dockerfile 에 넣으면 여기에도 넣을 것 (놓치면 그 머지에서 sha- 가 안 생기고, 릴리스가 승격 대신 그 커밋에서 빌드한다).
               im=""
               while IFS= read -r f; do
                 case "$f" in
@@ -302,6 +303,8 @@ jobs:
         run: bash .gitea/ci/build-image.sh login
       - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
         if: steps.s.outputs.do == 'true'
+        env:
+          PULL: ${{ github.event_name == 'schedule' && '1' || '' }}
         run: bash .gitea/ci/build-image.sh build ${{ matrix.image }}
       - name: Trivy report (HIGH/CRITICAL including unfixed)
         if: steps.s.outputs.do == 'true'
@@ -309,8 +312,8 @@ jobs:
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
         if: steps.s.outputs.do == 'true'
         run: bash .gitea/ci/build-image.sh trivy-gate ${{ matrix.image }}
-      - name: push
-        if: steps.s.outputs.do == 'true'
+      - name: push (매주 빌드는 안 함 — sha- 는 Harbor 에서 불변)
+        if: steps.s.outputs.do == 'true' && github.event_name == 'push'
         run: bash .gitea/ci/build-image.sh push ${{ matrix.image }}
 
   # 배포는 여기서 하지 않는다: main 머지(sha-) 는 Harbor 까지. 서버 배포는 릴리스 태그 → release.yml 의 deploy job (docs/runbooks/auto-deploy.md)

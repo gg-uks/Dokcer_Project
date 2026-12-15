@@ -36,7 +36,7 @@
 |---|---|---|---|
 | **필수** | 상태 서비스 **디렉터리(바인드) 마운트** `/DATA/<서비스>` (3장) | G1 | 명령 한 줄 실수로 DB 가 통째로 사라지는 경로를 없앰. 볼륨 정의만 바꾸면 됨 |
 | **필수** | MariaDB **binlog 보관 기간** 설정 (4.3 첫 줄) | G3 | 안 하면 디스크가 언젠가 찬다. 설정 한 줄 |
-| **필수** | 백업 시각 **03:00 → 01:30** | G5 | 라벨 한 줄 |
+| **필수** | ~~백업 시각 **03:00 → 01:30**~~ **완료 12/15** (4.6) | G5 | 라벨 한 줄 |
 | **필수** | **GFS 단순형**: 일 7 + 주 4 (하드링크) (5장) | 오래된 시점 없음 | `backup.sh` 몇 줄. 7일 넘게 지나 발견한 오염도 되돌릴 수 있음 |
 | **필수** | **외부 USB 주 1회** + 암호화 (6장 ③-a) | G7 | 이미 미해결 10번으로 남아 있는 숙제. 두 PC 동시 손실 대비가 이것뿐 |
 | **필수** | 컨테이너 환경 **복구 시험 1회 (수동)** + RTO 실측 (7장 마지막 줄) | G9 | 복구된다는 근거가 VM 때 것뿐 |
@@ -313,6 +313,77 @@ Gitea 기능(저장소 **설정 → 저장소 → 미러 설정 → 푸시 미�
 | 코드 (브랜치 · 태그) | GitHub 미러 — 최신까지 |
 | 이슈 · PR · 리뷰 · Secrets · 보호 규칙 | `gitea dump` — 최대 24시간 전 |
 | 둘 다 | dump 복원 → **미러 끄기** → GitHub 로 최신화 → 미러 켜기 |
+
+## 4.6 node0 매일 백업 · node0 밖 사본 (devops 가 당겨 감, 12/15)
+
+backup VM 이 생기기 전까지 node0(Single · Compose) 백업의 "밖" 사본은 **devops VM** 에 둔다 (node0 과 다른 물리 PC).
+
+```
+01:30  node0 root crontab → infra/backup/node0-backup.sh
+         └ run-job.sh compose backup → /srv/gamenuri/backup/YYYY-MM-DD (7일) → 그룹 읽기 권한만 연다
+02:00  devops gamenuri-backup-pull.timer → pull-node0.sh
+         └ rsync (읽기 전용 rrsync) → /srv/backup/node0/YYYY-MM-DD → SHA256SUMS 확인 → 보관 정리
+```
+
+| 정한 것 | 이유 |
+|---|---|
+| **01:30** | 2.1 의 가장 조용한 구간. 03:00 은 `collector-igdb` 와 겹친다 (G5) |
+| **devops 가 당겨 온다 (pull)** | 키는 devops 만 갖고, node0 쪽 계정은 `rrsync -ro` 로 백업 폴더 **읽기만** 된다. node0 이 털려도 devops 사본은 못 지운다 (랜섬웨어 대비) |
+| **devops 디스크 부담 최소화** | 하루 약 255MB 를 한 번. `IOSchedulingClass=idle` · `Nice=19` · `--bwlimit=20m` → CI 빌드 · Harbor 와 겹치면 그쪽이 먼저. 02:00 은 push 가 없고 Harbor 정리(목 06:00 · 07:00) 와도 안 겹친다 |
+| **보관: 일 10개 + 일요일 것 28일** | GFS 의 일 · 주 (5장). node0 의 7일보다 길어야 지운 폴더를 다음 날 다시 받지 않는다. 약 14개 ≈ 3.5GB |
+| **복사본 검증** | 받은 뒤 `SHA256SUMS` 로 원본과 같은지 확인. 오늘 폴더가 없거나 체크섬이 틀리면 service 실패 (`systemctl --failed`) |
+| Windows PC 사본 | 하지 않음 (PC 는 꺼질 수 있고 node0 과 같은 PC 일 수 있다). 주간 외부 사본은 6장 |
+
+### 설치 — node0 (root, 한 번)
+
+```bash
+timedatectl | grep 'Time zone'                      # Asia/Seoul 이어야 cron 01:30 = KST
+sudo install -d -m 0750 /srv/gamenuri/backup
+sudo touch /srv/gamenuri/backup/.backup-store       # 표식이 없으면 backup.sh 가 실패한다
+# devops 가 접속할 읽기 전용 계정
+sudo groupadd --system backup-pull
+sudo useradd --system -g backup-pull -d /var/lib/backup-pull -m -s /bin/sh backup-pull
+sudo install -d -m 0700 -o backup-pull -g backup-pull /var/lib/backup-pull/.ssh
+#   아래 devops 3번에서 나온 공개키 한 줄을 <공개키> 자리에
+echo 'restrict,command="/usr/bin/rrsync -ro /srv/gamenuri/backup" <공개키>' \
+  | sudo tee /var/lib/backup-pull/.ssh/authorized_keys
+sudo chown backup-pull:backup-pull /var/lib/backup-pull/.ssh/authorized_keys
+sudo chmod 600 /var/lib/backup-pull/.ssh/authorized_keys
+# backup-store 를 호스트 폴더로 (render.py 12/15). 옛 이름 볼륨이 남아 있으면 compose 가 멈춘다
+cd ~/game-nuri && git pull && . .venv/bin/activate && python deploy/targets/render.py compose
+sudo docker volume ls | grep backup-store           # 있으면 안을 확인한 뒤 사람이 지운다
+# 손으로 한 번 → 되면 crontab
+sudo ~/game-nuri/infra/backup/node0-backup.sh
+sudo crontab -e
+#   30 1 * * * /home/kevin/game-nuri/infra/backup/node0-backup.sh >> /var/log/gamenuri-backup.log 2>&1
+```
+- 수집기 일정(`compose.generated.cron`)은 넣지 않는다 (8.9). **backup 한 줄만.**
+
+### 설치 — devops (root, 한 번)
+
+```bash
+# 1) 받는 계정 · 폴더
+sudo useradd --system -d /var/lib/gamenuri-backup -m -s /usr/sbin/nologin gamenuri-backup
+sudo install -d -m 0750 -o gamenuri-backup -g gamenuri-backup /srv/backup/node0
+# 2) node0 이름이 풀리는지 (안 되면 /etc/hosts 에 docs/network.md 의 node0 주소)
+getent hosts node0
+# 3) 키 — 공개키를 node0 authorized_keys 에
+sudo install -d -m 0700 -o gamenuri-backup -g gamenuri-backup /var/lib/gamenuri-backup/.ssh
+sudo -u gamenuri-backup ssh-keygen -t ed25519 -N '' -C gamenuri-backup@devops -f /var/lib/gamenuri-backup/.ssh/id_ed25519
+sudo cat /var/lib/gamenuri-backup/.ssh/id_ed25519.pub
+# 4) 접속 확인 (호스트 키 등록) — 날짜 폴더 목록이 나오면 된다. 쓰기 · 다른 경로는 rrsync 가 막는다
+sudo -u gamenuri-backup rsync -e 'ssh -o StrictHostKeyChecking=accept-new' backup-pull@node0:/
+# 5) 설치 · 켜기
+sudo install -m 0755 infra/backup/devops/pull-node0.sh /usr/local/bin/gamenuri-backup-pull
+sudo cp infra/backup/devops/gamenuri-backup-pull.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now gamenuri-backup-pull.timer
+sudo systemctl start gamenuri-backup-pull.service && journalctl -u gamenuri-backup-pull -n 20
+systemctl list-timers gamenuri-backup-pull.timer
+```
+
+### 확인 · 복구에 쓰기
+- 매일: `journalctl -u gamenuri-backup-pull -n 5` 에 `pull ok <날짜>`. node0 은 `/var/log/gamenuri-backup.log`.
+- node0 을 잃었을 때: devops `/srv/backup/node0/<날짜>/` 를 새 노드로 복사 → `deploy/restore.sh --live` (`docs/runbooks/backup-restore.md`).
 
 ---
 

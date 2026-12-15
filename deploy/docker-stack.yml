@@ -586,7 +586,7 @@ services:
       replicas: 1
       placement: { constraints: [node.labels.tier == data] }
 
-  backup:                                      # 매일 03:00 KST · Replica/Secondary 에서 덤프 → backup VM(NFS)
+  backup:                                      # 매일 01:30 KST(수집이 쉬는 시간) · Replica/Secondary 에서 덤프 → backup VM
     image: ${REGISTRY}/gamenuri/ops-tools:${OPS_TOOLS_TAG:?OPS_TOOLS_TAG 또는 TAG 를 지정 (예 sha 7자 · 1.0.0). deploy.sh 가 채운다}
     command: ["backup"]
     networks: [db-net, mon-net]
@@ -604,7 +604,7 @@ services:
     deploy:
       <<: *job
       placement: { constraints: [node.labels.tier == data] }
-      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 3 * * *", "swarm.cronjob.skip-running=true"]
+      labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=30 1 * * *", "swarm.cronjob.skip-running=true"]
 
   # =================================================================
   #  모니터링 · AI 모니터링  (mon-net · ops)

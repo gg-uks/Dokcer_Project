@@ -53,16 +53,38 @@ jobs:
           VERSION: ${{ steps.sel.outputs.version }}
         run: bash .gitea/ci/build-image.sh push ${{ steps.sel.outputs.image }}
 
+  target:
+    # 지금 켜져 있는 환경(node0 · Swarm)을 고른다 — 각 환경 frontend 의 /nginx-health 에 물어 응답하는 쪽 (.gitea/ci/detect-env.sh)
+    #   환경을 바꿔도 변수를 고칠 필요가 없다. Gitea 저장소 변수(설정 → Actions → 변수)는 처음에 한 번만 넣는다:
+    #     node0 : DEPLOY_HOST · DEPLOY_USER · ZAP_TARGET          Swarm : SWARM_DEPLOY_HOST · SWARM_DEPLOY_USER · SWARM_ZAP_TARGET
+    #   둘 다 응답하지 않으면 배포 · ZAP 을 건너뛴다 (Harbor 에 올리기까지만).
+    needs: release
+    runs-on: self-hosted
+    outputs:
+      env: ${{ steps.t.outputs.env }}
+      deploy_host: ${{ steps.t.outputs.deploy_host }}
+      deploy_user: ${{ steps.t.outputs.deploy_user }}
+      zap_target: ${{ steps.t.outputs.zap_target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 켜져 있는 환경 찾기
+        id: t
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          ZAP_TARGET: ${{ vars.ZAP_TARGET }}
+          SWARM_DEPLOY_HOST: ${{ vars.SWARM_DEPLOY_HOST }}
+          SWARM_DEPLOY_USER: ${{ vars.SWARM_DEPLOY_USER }}
+          SWARM_ZAP_TARGET: ${{ vars.SWARM_ZAP_TARGET }}
+        run: bash .gitea/ci/detect-env.sh
+
   deploy:
-    # 릴리스한 이미지 하나를 지금 켜져 있는 환경에 자동 배포한다 (실패하면 서버 스크립트가 이전 버전으로 되돌리고 빨간색).
-    #   어느 환경인지는 Gitea 저장소 변수로 고른다 (설정 → Actions → 변수). node0 과 Swarm 은 IP 가 같아 동시에 켜지 않는다.
-    #     DEPLOY_HOST : node0 이면 node0 주소, Swarm 이면 mgr1 주소. 비워 두면 배포하지 않는다 (Harbor 에 올리기까지만)
-    #     DEPLOY_USER : 그 서버의 SSH 계정
+    # 릴리스한 이미지 하나를 켜져 있는 환경에 자동 배포한다 (실패하면 서버 스크립트가 이전 버전으로 되돌리고 빨간색).
     #   compose 인지 swarm 인지는 서버의 /etc/game-nuri/auto-deploy.env 가 정한다. 서버 쪽 내용: deploy/targets/auto-deploy.sh
     #   시크릿: DEPLOY_SSH_KEY (배포 전용 키 — 서버에서 그 스크립트만 실행하도록 강제 명령이 걸려 있다) · DEPLOY_KNOWN_HOSTS
     #   설치 · 설정 순서: docs/runbooks/auto-deploy.md
-    needs: release
-    if: vars.DEPLOY_HOST != ''
+    needs: [release, target]
+    if: needs.target.outputs.env != 'none'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
@@ -71,12 +93,31 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
         run: bash .gitea/ci/build-image.sh parse-tag
-      - name: 배포 (${{ vars.DEPLOY_HOST }})
+      - name: 배포 (${{ needs.target.outputs.env }} · ${{ needs.target.outputs.deploy_host }})
         env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_HOST: ${{ needs.target.outputs.deploy_host }}
+          DEPLOY_USER: ${{ needs.target.outputs.deploy_user }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           IMAGE: ${{ steps.sel.outputs.image }}
           VERSION: ${{ steps.sel.outputs.version }}
         run: bash .gitea/ci/remote-deploy.sh
+
+  zap:
+    # 자동 배포가 끝난 환경을 OWASP ZAP baseline 으로 검사한다 (공격 요청 없음). 매일 새벽 검사는 zap.yml. 읽는 법: docs/runbooks/zap.md
+    needs: [target, deploy]
+    if: needs.target.outputs.zap_target != ''
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZAP baseline (${{ needs.target.outputs.zap_target }})
+        env:
+          ZAP_TARGET: ${{ needs.target.outputs.zap_target }}
+        run: bash .gitea/ci/zap-baseline.sh
+      - name: 보고서 올리기 (Artifacts → zap-report)
+        if: always()
+        continue-on-error: true      # Gitea 1.22 는 upload-artifact v3 까지만 된다. 실패해도 검사 결과는 위 로그에 있다
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-report
+          path: zap-report/

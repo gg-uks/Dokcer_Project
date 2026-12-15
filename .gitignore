@@ -51,3 +51,6 @@ CLAUDE.local.md
 
 # Compose host-backed secrets (never commit)
 .secrets-compose/
+
+# CI 의 OWASP ZAP 보고서 (.gitea/ci/zap-baseline.sh)
+zap-report/

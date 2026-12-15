@@ -60,7 +60,7 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
 - Trivy 스캔은 **수정판이 있는 CRITICAL** 이 있으면 push 전에 멈춥니다 (HIGH 는 보고만 하고 멈추지 않습니다). 새 취약점이 생기면 이미지가 어느 날 갑자기 막힐 수 있습니다.
 - 릴리스 실행은 `test` 잡을 돌리지 않습니다. 태그는 main 에서 이미 검사를 통과한 커밋에 붙이세요.
 - 태그는 `release.yml` 이 들어 있는 커밋(main 의 `577f100` 이후) 이후의 커밋에만 쓸 수 있습니다.
-- 릴리스가 성공하면 **켜져 있는 환경(node0 또는 Swarm)에 그 이미지가 자동 배포**됩니다. Gitea 변수 `DEPLOY_HOST` 가 비어 있으면 Harbor 에 올리기까지만 합니다. 설정 · 되돌리기: `docs/runbooks/auto-deploy.md`
+- 릴리스가 성공하면 **켜져 있는 환경(node0 또는 Swarm)에 그 이미지가 자동 배포**됩니다. 켜져 있는 환경이 없으면 Harbor 에 올리기까지만 합니다. 설정 · 되돌리기: `docs/runbooks/auto-deploy.md`. 배포 뒤에는 OWASP ZAP 이 화면을 검사합니다 (`docs/runbooks/zap.md`).
 
 ## 버전으로 배포하기
 

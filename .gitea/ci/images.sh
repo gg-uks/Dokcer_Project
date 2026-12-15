@@ -9,6 +9,7 @@ GO_IMAGE=$REGISTRY/dockerhub/library/golang:1.27-alpine
 ALPINE_IMAGE=$REGISTRY/dockerhub/library/alpine:3.24
 KAFKA_IMAGE=$REGISTRY/dockerhub/apache/kafka:4.4.0
 TRIVY_IMAGE=$REGISTRY/dockerhub/aquasec/trivy:0.76.2
+ZAP_IMAGE=$REGISTRY/dockerhub/zaproxy/zap-stable:2.17.1      # 웹 동적 검사 (zap-baseline.sh). 약 1.1GB
 
 ALL_IMAGES="backend collector refiner ai-monitor frontend kafka-connect ops-tools cadvisor monstache"
 

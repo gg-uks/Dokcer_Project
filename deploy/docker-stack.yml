@@ -280,7 +280,8 @@ services:
       replicas: 1                              # 상태 파일을 task 끼리 나눌 수 없어 1개 (12/14, 전엔 2)
       placement: *float
       restart_policy: { condition: any, delay: 10s }
-      resources: { reservations: { memory: 128M }, limits: { memory: 384M } }
+      # 실측 30MiB (12/15 node0, replay 뒤). data3 에서 kafka3 · mariadb-re · mongo-se2 와 같이 돌아 한계를 줄였다
+      resources: { reservations: { memory: 128M }, limits: { memory: 256M } }
 
   kafka-connect:                               # DB 에 가격·게임 데이터를 쓰는 유일한 경로
     image: ${REGISTRY}/gamenuri/kafka-connect:${TAG:?TAG 를 sha-7자 로 지정 (예 sha-1a2b3c4)}

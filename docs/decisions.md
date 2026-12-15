@@ -1,7 +1,7 @@
 # 결정 기록
 형식: `YYYY-MM-DD | 결정 | 이유`
 
-- 2026-12-15 | **Swarm 에서 정제기를 app2 → data3 에 고정하고, 매일 백업이 정제기 상태 파일 · 스냅샷 시각(`SNAPSHOT_AT`) · `SHA256SUMS` 를 덤프와 같은 폴더에 남긴다** | 상태 볼륨은 노드 로컬이라 backup(data3)과 같은 노드여야 읽힌다. 복구가 폴더 하나로 끝나고, replay `--since` 를 기록에서 바로 쓴다. 정제기는 가볍다 (메모리 상한 384M)
+- 2026-12-15 | **Swarm 에서 정제기를 app2 → data3 에 고정하고, 매일 백업이 정제기 상태 파일 · 스냅샷 시각(`SNAPSHOT_AT`) · `SHA256SUMS` 를 덤프와 같은 폴더에 남긴다** | 상태 볼륨은 노드 로컬이라 backup(data3)과 같은 노드여야 읽힌다. 복구가 폴더 하나로 끝나고, replay `--since` 를 기록에서 바로 쓴다. 정제기는 가볍다 (실측 30MiB, 상한 384M → 256M 으로 낮춰 data3 한계 합 3.81GB)
 - 2026-12-15 | **발표까지 수집은 PC 임시 수집기 한 곳에서만 하고, node0 · Swarm 은 백업 복원 + replay 로 채운다.** 환경 안의 수집기 일정(cron · swarm-cronjob)은 켜지 않는다 (`infra/backup/README.md` 8.9) | 두 환경을 모두 시연해야 하는데 같은 IP(.244)라 동시에 못 켠다. 환경마다 수집하면 빈 구간 · 이중 수집 · 옛 값 덮어쓰기가 생긴다
 - 2026-12-14 | **정제기(refiner)는 1개로 운영하고 상태 파일을 `refiner-state` 볼륨에 둔다** (Swarm 은 app2 고정, Compose 는 node0 한 대) | 지난 가격 · 게임 ID 대응표가 파일 상태라 여러 개가 나눠 처리하면 서로 모르는 가격을 "바뀜"으로 보고 `price_history` 가 중복된다. 처리량은 1개로 충분 (replay 265,916건을 약 1%/분)
 - 2026-12-14 | **마이그레이션 최종 replay 에서 동접자(`player_count`)는 뺀다** (`--exclude-kind player_count`) | Backend 는 최신값만 쓰고(`backend/app/services/cards.py`), 동접 이력을 쓰던 분석 A3 는 더 쓰지 않는다. 빠지는 구간은 12-07 05:50 ~ 새 수집 시작

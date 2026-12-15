@@ -503,7 +503,7 @@ node0(Compose)와 Swarm 을 **둘 다 시연**한다. node0 와 app1 은 같은 
 PC 수집기 (환경과 무관, 항상 켜 둠) ──zip──▶ replay.py ──▶ 켜진 환경의 Kafka raw.* → 정제기 → DB
 ```
 - 수집기는 어느 환경이 켜져 있는지 모른다. 파일로만 남긴다.
-- 환경의 수집기 일정(node0 `compose.generated.cron`, Swarm `swarm-cronjob`)은 **켜지 않는다.** 켜면 PC 와 같은 회차를 두 번 받고,
+- 환경의 수집기 일정(node0 `compose.generated.cron`, Swarm `swarm.generated.cron` — 둘 다 호스트 crontab 에 손으로 설치해야 돈다)은 **설치하지 않는다.** 켜면 PC 와 같은 회차를 두 번 받고,
   나중에 PC zip 을 replay 하면 옛 값이 `prices_current` 의 최신 값을 덮는다.
 - 시연에서 "정해진 시각에 수집" 은 일정 설정을 보여 주고 수집 job 을 손으로 한 번 실행해 보인다
   (가격이 같으면 정제기가 `price_history` 를 쌓지 않으므로 한 번 더 수집해도 괜찮다).

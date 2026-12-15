@@ -1,6 +1,9 @@
 # deploy — 겜누리 Docker Swarm 배포
 
-VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다. 코드는 그대로다 — 서비스 이름을 `docs/network.md` 호스트 이름(`mariadb-pr`, `mongodb-pr`, `kafka1`, `elk` …)과 같게 해서 `.env` 값·`pipeline/connect/*.json` 을 고치지 않아도 동작한다.
+VM 17대 + systemd 구성을 **Swarm VM 9대(매니저 3 · 워커 6) + devops 1대**, 또는 **Single(node0, Compose) 1대**로 옮긴다 (둘은 동시에 켜지 않는다).
+> 노드 배치의 기준은 `targets/render.py` 의 `PIN` · `NODES` 다 (TARGET_V2, 12/11 구성). 배치를 바꾸면 이 문서 2~5장과 루트 `README.md` 1장을 같이 고친다.
+
+ 코드는 그대로다 — 서비스 이름을 `docs/network.md` 호스트 이름(`mariadb-pr`, `mongodb-pr`, `kafka1`, `elk` …)과 같게 해서 `.env` 값·`pipeline/connect/*.json` 을 고치지 않아도 동작한다.
 
 | 폴더 / 파일 | 내용 |
 |---|---|
@@ -20,9 +23,9 @@ VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다
 |---|---|
 | frontend1·2 (nginx) | `frontend` ×2 — 짝 고정(FE1→BE1) 대신 **API 게이트웨이**: URL 경로로 도메인 서비스를 골라 VIP 로 분산 |
 | backend1·2 (`backend.service`, 모놀리스) | 도메인 서비스 5개 `user-svc` · `game-svc` · `price-svc` · `review-svc` · `event-svc` 각 ×2 (9장) |
-| `backend-alerts.timer` (backend1만) | `backend-alerts` — swarm-cronjob 매시 50분, 항상 1개라 중복 메일 없음 |
-| `collector@*.timer` 8개 · flock | `collector-*` 8개 — swarm-cronjob 같은 시각, `skip-running` 이 flock 대신 |
-| `refiner.service` (kafka1~3) | `refiner` ×2 (같은 consumer group) |
+| `backend-alerts.timer` (backend1만) | `backend-alerts` — 매시 50분, 항상 1개라 중복 메일 없음 |
+| `collector@*.timer` 8개 · flock | `collector-*` 8개 — 같은 시각. 일정은 `targets/swarm.generated.cron` 을 mgr1 crontab 에 설치, `run-job.sh` 의 flock 으로 겹침 방지 |
+| `refiner.service` (kafka1~3) | `refiner` ×1 · data3 고정 (상태 볼륨 `refiner-state` 가 노드에 묶임 · backup 과 같은 노드) |
 | `kafka-connect.service` + 플러그인 수동 복사 | `kafka-connect` 이미지에 플러그인 5종을 넣어 빌드 · 등록은 `connect-apply` |
 | kafka1~3 + backup·monitoring 투표자 | `kafka1`~`3` 브로커 + `kafka4`·`kafka5` 투표자 (투표자 5대 그대로) |
 | mariadb-pr·re | `mariadb-pr` · `mariadb-re` (공식 이미지 복제 설정) |
@@ -30,83 +33,98 @@ VM 17대 + systemd 구성을 **Swarm 노드 5대 + 운영 VM 4대**로 옮긴다
 | elk (ES·Kibana·Monstache) · es-users-sync | `elasticsearch`(별칭 `elk`, nori 포함) · `kibana` · `monstache` · `es-users-sync` |
 | valkey | `valkey` |
 | monitoring (Prometheus·Grafana) · exporter 들 | `prometheus`(별칭 `monitoring`) · `grafana` · `alertmanager` · `ai-monitor` · exporter · `cadvisor`(global) |
-| 로그 · 관리 화면 | `loki`(ops) · `alloy`(global, 노드마다 로그 수집) · `portainer`(ops, :9443) · `portainer-agent`(global) |
+| 로그 · 관리 화면 | `loki`(mon1) · `alloy`(global, 노드마다 로그 수집) · `portainer`(mon1, :9443) · `portainer-agent`(global) |
 | `connect-status-exporter.sh` (textfile) | `connect-exporter` (같은 지표 이름 → `kafka.rules.yml` 그대로) |
-| backup VM cron `backup.sh` | `backup` — swarm-cronjob 03:00, 저장은 backup VM NFS |
+| backup VM cron `backup.sh` | `backup` — 03:00 (KST), data3 로컬 `/srv/gamenuri/backup` → 호스트 rsync 로 backup VM. 정제기 상태 · `SNAPSHOT_AT` 포함 |
 | – | **`ai-monitor`** (경보 + 지표 → Gemini 해석 → Slack) |
 | proxy · monitoring (게이트웨이 겸 서비스) | gw1 · gw2 (게이트웨이 전용) |
 
 ## 2. 노드와 역할
 
-| PC | 노드 | 역할 | 주로 도는 것 |
+PC 2대(PC-A · PC-B, 각 i7-10700F · 32GB). VM 주소 · 크기는 `docs/workbook/김준영/WORKBOOK-vm-구축.md`.
+
+| PC | 노드 | IP | 역할 | 주로 도는 것 |
+|---|---|---|---|---|
+| B | **mgr1** | .241 | **MANAGER** (drain) | 일 안 함 · 수집 · 백업 일정 cron (`swarm.generated.cron`, 한 대만) |
+| B | **mgr2** | .242 | **MANAGER** (drain) | 일 안 함 |
+| A | **mgr3** | .243 | **MANAGER** (drain) | 일 안 함 |
+| B | app1 | .244 | worker · `role=app` `zone=b` | 무상태 (frontend · `*-svc` · kafka-connect) · 수집 job · kafka4(투표) |
+| A | app2 | .245 | worker · `role=app` `zone=a` | 무상태 · 수집 job · kafka5(투표) |
+| B | data1 | .246 | worker | mariadb-pr · mongodb-pr · valkey · kafka1 (쓰기 원본) |
+| B | data2 | .247 | worker | elasticsearch · monstache · es-users-sync · mongo-se1 · kafka2 · exporter |
+| A | data3 | .248 | worker | mariadb-re · mongo-se2 · kafka3 · **refiner** · **backup** |
+| A | mon1 | .249 | worker | prometheus · grafana · alertmanager · loki · kibana · ai-monitor · portainer · pushgateway |
+| A | devops | .240 | swarm 밖 | Gitea · Harbor · CI runner |
+| B | node0 | .244 | Single (Compose) | 전부 한 대 (52개 서비스). **app1 과 IP 가 같아 Swarm 과 동시에 못 켠다** |
+
+모든 worker 에 `alloy` · `portainer-agent` · `cadvisor` 가 1개씩 돈다 (매니저는 alloy · portainer-agent 만).
+
+## 3. 배치 원칙 (효율 · 장애 관점)
+
+**① 매니저는 3대, 일을 시키지 않는다 (drain).** Raft 는 과반이 살아야 움직인다. 3대 = 1대 장애까지 견딤. 매니저 VM 을 작게(1.5GB) 두고 서비스는 worker 에만 올려, DB 부하가 Raft 하트비트를 늦추는 일을 막는다.
+
+**② 과반은 쓰기 원본 DB 가 있는 PC-B 에 둔다.** 물리 PC 가 2대라 한쪽이 과반을 갖는다. PC-B 가 꺼지면 원본 DB(data1)가 없어 서비스는 어차피 멈추므로, PC-A 가 꺼졌을 때 살아남는 쪽을 택한다.
+같은 원칙을 모든 투표에 맞췄다 (PC-B : PC-A):
+
+| 투표 | PC-B | PC-A | PC-A 가 꺼지면 |
 |---|---|---|---|
-| PC1 | **app1** | **MANAGER** | frontend · backend · refiner · kafka-connect (무상태) · kafka4(투표) · swarm-cronjob |
-| PC1 | app2 | worker | kafka3 · mongo-se2 · collector 8개 · 무상태 |
-| PC2 | data1 | worker | mariadb-pr · mongodb-pr · valkey · kafka1 (쓰기 원본) |
-| PC2 | **data2** | **MANAGER** | mariadb-re · mongo-se1 · kafka2 · monstache · backup · 무상태(PC2 몫) |
-| PC2 | **ops** | **MANAGER** | elasticsearch · kibana · prometheus · grafana · alertmanager · ai-monitor · kafka5(투표) |
+| Swarm 매니저 | mgr1 · mgr2 | mgr3 | 2/3 → 유지 |
+| Kafka 투표자 | kafka1 · kafka2 · kafka4 | kafka3 · kafka5 | 3/5 → 유지 |
+| MongoDB rs0 | mongodb-pr · mongo-se1 | mongo-se2 | 2/3 → Primary 유지 |
 
-## 3. 매니저 · 워커 배치 원칙 (효율 · 장애 관점)
-
-**① 매니저는 3대.** Raft 는 과반이 살아야 움직인다. 1대는 장애에 못 버티고, 5대는 노드 5대가 전부 매니저가 되어 Raft 통신만 늘어난다. 3대 = 1대 장애까지 견딤.
-
-**② 과반(매니저 2대)은 PC2 에 둔다.** 물리 PC 가 2대라 어떻게 나눠도 한쪽 PC 가 과반을 갖는다. 그렇다면 **어차피 꺼지면 서비스가 멈추는 PC**(쓰기 원본 DB 가 있는 PC2)에 과반을 두는 것이 이득이다.
-- PC1 이 꺼짐 → 매니저 2대(data2 · ops) 살아 있음 → 클러스터가 무상태 서비스를 PC2 로 옮겨 **서비스 계속**
-- PC2 가 꺼짐 → 과반 없음. 하지만 DB 원본이 없어 서비스는 어차피 멈춘다 → 잃는 것이 없다
-
-같은 원칙을 모든 투표에 맞췄다: **Kafka 투표자 3:2 · MongoDB 2:1 · Kafka 브로커 2:1 (PC2:PC1)** → PC1 이 꺼져도 Kafka 쓰기(min.insync=2) · Mongo Primary 선출이 유지된다.
-
-**③ 매니저는 쓰기 원본 DB 노드(data1)를 피한다.** DB 가 디스크·메모리를 몰아 쓰면 Raft 하트비트가 늦어져 매니저가 떨어져 나가고, 그 순간 DB 장애 + 클러스터 장애가 겹친다. data1 은 워커로 두고 DB 만 돌린다.
-
-**④ 매니저도 일을 시킨다 (drain 하지 않음).** 노드가 5대뿐이라 매니저 3대를 비우면 워커 2대가 전부를 떠안는다. 대신 모든 서비스에 `resources.reservations` 를 줘서 스케줄러가 노드를 꽉 채우지 않게 하고, Raft 가 쓸 여유(CPU 0.5 · 메모리 1GB)를 남긴다 (5장 사이징).
-> 트래픽이 커지면 이 원칙만 바꾼다: 노드를 늘리고 `docker node update --availability drain <manager>`.
-
-**⑤ 무상태는 고정하지 않고, 상태는 고정한다.**
-- 무상태(frontend · backend · refiner · kafka-connect): `stateless=true` 노드 4대 중 **PC 마다 1개씩** (`spread: node.labels.zone`, `max_replicas_per_node: 1`). 한쪽 PC 가 죽으면 남은 PC 로 옮겨 간다.
-- 상태(DB · Kafka · ES · Prometheus): local 볼륨이 노드를 따라가지 않으므로 라벨로 **노드 고정**. 이중화는 복제(Replica · rs0 · 브로커 복제 3)가 맡는다.
-- data1 에는 `stateless` 라벨을 주지 않는다 → 원본 DB 노드에 무상태가 끼어들지 않음.
+**③ 무상태는 고정하지 않고, 상태는 고정한다.**
+- 무상태(frontend · `*-svc` · kafka-connect · 수집 job): `role=app` 노드(app1 · app2)에 퍼진다. 한쪽이 죽으면 남은 쪽으로 옮겨 간다.
+- 상태(DB · Kafka · ES · Prometheus · **정제기**): local 볼륨이 노드를 따라가지 않으므로 `node.hostname` 으로 **노드 고정** (`render.py` `PIN`). 이중화는 복제(Replica · rs0 · 브로커 복제 3)가 맡는다.
+- 정제기는 코드상 무상태처럼 보이지만 상태 파일(지난 가격 · 게임 ID 대응표)이 있어 **1개 · data3 고정**이다. 매일 백업이 같은 노드에서 이 볼륨을 함께 뜬다 (`docs/decisions.md` 12-14 · 12-15).
+- data 노드 · mon1 에는 무상태가 올라가지 않는다.
 
 ## 4. 장애 시나리오
 
 | 장애 | 결과 | 자동 처리 |
 |---|---|---|
-| app1 또는 app2 1대 | 서비스 계속 | 무상태 task 가 다른 노드로 이동 · mongo-se2 / kafka3 빠져도 과반 유지 |
-| data2 1대 | 서비스 계속 (읽기는 Primary 로) | 매니저 2/3 유지 · Kafka 브로커 2/3 · Mongo 2/3 |
-| ops 1대 | 서비스 계속, 검색은 DB 모드로 자동 대체 · 모니터링 멈춤 | 매니저 2/3 유지 |
-| data1 1대 | **쓰기 중단** (MariaDB Primary) · Mongo 는 se1 이 Primary 로 승격 | MariaDB 승격은 수동 (Runbook) |
-| PC1 전체 | 서비스 계속 (무상태가 PC2 로) · 수집기 멈춤(상태 파일이 app2) | 매니저 2/3 · Kafka 투표 3/5 · Mongo 2/3 |
-| PC2 전체 | 서비스 중단 (DB 원본) | 2개 PC 구성의 한계 — 백업(PC1 backup VM)으로 복구 |
+| app1 또는 app2 1대 | 서비스 계속 | 무상태 task 가 남은 app 노드로 이동 · Kafka 투표 4/5 |
+| 매니저 1대 | 서비스 계속 | 매니저 2/3 유지. mgr1 이면 수집 · 백업 일정이 멈춘다 → 다른 매니저에 cron 을 손으로 옮긴다 (두 대에 동시에 두지 않는다) |
+| data2 1대 | 서비스 계속, 검색은 DB 모드로 자동 대체 | Kafka 브로커 2/3 · Mongo 2/3 |
+| data3 1대 | 서비스 계속 · **정제 멈춤**(가격 갱신 지연, Kafka 에 쌓였다가 돌아오면 처리) · 백업 멈춤 | Kafka 브로커 2/3 · Mongo 2/3 · 읽기는 Primary 로 |
+| mon1 1대 | 서비스 계속 · 모니터링 · 경보 멈춤 | – |
+| data1 1대 | **쓰기 중단** (MariaDB Primary) · Mongo 는 se1 이 Primary 로 승격 | MariaDB 승격은 수동 (`docs/runbooks/`) |
+| PC-A 전체 | 서비스 계속 (app1 · data1 · data2) · 정제 · 백업 · 모니터링 멈춤 | 매니저 2/3 · Kafka 투표 3/5 · Mongo 2/3 |
+| PC-B 전체 | 서비스 중단 (DB 원본 · 매니저 과반) | 2개 PC 구성의 한계 — 백업(`infra/backup/README.md`)으로 복구 |
 
-## 5. 사이징 (reservation 합계 + OS/Docker 1GB + Raft 여유)
+## 5. 사이징 — 메모리 한계 합 vs VM 메모리
 
-| VM | 권장 RAM | vCPU | 근거 |
+`limits.memory` 합 (렌더 결과 · global 에이전트 포함 · app1/app2 는 무상태를 반씩). 한계는 "최대 이만큼" 이라 실제 사용은 훨씬 적다 (12/15 node0 실측: kafka3 523MiB · mariadb-re 322MiB · mongo-se2 658MiB · refiner 30MiB).
+
+| VM | VM 메모리 | 한계 합 | 비고 |
 |---|---|---|---|
-| app1 | 6 GB | 2 | 무상태 + Connect 1G + 투표자 |
-| app2 | 6 GB | 2 | 브로커 1.6G + Mongo 1G + 수집기 |
-| data1 | 6 GB | 2 | MariaDB 1G + Mongo 1G + 브로커 1.6G + Valkey |
-| data2 | 8 GB | 2 | 복제본들 + 무상태(PC2 몫) + 매니저 |
-| ops | 8 GB | 2~4 | ES 3G(힙 2G) + Kibana · Prometheus 각 1G + 매니저 |
-| gw1 · gw2 | 1 GB | 1 | HAProxy · iptables |
-| backup | 1 GB | 1 | NFS |
-| devops | 4 GB | 2 | Harbor + Gitea + 이미지 빌드 |
-| **합계** | PC1 ≈ 14 GB · PC2 ≈ 27 GB | | 기존 17대보다 VM 수 · 메모리 모두 줄어듦 |
+| mgr1~3 | 1.5GB | 에이전트만 | drain |
+| app1 · app2 | 4.5GB | 약 4.1GB | 무상태 6.4GB 를 두 대가 나눔 — 한 대가 죽으면 남은 대에 몰린다 (실사용 기준으로 확인 필요) |
+| data1 | 4.0GB | 4.4GB | ⚠ VM 보다 크다 — 실사용 확인 대상 |
+| data2 | 7.8GB | 6.1GB | ES 힙이 대부분 |
+| data3 | 3.9GB | 4.3GB | ⚠ VM 보다 크다 — 정제기 256M 포함. 실사용 합 약 1.5GB |
+| mon1 | 2.9GB | 3.3GB | ⚠ VM 보다 크다 |
+| devops | 8GB | – | Harbor + Gitea + 빌드 (swarm 밖) |
+
+> ⚠ 줄은 "모든 컨테이너가 동시에 한계까지 쓰면 모자란다" 는 뜻이다. 부하 시험(`docs/load-test-plan.md`) 에서 실사용을 재고 한계나 VM 메모리를 조정한다.
 
 ## 6. 처음 배포
 
+Single(node0) 은 `targets/README.md` Compose 장과 `docs/workbook/한예찬/WORKBOOK-node0-배포.md`. Swarm 은 아래.
+
 ```bash
-# 0) 네트워크 · swarm · devops 준비            → network/README.md 5장, ../devops/README.md
-# 1) ES 이미지 (버전이 바뀔 때만)
-docker build -f deploy/docker/elasticsearch.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26 .
-docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26
-# 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/deploy.yml)
-# 3) manager app1 에서
+# 0) VM · swarm · devops 준비                  → docs/workbook/김준영/WORKBOOK-vm-구축.md, ../devops/README.md
+# 1) ES 이미지 (버전이 바뀔 때만)              → deploy/docker/elasticsearch.Dockerfile
+# 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/deploy.yml, 태그 sha-<7자>)
+# 3) 매니저 mgr1 에서
 cd /opt/game-nuri/repo/deploy
-./setup-swarm.sh          # 라벨 · secret · .env
-./deploy.sh <sha-7자>     # 스택 배포 (CI 의 deploy 단계와 같은 스크립트)
-./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 · 토픽 · 커넥터
+TARGET_V2=1 ./setup-swarm.sh          # 매니저 drain · app 라벨 · secret · .env
+TARGET_V2=1 ./deploy.sh <sha-7자>     # 스택 배포
+TARGET_V2=1 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 · 토픽 · 커넥터
+# 4) 일정: 초기화 · 데이터 복원이 끝난 뒤에만 targets/swarm.generated.cron 을 mgr1 crontab 에 (시간대 Asia/Seoul)
 ```
 
-이후 배포는 **main 에 merge 하면 끝**이다. CI 가 테스트 → 빌드 → 취약점 검사 → push → `deploy.sh <sha>` → 수렴 확인까지 하고, 헬스체크에 실패한 서비스는 `failure_action: rollback` 으로 직전 버전으로 돌아간다.
+- 지금은 **배포를 사람이 한다.** CI 의 `deploy` job 은 꺼 두었다 (`if: false`, `docs/decisions.md` 12-14). 수동 배포 · 되돌리기 · 백업 복구가 확인된 뒤 켠다.
+- 발표까지는 수집 일정(4번)을 켜지 않는다 — 데이터는 백업 복원 + PC 수집분 replay 로 채운다 (`infra/backup/README.md` 8.9).
 
 ## 7. 운영 명령
 
@@ -115,9 +133,9 @@ docker stack services gamenuri                     # 전체 상태 (REPLICAS 가
 docker service ps gamenuri_price-svc --no-trunc    # 실패 이유 (서비스 이름은 *-svc 5개)
 docker service logs -f --since 10m gamenuri_price-svc
 docker service rollback gamenuri_price-svc         # 직전 버전으로 (그 도메인만)
-curl -sI http://<app1>/api/games/1/prices | grep -i x-api-service   # 이 URL 을 어느 서비스가 받았는지
-docker service scale gamenuri_collector-danawa=1   # 수집기를 지금 한 번 실행
-docker service scale gamenuri_connect-apply=1      # 커넥터 설정 다시 적용
+curl -sI http://<app1 또는 app2>:8080/api/games/1/prices | grep -i x-api-service   # 이 URL 을 어느 서비스가 받았는지
+./targets/run-job.sh swarm collector-danawa       # 수집기를 지금 한 번 실행 (cron 과 같은 방식)
+./targets/run-job.sh swarm connect-apply          # 커넥터 설정 다시 적용
 docker node ls                                     # 노드 · 매니저 상태
 ```
 
@@ -141,6 +159,8 @@ docker node ls                                     # 노드 · 매니저 상태
 - **배포 단위** — CI 는 이미지 하나만 만들고, `docker service update --image` 로 도메인별 롤링 · 롤백이 가능하다.
 
 ## 8. 검증 상태
+
+> 이 장은 12/09 옛 구성(노드 5대 · swarm-cronjob) 기준 기록이다. 지금 구성은 2~6장.
 
 **확인함** (Docker Engine 29 · 단일 노드 swarm 에 실제 배포)
 - 스택 41개 서비스(MSA 분리 후 45개) · secret 26개 · config 7개 · overlay 5개가 오류 없이 생성됨 (`docker stack deploy`)

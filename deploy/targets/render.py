@@ -312,7 +312,6 @@ def render(mode):
             }
         for config in out["configs"].values():
             config.pop("name", None)
-        out["volumes"]["backup-store"] = {}
     else:
         services["frontend"]["ports"] = [
             {"target": 80, "published": 8080, "protocol": "tcp", "mode": "host"}
@@ -326,10 +325,12 @@ def render(mode):
         services["ai-monitor"]["ports"] = [
             {"target": 8000, "published": 8001, "protocol": "tcp", "mode": "host"}
         ]
-        out["volumes"]["backup-store"] = {
-            "driver": "local",
-            "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},
-        }
+    # 백업은 두 환경 모두 호스트 폴더에 쌓는다 → 호스트에서 바로 다른 서버로 복사할 수 있다
+    # (node0: devops 가 당겨 감 · infra/backup/devops/). 폴더 · .backup-store 표식은 사람이 먼저 만든다
+    out["volumes"]["backup-store"] = {
+        "driver": "local",
+        "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},
+    }
     for config in out["configs"].values():
         config["file"] = "../" + config["file"].removeprefix("./")
     # Prometheus targets must match the target topology; DNS tasks.* only for Swarm.
@@ -396,10 +397,12 @@ def main():
     cron = [
         "# Install in the designated host's crontab only after initialization.",
         "# Set host timezone to Asia/Seoul; use a single scheduler host.",
+        "# 경로는 render.py 를 실행한 레포 위치 (node0: ~/game-nuri, 12/15 전에는 /opt/game-nuri/repo 고정).",
+        "# node0 의 backup 은 이 줄 대신 infra/backup/node0-backup.sh (권한 정리까지 함).",
     ]
     for name, spec in jobs.items():
         cron.append(
-            spec + " /opt/game-nuri/repo/deploy/targets/run-job.sh " + args.mode + " " + name
+            spec + " " + (TARGET / "run-job.sh").as_posix() + " " + args.mode + " " + name
         )
     (TARGET / (args.mode + ".generated.cron")).write_text("\n".join(cron) + "\n")
     print(path, len(out["services"]), "services")

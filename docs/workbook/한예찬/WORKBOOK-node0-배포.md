@@ -261,7 +261,7 @@ sudo docker exec gamenuri-compose-connect-exporter-1 sh -c 'curl -s "$KAFKA_CONN
 
 ## 12. 남은 일
 
-- 백업 사본을 node0 밖으로 (backup VM 이 생기기 전까지는 PC 로) · 매일 백업 일정만 켤지 결정 (수집기 일정은 발표까지 끔)
+- 백업 사본을 node0 밖으로 → **devops 가 매일 02:00 당겨 감** · 매일 백업 01:30 은 root crontab 에 backup 한 줄만 (수집기 일정은 발표까지 끔) — `infra/backup/README.md` 4.6
 
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
 - 되돌리기 시험: 다음 릴리스(예: `backend/1.0.1`)가 나오면 그 이미지만 올렸다가 `BACKEND_TAG=1.0.0` 으로 되돌리고 걸린 시간을 잰다 (전체는 `TAG=sha-a33492f` 로)

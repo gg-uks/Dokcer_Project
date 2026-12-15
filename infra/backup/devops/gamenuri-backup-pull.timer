@@ -1,0 +1,11 @@
+# 매일 02:00 KST — node0 백업(01:30) 30분 뒤. 꺼져 있다 켜지면 놓친 회차를 바로 한 번 돈다(Persistent)
+[Unit]
+Description=game-nuri node0 백업 당겨 오기 — 매일 02:00 KST
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Seoul
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

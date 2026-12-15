@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# infra/backup/backup.sh 의 컨테이너판. swarm-cronjob 이 매일 03:00(KST) 에 실행한다.
-#   - 백업 저장 위치 /BACKUP = backup VM 의 NFS 공유 (stack 의 backup-store 볼륨)
+# infra/backup/backup.sh 의 컨테이너판. 매일 01:30(KST) 에 실행한다 (Swarm: swarm-cronjob,
+#     node0: root crontab → infra/backup/node0-backup.sh).
+#   - 백업 저장 위치 /BACKUP = 호스트 /srv/gamenuri/backup (backup-store 볼륨). node0 밖 사본은 devops 가 당겨 감
 #   - MARIADB_PASSWORD · MONGO_URI 는 secrets-env 가 /run/secrets 에서 올려 준다
 set -euo pipefail
 BACKUP_ROOT="${BACKUP_ROOT:-/BACKUP}"

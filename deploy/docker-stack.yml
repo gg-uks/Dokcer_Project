@@ -597,7 +597,8 @@ services:
     secrets:
       - { source: mariadb_backup_password, target: MARIADB_PASSWORD }
       - { source: mongo_uri_backup, target: MONGO_URI }
-    volumes: [backup-store:/BACKUP]
+    # refiner-state: 정제기 상태 파일도 덤프와 같은 폴더에 (같은 노드 data3 — render.py PIN). 읽기만
+    volumes: [backup-store:/BACKUP, "refiner-state:/refiner-state:ro"]
     logging: *logging
     deploy:
       <<: *job

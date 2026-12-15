@@ -2,7 +2,7 @@
 
 > 담당: 한예찬 (DevOps · 백업) · 작성 2026-12-14 · **상태: 계획안 — 팀 확인 후 확정하고 `docs/decisions.md` 에 한 줄 남긴다**
 >
-> 지금 있는 것: `backup` 서비스(swarm-cronjob 매일 03:00) 가 MariaDB·MongoDB 를 **전체 덤프**해 backup VM(PC1) NFS 에 **7일** 보관
+> 지금 있는 것: `backup` 서비스(매일 03:00 KST, 호스트 cron → `run-job.sh`) 가 MariaDB·MongoDB 를 **전체 덤프**하고 정제기 상태 · `SNAPSHOT_AT` · `SHA256SUMS` 와 함께 **7일** 보관 (Swarm: data3 로컬 `/srv/gamenuri/backup` → 호스트 rsync 로 backup VM)
 > (`deploy/docker/backup.sh`, 이전 VM 판은 이 폴더의 `backup.sh`). 11/25~27 에 VM 환경에서 복구 시험을 했다 (MariaDB 10.5초, MongoDB 48.8초 —
 > `docs/archive/workbook-vm/김준영/06-backup.md`).
 >

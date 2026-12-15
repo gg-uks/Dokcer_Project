@@ -77,6 +77,7 @@ cmd_promote() {
   image_spec "$img" || die "알 수 없는 이미지: $img"
   ref=$REGISTRY/gamenuri/$img; src=$ref:sha-$SHA7
   if docker pull -q "$src" >/dev/null 2>&1; then
+    echo "sha_in_registry=true" >> "${GITHUB_OUTPUT:-/dev/null}"   # push 가 이 sha- 태그를 다시 올리지 않게 (불변 → 412)
     rev=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$src" 2>/dev/null || true)
     if [ "$rev" = "$GIT_SHA" ]; then
       for t in "${TAGS[@]}"; do [ "$ref:$t" = "$src" ] || docker tag "$src" "$ref:$t"; done
@@ -106,14 +107,20 @@ local_digest() {   # <ref>:<tag> 의 레지스트리 digest. 이 레지스트리
 remote_digest() { # Harbor 에 있는 <ref>:<tag> 의 digest. 없거나 못 물으면 빈 값 (그러면 그냥 push 한다)
   docker buildx imagetools inspect "$1:$2" --format '{{.Manifest.Digest}}' 2>/dev/null || true
 }
+# SHA_IN_REGISTRY=true (release 의 promote 단계가 Harbor 에서 sha- 를 받았을 때): sha- 태그는 조회 없이 건너뛴다.
+#   12/15 ai-monitor/1.0.3: 아래 digest 비교만으로는 CI 안에서 건너뛰지 못하고 sha- push 가 412 로 실패했다.
 cmd_push() {
   local img=$1 t ref loc rem; compute_tags
   ref=$REGISTRY/gamenuri/$img
   for t in "${TAGS[@]}"; do
+    if [ "$t" = "sha-$SHA7" ] && [ "${SHA_IN_REGISTRY:-}" = true ]; then
+      echo "건너뜀: $img:$t — Harbor 에 이미 있는 승격 원본 (불변 태그라 다시 올리지 않는다)"; continue
+    fi
     loc=$(local_digest "$ref" "$t")
     if [ -n "$loc" ]; then
       rem=$(remote_digest "$ref" "$t")
       if [ "$rem" = "$loc" ]; then echo "이미 있음 (같은 이미지 $loc) → 건너뜀: $img:$t"; continue; fi
+      echo "올림: $img:$t (로컬 $loc · Harbor ${rem:-없음 또는 조회 실패})"
     fi
     docker push "$ref:$t"
   done

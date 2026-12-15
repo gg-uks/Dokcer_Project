@@ -43,6 +43,7 @@ jobs:
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
         run: bash .gitea/ci/build-image.sh login
       - name: 승격 (main 머지 때의 sha-<7자> → X.Y.Z · X.Y · X. 없으면 빌드)
+        id: p
         env:
           VERSION: ${{ steps.sel.outputs.version }}
         run: bash .gitea/ci/build-image.sh promote ${{ steps.sel.outputs.image }}
@@ -52,8 +53,10 @@ jobs:
         run: bash .gitea/ci/build-image.sh trivy-gate ${{ steps.sel.outputs.image }}
       - name: push
         # X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 여기서 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
+        # sha-<7자> 도 Harbor 에서 불변이다 → 승격 원본(Harbor 에서 받은 것)은 다시 올리지 않는다 (SHA_IN_REGISTRY)
         env:
           VERSION: ${{ steps.sel.outputs.version }}
+          SHA_IN_REGISTRY: ${{ steps.p.outputs.sha_in_registry }}
         run: bash .gitea/ci/build-image.sh push ${{ steps.sel.outputs.image }}
 
   target:

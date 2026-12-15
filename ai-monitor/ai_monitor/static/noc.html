@@ -269,7 +269,7 @@
     header h1 { font-size: 20px; letter-spacing: .1em; }
   }
   /* 정보 패널 표: 패널 너비 안에서만. 이름 칸만 줄바꿈, 나머지는 한 줄 */
-  .host.info { min-width: 0; overflow: hidden; }
+  .host.info { overflow-x: clip; }  /* hidden 을 쓰면 grid 안에서 높이가 0 으로 줄어든다 */
   .host.info table { width: 100%; }
   .host.info td { white-space: nowrap; }
   .host.info td:first-child { white-space: normal; word-break: keep-all; }

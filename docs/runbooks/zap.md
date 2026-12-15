@@ -9,7 +9,7 @@
 |---|---|
 | 도구 | OWASP ZAP 2.17.1 (`zaproxy/zap-stable`, Harbor 프록시 캐시로 받음. 버전은 `.gitea/ci/images.sh`) |
 | 방식 | **baseline (수동 검사)**: 거미(spider)로 화면을 돌며 응답 헤더 · 쿠키 · 내용만 보고 문제를 찾는다. 공격 요청은 보내지 않는다 |
-| 대상 | Gitea 저장소 변수 `ZAP_TARGET` (예: node0 `http://192.168.0.244:8081`). 비우면 건너뛴다 |
+| 대상 | 켜져 있는 환경을 자동으로 고른다: node0 이면 변수 `ZAP_TARGET`(`http://192.168.0.244:8081`), Swarm 이면 `SWARM_ZAP_TARGET`(`http://192.168.0.244:8080`). 둘 다 꺼져 있으면 건너뛴다 (`.gitea/ci/detect-env.sh`, `docs/runbooks/auto-deploy.md`) |
 | 언제 | ① 릴리스 자동 배포 직후 (`release.yml` 의 `zap` job) ② 매일 04:30 KST (`zap.yml`) ③ 규칙 파일(`.gitea/zap/**`)이 main 에 머지될 때. **PR 에서는 돌지 않는다** (아직 배포 전인 PR 코드는 검사할 수 없다) |
 | 결과 | Actions 로그에 위험도별 개수와 항목 목록. 전체 보고서는 실행 화면 → Artifacts → `zap-report` (`report.html`) |
 | 실패 조건 | `.gitea/zap/rules.tsv` 에서 `FAIL` 로 둔 규칙에 걸릴 때만. 나머지는 보고만 한다 |
@@ -20,12 +20,13 @@
 
 ## 처음 켜기
 
-1. Gitea → 저장소 설정 → Actions → **Variables** → `ZAP_TARGET` = `http://192.168.0.244:8081` (지금 켜진 node0 frontend)
+1. Gitea → 저장소 설정 → Actions → **Variables** → `ZAP_TARGET` = `http://192.168.0.244:8081` (node0 frontend). Swarm 을 띄우면 `SWARM_ZAP_TARGET` 도 넣는다
 2. 다음 릴리스 자동 배포 뒤, 또는 다음 날 새벽에 첫 실행이 생긴다. 기다리지 않으려면 `.gitea/zap/rules.tsv` 의 설명 줄 하나를 고치는 PR 을 머지한다.
 3. 첫 결과를 아래 "기록" 표에 남긴다.
 
 - 이미지가 약 1.1GB 다. 러너(devops VM) 디스크에 한 번 받아 두고 계속 쓴다 (정리 타이머는 태그 있는 이미지를 지우지 않는다).
-- HAProxy · HTTPS 입구가 생기면 `ZAP_TARGET` 을 그 주소(`https://…`)로 바꾼다. 그래야 HSTS · 보안 쿠키 규칙도 의미가 있다.
+- HAProxy · HTTPS 입구가 생기면 각 환경의 입구 주소(`https://…`)로 바꾼다. 그래야 HSTS · 보안 쿠키 규칙도 의미가 있다.
+  이 주소로 켜진 환경을 감지하므로 **두 환경의 입구가 서로 다른 주소**여야 한다 (같으면 `둘 다 응답한다` 로 실패).
 
 ## 결과 읽는 법
 
@@ -59,7 +60,7 @@
 
 | 증상 | 원인 · 조치 |
 |---|---|
-| `zap` job 이 건너뛰어짐 | 변수 `ZAP_TARGET` 이 비어 있다 |
+| `zap` 이 건너뛰어짐 | 켜진 환경이 없다 (`켜져 있는 환경 찾기` 단계 로그) 또는 변수가 비어 있다 |
 | `ZAP 실행 오류 (종료 코드 3)` | 대상 주소에 닿지 않는다 (환경이 꺼짐 · 주소 틀림) 또는 이미지를 못 받았다 |
 | 보고서 올리기 단계 실패 | Gitea 1.22 의 artifact 문제. 검사 결과는 앞 단계 로그에 있으므로 무시해도 된다 |
 | 거미가 찾은 URL 이 너무 적다 | 화면이 비어 있거나(데이터 없음) 로그인 뒤 화면이다. 로그인 화면 검사는 baseline 범위 밖 |

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# 지금 켜져 있는 환경(node0 · Swarm)을 알아내 배포 대상 · ZAP 대상을 GITHUB_OUTPUT 에 쓴다.
+#   node0 과 Swarm 은 IP 가 같아(.244) 동시에 켜지 않는다. 그래서 각 환경의 frontend 주소에 /nginx-health 를 물어
+#   응답하는 쪽을 고른다 (node0 :8081 · Swarm app1 :8080 — 서로의 포트는 열려 있지 않다).
+#   환경 바꿀 때 Gitea 변수를 고칠 필요가 없다. 변수는 처음에 한 번만 넣는다 (docs/runbooks/auto-deploy.md):
+#     node0 : DEPLOY_HOST · DEPLOY_USER · ZAP_TARGET
+#     Swarm : SWARM_DEPLOY_HOST · SWARM_DEPLOY_USER · SWARM_ZAP_TARGET
+#   출력: env=node0|swarm|none · deploy_host · deploy_user · zap_target
+#   둘 다 응답하면 변수가 잘못된 것이라 실패한다. 둘 다 응답하지 않으면 env=none (배포 · 검사를 건너뜀).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${REGISTRY:?}"
+
+# 살아 있는지만 본다. curl 이 없으면 러너에 이미 있는 python 이미지로 (내부 CA 의 https 도 응답만 보면 되므로 인증서 검증 안 함)
+probe() {
+  local url=${1%/}/nginx-health
+  if command -v curl >/dev/null; then
+    curl -fsSk -m 5 -o /dev/null "$url" 2>/dev/null
+  else
+    docker run --rm "$REGISTRY/dockerhub/library/python:3.12-slim" python -c '
+import ssl, sys, urllib.request
+urllib.request.urlopen(sys.argv[1], timeout=5, context=ssl._create_unverified_context())' "$url" >/dev/null 2>&1
+  fi
+}
+
+up=()
+if [[ -n "${ZAP_TARGET:-}" ]] && probe "$ZAP_TARGET"; then up+=(node0); fi
+if [[ -n "${SWARM_ZAP_TARGET:-}" ]] && probe "$SWARM_ZAP_TARGET"; then up+=(swarm); fi
+
+case "${up[*]:-}" in
+  node0) env=node0 host=${DEPLOY_HOST:-} user=${DEPLOY_USER:-} zap=$ZAP_TARGET ;;
+  swarm) env=swarm host=${SWARM_DEPLOY_HOST:-} user=${SWARM_DEPLOY_USER:-} zap=$SWARM_ZAP_TARGET ;;
+  "") env=none host="" user="" zap="" ;;
+  *) echo "node0 과 Swarm 이 둘 다 응답한다 — ZAP_TARGET · SWARM_ZAP_TARGET 변수가 같은 곳을 가리키는지 확인"; exit 1 ;;
+esac
+if [[ "$env" != none && ( -z "$host" || -z "$user" ) ]]; then
+  p=""; if [[ "$env" == swarm ]]; then p=SWARM_; fi
+  echo "$env 가 켜져 있지만 배포 변수 ${p}DEPLOY_HOST · ${p}DEPLOY_USER 가 비어 있다"; exit 1
+fi
+echo "켜져 있는 환경: $env${zap:+ ($zap)}"
+if [[ "$env" == none ]]; then echo "응답하는 환경이 없다 — 배포 · ZAP 검사를 건너뛴다"; fi
+{ echo "env=$env"; echo "deploy_host=$host"; echo "deploy_user=$user"; echo "zap_target=$zap"; } >> "${GITHUB_OUTPUT:-/dev/stdout}"

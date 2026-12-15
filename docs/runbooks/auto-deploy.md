@@ -8,7 +8,8 @@
 ```
 git tag backend/1.0.1 → push
   └ release.yml: release (빌드 · Trivy · Harbor push 1.0.1)
-      └ deploy (Gitea 변수 DEPLOY_HOST 가 있을 때만)
+      └ target: 켜져 있는 환경 찾기 (node0 :8081 · Swarm :8080 의 /nginx-health 에 물어봄)
+      └ deploy (응답한 환경에만. 둘 다 꺼져 있으면 건너뜀)
           └ SSH → 서버의 강제 명령 → sudo gamenuri-auto-deploy backend 1.0.1
               ├ Harbor 에서 pull (없으면 중단, 아무것도 안 바꿈)
               ├ env 파일에 BACKEND_TAG=1.0.1 → backend 를 쓰는 서비스만 교체
@@ -18,14 +19,17 @@ git tag backend/1.0.1 → push
 
 | | node0 (Compose) | Swarm |
 |---|---|---|
-| SSH 대상 (`DEPLOY_HOST`) | node0 `192.168.0.244` | 매니저 mgr1 `192.168.0.241` |
+| 감지 주소 (= ZAP 대상) | `ZAP_TARGET` = `http://192.168.0.244:8081` | `SWARM_ZAP_TARGET` = `http://192.168.0.244:8080` |
+| SSH 대상 | `DEPLOY_HOST` = node0 `192.168.0.244` · `DEPLOY_USER` | `SWARM_DEPLOY_HOST` = mgr1 `192.168.0.241` · `SWARM_DEPLOY_USER` |
 | 서버 설정 `MODE` | `compose` | `swarm` |
 | 고치는 env 파일 | `deploy/.env.compose` | `deploy/.env` |
 | 서비스 교체 | `docker compose up -d --no-deps <그 이미지를 쓰는 서비스>` | `docker service update --image …` (Swarm 의 `failure_action=rollback` 도 같이 동작) |
 | `HEALTH_URL` | `http://192.168.0.244:8081/api/health` | `http://192.168.0.244:8080/api/health` (app1 의 frontend) |
 
-- **환경 바꾸기 = Gitea 변수 `DEPLOY_HOST` · `DEPLOY_USER` 두 개만 바꾼다.** node0 과 Swarm 은 IP(.244)가 같아 동시에 켜지 않는다.
-  `DEPLOY_HOST` 를 비우면 배포 job 은 건너뛴다 (Harbor 에 올리기까지만).
+- **환경은 CI 가 알아서 고른다.** node0 과 Swarm 은 IP(.244)가 같아 동시에 켜지 않으므로, 각 환경 frontend 의 `/nginx-health` 에
+  응답하는 쪽에 배포한다 (`.gitea/ci/detect-env.sh`). 변수 6개는 처음에 한 번만 넣고, 환경을 바꿔도 고치지 않는다.
+  둘 다 응답하지 않으면 배포 · ZAP 을 건너뛴다 (Harbor 에 올리기까지만). 둘 다 응답하면 변수가 잘못된 것이라 실패한다.
+- 배포를 잠깐 끄고 싶으면 `ZAP_TARGET`(Swarm 이면 `SWARM_ZAP_TARGET`)을 지운다 — 감지가 안 되면 건너뛴다.
 - main 머지(`sha-`)는 배포하지 않는다. 사람이 일부러 찍은 릴리스 태그만 서버에 간다 — 시연 중에 머지 하나로 서비스가 재시작되지 않게.
 - env 파일에 `<이미지>_TAG` 를 남기므로, 그 뒤에 손으로 `deploy.sh` · `up -d` 를 해도 자동 배포한 버전이 유지된다.
 - 수집기 · 백업 같은 job 이미지(`collector` 등)는 교체할 상시 서비스가 없다. env 파일만 바뀌고 다음 실행부터 새 버전이다.
@@ -54,14 +58,13 @@ ssh-keyscan -t ed25519 192.168.0.244 192.168.0.241 > deploy_known_hosts   # node
 - Gitea → 저장소 설정 → Actions → **시크릿**
   - `DEPLOY_SSH_KEY` = `gamenuri-deploy` 파일 내용 전체 (`-----BEGIN` ~ `END-----` 줄 포함)
   - `DEPLOY_KNOWN_HOSTS` = `deploy_known_hosts` 파일 내용 (Swarm 을 나중에 켜면 그때 mgr1 줄을 추가)
-- Gitea → 저장소 설정 → Actions → **변수**: `DEPLOY_HOST` · `DEPLOY_USER` (아래 표)
+- Gitea → 저장소 설정 → Actions → **변수** (아래 표). Swarm 줄은 Swarm 을 처음 띄울 때 넣는다
 - 시크릿에 넣은 뒤 PC 의 개인키는 지운다. 공개키(`.pub`)는 2-3 에서 쓴다.
 
-| 켜져 있는 환경 | `DEPLOY_HOST` | `DEPLOY_USER` |
-|---|---|---|
-| node0 | `192.168.0.244` | `kevin` |
-| Swarm | `192.168.0.241` | mgr1 의 계정 |
-| 배포 끔 | (비움) | |
+| 환경 | 변수 (이름 = 값) |
+|---|---|
+| node0 | `DEPLOY_HOST` = `192.168.0.244` · `DEPLOY_USER` = `kevin` · `ZAP_TARGET` = `http://192.168.0.244:8081` |
+| Swarm | `SWARM_DEPLOY_HOST` = `192.168.0.241` · `SWARM_DEPLOY_USER` = mgr1 의 계정 · `SWARM_ZAP_TARGET` = `http://192.168.0.244:8080` |
 
 ## 2. 서버 준비 (node0 과 mgr1 각각, 한 번)
 
@@ -129,7 +132,9 @@ ssh -i gamenuri-deploy kevin@192.168.0.244 "ls /"              # 실패해야 �
 | 증상 | 원인 · 조치 |
 |---|---|
 | `ssh: command not found` | 러너(devops VM)에 SSH 클라이언트가 없다 → `sudo apt install -y openssh-client` |
-| `deploy` job 이 건너뛰어짐 | `DEPLOY_HOST` 변수가 비어 있다 (의도한 것일 수 있다) |
+| `deploy` job 이 건너뛰어짐 | `target` 로그가 `응답하는 환경이 없다` — 두 환경 모두 꺼져 있거나 `ZAP_TARGET` · `SWARM_ZAP_TARGET` 이 비어 있다 |
+| `target` 이 `둘 다 응답한다` 로 실패 | 두 감지 주소가 같은 곳을 가리킨다 (예: HAProxy 입구 하나로 둘 다 바꿨다) |
+| `target` 이 `배포 변수 … 가 비어 있다` 로 실패 | 그 환경의 `DEPLOY_HOST` · `DEPLOY_USER` (Swarm 은 `SWARM_` 붙은 것)를 넣는다 |
 | `Host key verification failed` | `DEPLOY_KNOWN_HOSTS` 에 그 서버 줄이 없거나 서버를 다시 설치했다 → 1 의 `ssh-keyscan` 다시 |
 | `Permission denied (publickey)` | `authorized_keys` 의 공개키 · `DEPLOY_USER` 확인 |
 | `sudo: a password is required` | 2-3 의 sudo 규칙이 없다 · 경로가 다르다 |

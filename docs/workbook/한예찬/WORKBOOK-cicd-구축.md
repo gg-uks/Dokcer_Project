@@ -16,7 +16,7 @@ Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main
 | main 머지 | `deploy.yml` | `test` → `trivy-db` → `build` 7개 → Harbor push (`sha-<7자>`) |
 | Git 태그 `<이미지>/X.Y.Z` | `release.yml` | 그 이미지만 빌드 · Trivy · push (`X.Y.Z` · `X.Y` · `X` · `sha-<7자>`) |
 | 매일 18:00 UTC | `secret-history.yml` | git 기록 전체 비밀 정보 검사 |
-| 배포 | – | **꺼져 있음** (`deploy` job `if: false`). 10장 |
+| 배포 | `release.yml` `deploy` | 릴리스 태그 → 그 이미지만 켜져 있는 환경(node0 · Swarm)에 자동 배포. 10장 |
 
 이미지 7개: `backend` · `collector` · `refiner` · `ai-monitor` · `frontend` · `kafka-connect` · `ops-tools`
 
@@ -131,7 +131,7 @@ Gitea → 레포 `docker-project` → **설정 → Actions → Secrets**
 |---|---|
 | `HARBOR_USER` | `robot$gamenuri+ci` |
 | `HARBOR_PASSWORD` | 로봇 시크릿 |
-| `DEPLOY_SSH_KEY` | 배포를 켤 때 넣는다 (10장) |
+| `DEPLOY_SSH_KEY` · `DEPLOY_KNOWN_HOSTS` | 자동 배포용 (10장). 변수 `DEPLOY_HOST` · `DEPLOY_USER` 로 대상 환경을 고른다 |
 
 ## 5. main 필수 검사
 
@@ -193,14 +193,17 @@ git push origin backend/1.0.0
 
 서버가 쓰는 `sha-` 태그가 최근 20개 밖이면 지워질 수 있다.
 
-## 10. 배포 (아직 안 함)
+## 10. 배포 (릴리스 태그 → 자동)
 
-결정(12/14, `docs/decisions.md`): 당분간 사람이 매니저에서 `deploy/deploy.sh sha-<7자>` 로 배포하고, 검증 뒤 `deploy` job 을 켠다.
-- [ ] 배포 설정을 실제 VM(`192.168.0.240~249`, `mgr1~3`)에 맞춘다: `deploy` job 의 SSH 대상(`app1`), `deploy/targets/render.py` 노드 IP, `deploy/network/hosts`
-- [ ] `elasticsearch` 이미지를 Harbor 에 직접 올린다 (CI 가 만들지 않는다. 명령은 `deploy/README.md`, 버전은 `deploy/.env.example` 의 `ES_VERSION`)
-- [ ] 수동 배포와 이전 `sha-` 로 되돌리기 확인
-- [ ] 데이터 마운트 · 백업 복구 확인 ([`infra/backup/README.md`](../../../infra/backup/README.md))
-- [ ] `DEPLOY_SSH_KEY` 등록, `known_hosts`, `if: false` 해제
+결정(12/15, `docs/decisions.md`): **릴리스 태그만, 그 이미지 하나만, 켜져 있는 환경 하나에** 자동 배포한다. 설정 · 시험 순서는 [`docs/runbooks/auto-deploy.md`](../../runbooks/auto-deploy.md).
+
+- 흐름: `backend/1.0.1` push → `release.yml` `release`(빌드 · Trivy · push) → `deploy` → SSH(강제 명령) → 서버의 `gamenuri-auto-deploy backend 1.0.1` → 교체 · 확인 · 실패 시 되돌림
+- 대상: Gitea 변수 `DEPLOY_HOST`(node0 `.244` / Swarm 매니저 mgr1 `.241`, 비우면 끔) · `DEPLOY_USER`
+- 옛 `deploy.yml` 의 `deploy` job(main 머지 → Swarm, `if: false`)은 지웠다
+- [x] 배포 설정을 실제 VM 에 맞춤 (#106 구조 · #110 이미지별 태그)
+- [x] 수동 배포 (node0 1.0.0 재배포, node0 워크북 11장)
+- [ ] 자동 배포 시험 4가지 (runbook 3장) — node0
+- [ ] 자동 배포 시험 4가지 — Swarm (최종 이전 뒤)
 
 ## 11. 자주 나는 문제 (실제로 겪은 것)
 

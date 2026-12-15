@@ -5,7 +5,7 @@ from datetime import datetime
 import httpx
 import pytest
 from app.core.config import BackendSettings
-from app.core.errors import unavailable
+from app.core.errors import ApiError, unavailable
 from app.db.models import PriceHistory
 from app.services import chat
 from sqlalchemy.orm import Session
@@ -67,6 +67,22 @@ def test_api(env, fake) -> None:
     assert out.json()["reply"]
 
 
+def test_long_history_turn_is_clipped_not_rejected(env, fake) -> None:
+    history = [{"role": "assistant", "content": "가" * 9000}]
+    out = env[0].post("/api/chat", json={"message": "zzz", "history": history})
+    assert out.status_code == 200
+
+
+@pytest.mark.parametrize(("status", "level"), [(401, "ERROR"), (404, "ERROR"), (503, "WARNING")])
+def test_config_errors_are_logged_as_error(monkeypatch, caplog, status, level) -> None:
+    request = httpx.Request("POST", "https://example.invalid")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(status, request=request))
+    monkeypatch.setattr(chat.time, "sleep", lambda s: None)
+    with pytest.raises(ApiError):
+        chat._gemini("s", "u", _settings("k"))
+    assert caplog.records[-1].levelname == level
+
+
 def test_collect_max_discount_and_prediction(env) -> None:
     rows = [(1, 0), (2, 50), (3, 0), (4, 30)]
     with seed(env[1]) as s:
@@ -104,7 +120,7 @@ def test_ai_failure_shows_plain_data(env, fake, monkeypatch) -> None:
     with Session(env[1]) as db:
         out = chat.ask(db, "Elden Ring 사양", _settings("k"))
     assert (out.source, "[가격]" in out.reply) == ("data", True)
-    assert out.reply.startswith("지금 AI 사용량이 많아")
+    assert out.reply.startswith(chat.AI_FAILED_NOTICE)
 
 
 def test_waits_for_retry_after_but_not_too_long() -> None:

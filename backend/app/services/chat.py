@@ -50,10 +50,12 @@ RATE_WAIT_DEFAULT = 5.0
 TOTAL_DEADLINE = 10.0  # 한 질문에서 AI에 쓸 수 있는 전체 시간(초). 넘으면 AI 없이 답한다
 MIN_CALL_SECONDS = 2.0  # 남은 시간이 이보다 짧으면 AI를 부르지 않는다
 _deadline: ContextVar[float | None] = ContextVar("chat_deadline", default=None)
-BUSY_NOTICE = (
-    "지금 AI 사용량이 많아 AI 답변 대신 겜누리가 가진 자료를 그대로 보여 드려요. "
-    "잠시 후 다시 물어보면 AI가 답해요.\n\n"
+AI_FAILED_NOTICE = (
+    "지금은 AI 답변을 만들지 못해 겜누리가 가진 자료를 그대로 보여 드려요. "
+    "잠시 후 다시 물어봐 주세요.\n\n"
 )
+# 다시 시도해도 낫지 않는 응답. 키·모델 이름 설정을 봐야 한다
+CONFIG_ERROR_STATUSES = {400, 401, 403, 404}
 AI_CALLS_PER_MINUTE = 20  # 로그인 없이 쓰므로 무료 한도를 지키기 위한 전체 상한
 
 SYSTEM = """당신은 게임 가격 비교 서비스 '겜누리'의 도우미입니다.
@@ -331,7 +333,11 @@ def _gemini(
             raise unavailable("AI 답변을 가져오지 못했어요")
         answer = "".join(p.get("text", "") for p in candidate["content"]["parts"]).strip()
     except httpx.HTTPStatusError as exc:
-        log.warning("챗봇 AI 응답 오류: %s", exc.response.status_code)
+        status = exc.response.status_code
+        if status in CONFIG_ERROR_STATUSES:
+            log.error("챗봇 AI 응답 오류: %s (GEMINI_API_KEY·AI_MODEL 설정을 확인하세요)", status)
+        else:
+            log.warning("챗봇 AI 응답 오류: %s", status)
         raise unavailable("AI 답변을 가져오지 못했어요") from None
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         log.warning("챗봇 AI 호출 실패: %s", type(exc).__name__)
@@ -458,7 +464,7 @@ def _answer_game(
         if exc.status_code != 503:
             raise
         # AI를 못 쓰면 자료를 그대로 정리해 보여 준다 (저장하지 않는다)
-        return ChatOut(reply=BUSY_NOTICE + plain_answer(data), game_id=game_id, source="data")
+        return ChatOut(reply=AI_FAILED_NOTICE + plain_answer(data), game_id=game_id, source="data")
     try:
         get_valkey().set(key, answer, ex=CHAT_TTL_SECONDS)
     except redis.RedisError as exc:

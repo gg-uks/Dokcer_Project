@@ -54,7 +54,8 @@
 
 | 날짜 | 대상 · 버전 | High | Medium | Low | Info | 비고 |
 |---|---|---|---|---|---|---|
-| | | | | | | 첫 실행 |
+| 12/15 | node0 :8081 · 1.0.0 | 0 | 2 | 5 | 3 | 첫 실행 (#219). 10038 CSP · 10020 클릭재킹 · 10021 nosniff · 10063 Permissions-Policy · 90004 COEP/COOP/CORP — 전부 응답 헤더 없음 → nginx `deploy/config/nginx/default.conf` 에 보안 헤더 추가 |
+| | | | | | | 헤더 적용 후 재검사 |
 
 ## 문제가 생기면
 

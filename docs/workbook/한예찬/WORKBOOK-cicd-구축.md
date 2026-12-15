@@ -133,6 +133,7 @@ Gitea → 레포 `docker-project` → **설정 → Actions → Secrets**
 | `HARBOR_USER` | `robot$gamenuri+ci` |
 | `HARBOR_PASSWORD` | 로봇 시크릿 |
 | `DEPLOY_SSH_KEY` · `DEPLOY_KNOWN_HOSTS` | 자동 배포용 (10장). 변수: node0 `DEPLOY_HOST` · `DEPLOY_USER` · `ZAP_TARGET`, Swarm 은 앞에 `SWARM_`. 켜진 환경은 CI 가 감지 |
+| `SLACK_WEBHOOK_URL` | Slack `#ci-cd` Incoming Webhook (13장). 없으면 알림만 건너뛴다 |
 
 ## 5. main 필수 검사
 
@@ -287,6 +288,21 @@ docker builder prune                             # 빌드 캐시 전부 (다음 
 - `docker image prune -a` 는 쓰지 않는다. CI 가 쓰는 기반 이미지까지 지워진다.
 - `docker volume prune` · `docker system prune --volumes` 는 쓰지 않는다. 컨테이너에 안 붙은 볼륨의 데이터가 지워진다.
 - 기준(80% · 90% · 72시간)은 판단으로 정했다. 2~3주 journal 을 보고 조정한다 (`CACHE_GC_WARN` · `CACHE_GC_CRIT`).
+
+## 13. Slack 알림 (#ci-cd)
+
+두 갈래다. Gitea 1.22 웹훅은 Actions 실행 결과를 보내지 못해서 결과 알림은 워크플로가 직접 보낸다.
+
+| 무엇 | 어떻게 | 언제 |
+|---|---|---|
+| PR 열림 · 머지 · 리뷰, 태그 생성 | **Gitea 웹훅** (저장소 설정 → 웹훅 → Slack 형식, 같은 Webhook URL) | 사람이 한 일 |
+| 릴리스 결과 | `release.yml` → `.gitea/ci/slack-notify.sh` | ✅ 배포 완료 + ZAP 요약 · ⚠ ZAP 실패 · ❌ 릴리스/배포 실패 · 📦 켜진 환경 없음 |
+| main 검사 · 빌드 실패 | `ci.yml` (test · build 잡의 마지막 단계, `failure()`) | 실패할 때만. 매주 빌드(새 베이스)의 Trivy CRITICAL 도 여기로 |
+| 매일 ZAP 실패 | `zap.yml` | 실패할 때만 |
+
+- 주소는 Secret `SLACK_WEBHOOK_URL` 에만 둔다 (레포 · 로그에 남기지 않음 — 스크립트가 curl 설정을 stdin 으로 넘긴다).
+- 알림이 실패해도 job 은 실패하지 않는다. PR 이벤트에서는 보내지 않는다.
+- 메시지 끝의 `실행 #N` 링크로 바로 로그를 연다.
 
 ## 부록 A. CI 가 쓰는 파일과 규칙
 

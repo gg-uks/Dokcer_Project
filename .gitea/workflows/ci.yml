@@ -183,6 +183,14 @@ jobs:
               python -m unittest discover -s deploy/targets -p "test_*.py"
               if [ "$sel" != none ]; then pytest -q -p no:cacheprovider --durations=8 $sel; fi
             '
+      - name: Slack 알림 (main 검사 실패 시 · PR 은 안 보냄)
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":x: main 검사 실패 (${EVENT}) — ruff · pytest · \`${SHA:0:7}\`"
 
   syntax-check:
     # PR 에서만: 쉘 · YAML · JSON 파일이 문법적으로 읽히는지 본다 (bash -n · PyYAML · json). 저장소 전체를 7초 안팎에 본다.
@@ -315,5 +323,15 @@ jobs:
       - name: push (매주 빌드는 안 함)
         if: steps.s.outputs.do == 'true' && github.event_name == 'push'
         run: bash .gitea/ci/build-image.sh push ${{ matrix.image }}
+      - name: Slack 알림 (빌드 · Trivy · push 실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          IMG: ${{ matrix.image }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          what="main 이미지 빌드"; [ "$EVENT" = schedule ] && what="매주 다시 빌드(새 베이스)"
+          bash .gitea/ci/slack-notify.sh ":x: ${what} 실패: *${IMG}* \`${SHA:0:7}\` — 빌드 오류 또는 Trivy CRITICAL"
 
   # 배포는 여기서 하지 않는다: main 머지(sha-) 는 Harbor 까지. 서버 배포는 릴리스 태그 → release.yml 의 deploy job (docs/runbooks/auto-deploy.md)

@@ -22,7 +22,8 @@ docker run --rm -v "$out":/zap/wrk:rw "$ZAP_IMAGE" \
 
 if [[ -s "$out/report.json" ]]; then
   # 러너 호스트에 python 이 있다고 기대하지 않는다 → ZAP 이미지 안의 python3 로 요약
-  docker run --rm -i -e PYTHONIOENCODING=utf-8 -v "$out":/zap/wrk:ro --entrypoint python3 "$ZAP_IMAGE" - /zap/wrk/report.json <<'PY'
+  # 요약은 summary.txt 에도 남겨 Slack 알림(slack-notify.sh)이 첫 줄을 쓴다
+  docker run --rm -i -e PYTHONIOENCODING=utf-8 -v "$out":/zap/wrk:ro --entrypoint python3 "$ZAP_IMAGE" - /zap/wrk/report.json <<'PY' | tee "$out/summary.txt"
 import json, sys
 from collections import Counter
 data = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -34,6 +35,9 @@ for a in sorted(alerts, key=lambda a: order.index(a.get("riskdesc", "Information
                 if a.get("riskdesc", "").split(" ")[0] in order else 9):
     print(f"  [{a.get('riskdesc', '')}] {a.get('pluginid')} {a.get('alert')} — {a.get('count', '?')}곳")
 PY
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    echo "summary=$(head -1 "$out/summary.txt" | sed 's/^위험도별 항목 수: //')" >> "$GITHUB_OUTPUT"
+  fi
 fi
 case "$rc" in
   0) echo "ZAP: FAIL 규칙에 걸린 항목 없음" ;;

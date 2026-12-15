@@ -15,7 +15,7 @@ VM 17대 + systemd 구성을 **Swarm VM 9대(매니저 3 · 워커 6) + devops 1
 | `local/` | **내 PC 에서 전체를 띄우고 자동 점검** → `local/README.md` |
 | `../devops/` | 사내 관리: Gitea · Harbor · CI runner (swarm 밖) |
 | `../ai-monitor/` | AI 모니터링 서비스 |
-| `../.gitea/workflows/deploy.yml` | CI/CD (검사 → 빌드 → Trivy → Harbor → 배포) |
+| `../.gitea/workflows/ci.yml` · `release.yml` | CI (검사 → 빌드 → Trivy → Harbor) · 릴리스 태그 → 자동 배포 · ZAP |
 
 ## 1. 무엇이 어디로 옮겨 가나
 
@@ -118,7 +118,7 @@ docker build -f deploy/docker/elasticsearch.Dockerfile -t harbor.gamenuri.intern
 docker push harbor.gamenuri.internal:8443/gamenuri/elasticsearch:8.19.26-wolfi
 docker build -f deploy/docker/kibana.Dockerfile -t harbor.gamenuri.internal:8443/gamenuri/kibana:8.19.26-wolfi.1 .
 docker push harbor.gamenuri.internal:8443/gamenuri/kibana:8.19.26-wolfi.1
-# 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/deploy.yml, 태그 sha-<7자>)
+# 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/ci.yml, 태그 sha-<7자>)
 # 3) 매니저 mgr1 에서
 cd /opt/game-nuri/repo/deploy
 TARGET_V2=1 ./setup-swarm.sh          # 매니저 drain · app 라벨 · secret · .env

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 이미지 빌드 · Trivy 검사 · push — deploy.yml(main 빌드 · PR 이미지 검사)과 release.yml(태그 릴리스)이 같이 쓴다.
+# 이미지 빌드 · Trivy 검사 · push — ci.yml(main 빌드 · PR 이미지 검사)과 release.yml(태그 릴리스)이 같이 쓴다.
 # 버전과 이미지 목록은 images.sh 한 곳. 워크플로에는 "언제 돌릴지"만 남기고 "무엇을 어떻게"는 여기 둔다.
 #
 #   사용: bash .gitea/ci/build-image.sh <명령> [인자]

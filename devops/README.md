@@ -25,4 +25,4 @@ swarm 노드 ─pull─▶ Harbor (gamenuri/* · dockerhub/* · gcr/*)   ← 노
    - 디스크 정리 타이머: `maintenance/` → 같은 워크북 12장
 7. 저장소 Secrets: `HARBOR_USER`(`robot$gamenuri+ci`) · `HARBOR_PASSWORD` · `DEPLOY_SSH_KEY`. 배포 노드의 pull 은 `robot$gamenuri+deploy`
 
-> 기존 `.github/workflows/ci.yml` 은 Gitea 도 읽는다(호환). 배포는 `.gitea/workflows/deploy.yml` 이 맡는다.
+> 기존 `.github/workflows/ci.yml` 은 Gitea 도 읽는다(호환). Gitea 의 CI 는 `.gitea/workflows/ci.yml`(검사 · 빌드), 배포는 `release.yml`.

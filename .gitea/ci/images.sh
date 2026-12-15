@@ -1,6 +1,6 @@
 # CI 가 이미지를 만들고 검사할 때 쓰는 버전과 이미지 목록 — 이 값들의 유일한 한 곳.
 # build-image.sh · trivy-db.sh 가 `. images.sh` 로 읽는다. 베이스 이미지나 Trivy 버전을 올릴 때는 여기만 고친다.
-# (deploy.yml 의 main 빌드 · PR 이미지 검사와 release.yml 의 태그 릴리스에 같은 설정이 복사돼 있어 어긋나던 것을 막으려고 모음)
+# (ci.yml 의 main 빌드 · PR 이미지 검사와 release.yml 의 태그 릴리스에 같은 설정이 복사돼 있어 어긋나던 것을 막으려고 모음)
 # Dockerfile 안의 `ARG KAFKA_IMAGE=…` 기본값은 로컬 빌드용이라 CI 는 아래 값을 --build-arg 로 덮어쓴다.
 : "${REGISTRY:?REGISTRY 환경 변수가 필요하다 (예: harbor.gamenuri.internal:8443)}"
 

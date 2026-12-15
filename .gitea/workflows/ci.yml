@@ -1,10 +1,12 @@
-# 겜누리 CI/CD — Gitea Actions (devops VM 의 runner 에서 실행)
+# 겜누리 CI — Gitea Actions (devops VM 의 runner 에서 실행). 서버 배포는 하지 않는다 (릴리스 태그 → release.yml)
+#   2026-12-15 deploy.yml → ci.yml 로 이름 변경: 배포를 하지 않는데 이름이 deploy 라 헷갈렸다. 상태 검사 이름도 ci / … 로 바뀌었다
+#   (.github/workflows/ci.yml 은 GitHub 용 옛 파일이다. .gitea/workflows 가 있으면 Gitea 는 .github 를 읽지 않는다)
 #   PR        : 비밀 정보 검사(항상) + 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) · frontend(npm build) ·
 #               쉘/YAML/JSON 문법 · 바뀐 이미지의 빌드(push 없이)
 #   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:sha-<7자>)
 #   태그 push : release.yml 이 맡는다 (<이미지>/<X.Y.Z> → 그 이미지만 X.Y.Z · X.Y · X · sha-<7자> → 켜져 있는 환경에 자동 배포)
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD  (배포용 DEPLOY_* 는 release.yml)
-name: deploy
+name: ci
 on:
   pull_request:
   push:
@@ -219,7 +221,7 @@ jobs:
             '
 
   trivy-db:
-    # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (deploy.yml · release.yml 이 같이 씀)
+    # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (ci.yml · release.yml 이 같이 씀)
     if: github.event_name == 'push'
     needs: test
     runs-on: self-hosted

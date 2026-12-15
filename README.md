@@ -78,7 +78,7 @@ VM 망(10.0.1/24 · 10.0.2/24)과 겹치지 않게 `--default-addr-pool 10.20.0.
 ```
 - `devops/docker-compose.yml`: Gitea + PostgreSQL + act_runner
 - `devops/harbor/`: Harbor 설정 · 프로젝트/robot 계정 스크립트 (Docker Hub · gcr 프록시 캐시 포함)
-- `.gitea/workflows/deploy.yml`: 위 파이프라인. 실패한 서비스는 `failure_action: rollback`
+- `.gitea/workflows/ci.yml`: 검사 · 빌드 · Trivy · Harbor push. 서버 배포는 릴리스 태그 → `release.yml` (실패한 서비스는 `failure_action: rollback`)
 
 ## 5. AI 모니터링
 

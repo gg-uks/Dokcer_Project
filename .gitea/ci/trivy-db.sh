@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Trivy DB 를 한 번만 받고, 취약한 것이 분명한 이미지(canary)로 DB 가 비어 있지 않은지 확인한다.
-# deploy.yml 의 main 빌드와 release.yml 의 태그 릴리스가 같이 쓴다 (CI 설정이 두 곳에 복사되어 어긋나던 것을 막으려고 한 곳으로 모음).
+# ci.yml 의 main 빌드와 release.yml 의 태그 릴리스가 같이 쓴다 (CI 설정이 두 곳에 복사되어 어긋나던 것을 막으려고 한 곳으로 모음).
 #   사용: REGISTRY=harbor.gamenuri.internal:8443 bash .gitea/ci/trivy-db.sh
 # (2026-12-09: 병렬 잡이 같은 trivy-cache 볼륨에 동시에 받다가 trivy.db 가 16KiB 로 깨졌는데,
 #  metadata.json 만 정상이라 Trivy 가 다시 받지 않고 모든 이미지를 "취약점 0" 으로 통과시켰다.)

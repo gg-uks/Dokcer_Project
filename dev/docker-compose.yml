@@ -174,7 +174,8 @@ services:
     restart: "no"
 
   kibana:
-    image: kibana:${ES_VERSION:-8.19.26}
+    build: { context: .., dockerfile: deploy/docker/kibana.Dockerfile }
+    image: gamenuri-dev/kibana:dev
     environment: { ELASTICSEARCH_HOSTS: http://elk:9200 }
     ports: ["${KIBANA_PORT:-5601}:5601"]
     depends_on: [elasticsearch]

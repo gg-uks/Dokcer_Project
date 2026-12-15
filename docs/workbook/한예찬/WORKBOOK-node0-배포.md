@@ -192,7 +192,37 @@ docker run --rm --network gamenuri-compose_kafka-net -u "$(id -u):$(id -g)" \
 - node0 수집기 cron(`deploy/targets/compose.generated.cron`)은 **일부러 설치하지 않는다.** PC 임시 수집기가 계속 모으고 있어서, 둘 다 돌면 같은 회차가 두 번 들어간다.
   켜는 순서는 마이그레이션 계획 A: PC 수집 끄기 → 남은 zip replay → 새 수집기 켜기.
 
-## 10. 남은 일
+## 10. 백업 확인 (12/15)
+
+새 백업(정제기 상태 · `SNAPSHOT_AT` · `SHA256SUMS` 포함, #105)을 node0 에서 한 번 손으로 돌렸다.
+운영 중인 컨테이너는 그대로 두고 **백업 job 하나만** 새 이미지로 실행한다.
+```bash
+cd ~/game-nuri && git pull --ff-only && python deploy/targets/render.py compose
+# backup-store 볼륨은 backup job 이 처음 뜰 때까지 없다 (job 은 up -d 로 안 뜸) → Compose label 을 달아 만들고 표식을 넣는다
+sudo docker volume create \
+  --label com.docker.compose.project=gamenuri-compose \
+  --label com.docker.compose.volume=backup-store \
+  gamenuri-compose_backup-store
+sudo touch /var/lib/docker/volumes/gamenuri-compose_backup-store/_data/.backup-store   # 없으면 backup.sh 가 일부러 실패
+sudo TAG=sha-fcc3907 ./deploy/targets/run-job.sh compose backup; echo "rc=$?"         # TAG 는 이번 실행만 덮어씀
+D=$(sudo sh -c 'ls -d /var/lib/docker/volumes/gamenuri-compose_backup-store/_data/20??-??-?? | tail -1')
+sudo sh -c "cd $D && cat SNAPSHOT_AT && sha256sum -c SHA256SUMS"
+```
+| 항목 | 결과 |
+|---|---|
+| 실행 | `rc=0`, **약 1분** (KST 11:53 → 11:54) |
+| `mariadb.sql.gz` · `mongo.archive.gz` | 19MB · 376MB |
+| `refiner-state/` | `refiner_last_prices.json` 568KB · `refiner_id_map.json` 121KB |
+| `SNAPSHOT_AT` | `2026-12-15T02:53:48Z` (폴더 이름은 KST 날짜 `2026-12-15`) |
+| `SHA256SUMS` | 5개 모두 OK · 파일은 전부 `600 root` |
+
+- 이 폴더 하나로 `restore.sh --live <폴더>` → `replay.py --since <SNAPSHOT_AT>` 하면 이 시각 상태로 되돌린다 (`infra/backup/README.md` 8.9).
+- 백업은 **node0 디스크 안에만** 있다 (볼륨). node0 가 망가지면 같이 잃는다 → 다른 곳으로 옮기는 방법은 남은 일.
+- 크기 기준: 1회 약 400MB → 7일 보관이면 약 2.8GB.
+
+## 11. 남은 일
+
+- 백업 사본을 node0 밖으로 (backup VM 이 생기기 전까지는 PC 로) · 매일 백업 일정만 켤지 결정 (수집기 일정은 발표까지 끔)
 
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
 - 되돌리기 시험 (이전 TAG 로 `up -d`)

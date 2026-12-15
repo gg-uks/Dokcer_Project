@@ -337,7 +337,7 @@ const routes = [
   ['POST', /^\/api\/chat$/, (m, q, b) => ({ reply: `(목 응답) "${b.message}"라고 물어보셨네요. 챗봇 API가 연결되면 실제 답변이 보여요.` })],
 
   // 검색·운영
-  ['GET', /^\/api\/search\/trending$/, () => ({ window: '1h', items: TRENDING })],
+  ['GET', /^\/api\/search\/trending$/, () => ({ window: '10m', items: TRENDING })],
   ['GET', /^\/api\/search\/recent$/, () => { need(); return { items: state.recent }; }],
   ['POST', /^\/api\/events$/, (m, q, b) => {
     if (b?.type === 'search' && b.query && state.user) { state.recent = [b.query, ...state.recent.filter((x) => x !== b.query)].slice(0, 8); save(); }

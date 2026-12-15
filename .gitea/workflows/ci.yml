@@ -3,12 +3,17 @@
 #   (.github/workflows/ci.yml 은 GitHub 용 옛 파일이다. .gitea/workflows 가 있으면 Gitea 는 .github 를 읽지 않는다)
 #   PR        : 비밀 정보 검사(항상) + 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) · frontend(npm build) ·
 #               쉘/YAML/JSON 문법 · 바뀐 이미지의 빌드(push 없이)
-#   main push : 검사 → Trivy DB 받기·검증 → 이미지 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:sha-<7자>)
-#   태그 push : release.yml 이 맡는다 (<이미지>/<X.Y.Z> → 그 이미지만 X.Y.Z · X.Y · X · sha-<7자> → 켜져 있는 환경에 자동 배포)
+#   main push : 검사 → Trivy DB 받기·검증 → **이 머지로 바뀐 이미지만** 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:sha-<7자>)
+#               바뀐 이미지가 없으면(CI 설정 · 배포 설정만 바뀐 머지) 빌드하지 않는다 → 그 커밋의 sha- 태그는 없다
+#   매주 (schedule): 9개 전부 다시 빌드 — 오래 안 바뀐 이미지도 베이스 이미지 보안 패치를 받게 (main 최신 커밋의 sha- 를 덮어쓴다)
+#   태그 push : release.yml 이 맡는다 (<이미지>/<X.Y.Z> → main 때 만든 sha- 이미지를 다시 빌드하지 않고 X.Y.Z 로 승격 → 자동 배포)
+#   "빌드는 한 번, 릴리스는 승격" (2026-12-15, docs/decisions.md): 검사한 이미지 = 배포하는 이미지
 # Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD  (배포용 DEPLOY_* 는 release.yml)
 name: ci
 on:
   pull_request:
+  schedule:
+    - cron: '0 20 * * 0'       # 매주 월 05:00 KST — 9개 전부 다시 빌드 (secret-history 03:00 · zap 04:30 다음)
   push:
     branches: [main]
     # 아래 경로만 바뀐 머지는 main 에서 빌드하지 않는다 (이미지에 들어가지 않는 것들). PR 검사는 그대로 돈다.
@@ -30,14 +35,17 @@ env:
 
 jobs:
   changes:
-    # PR 이 건드린 경로를 보고 어떤 검사를 돌릴지 정한다. main push 는 항상 전부 돈다 (이미지를 전부 만든다).
+    # PR 이 건드린 경로를 보고 어떤 검사를 돌릴지 정한다. main push 는 검사는 전부 돌고, 이미지는 바뀐 것만 만든다.
+    # schedule(매주) 은 전부 돈다 (이미지도 9개 전부).
     # 판정이 실패하거나 알 수 없으면 전부 돈다 (놓치는 것보다 더 도는 편이 낫다).
     #   python   : Python 검사 잡(test)을 돌릴지
     #   tests    : pytest 로 돌릴 시험 폴더. all = 전부 · none = 시험은 건너뜀(ruff 만) · 그 외 = 공백으로 구분한 폴더 목록
     #   frontend : frontend 빌드 검사를 돌릴지
     #   syntax   : 쉘(.sh) · YAML · JSON 문법 검사를 돌릴지 (이 종류 파일이 하나라도 바뀌었을 때)
-    #   images   : PR 에서 빌드해 볼 이미지 이름 목록 (none = 안 함). 이미지 구성이 바뀌는 파일(Dockerfile · requirements ·
-    #              shared · 이미지에 COPY 되는 스크립트)만 본다. 코드만 바뀐 PR 은 시험이 맡으니 이미지는 안 만든다
+    #   images   : 빌드할 이미지 이름 목록 (none = 안 함). 이벤트마다 기준이 다르다:
+    #              PR        — 빌드해 볼 이미지. 이미지 구성이 바뀌는 파일(Dockerfile · requirements · shared ·
+    #                          이미지에 COPY 되는 스크립트)만 본다. 코드만 바뀐 PR 은 시험이 맡으니 이미지는 안 만든다
+    #              main push — Harbor 에 올릴 이미지. 이미지에 들어가는 모든 파일(코드 포함)을 본다 (Dockerfile 의 COPY 와 맞출 것)
     runs-on: self-hosted
     outputs:
       python: ${{ steps.f.outputs.python }}
@@ -47,7 +55,7 @@ jobs:
       images: ${{ steps.f.outputs.images }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'schedule'
         with:
           fetch-depth: 0
       - id: f
@@ -58,8 +66,40 @@ jobs:
           ALL_IMG="backend collector refiner ai-monitor frontend kafka-connect ops-tools cadvisor monstache"; im="$ALL_IMG"
           add() { case " $t " in *" $1 "*) ;; *) t="$t $1" ;; esac; }
           addi() { for n in "$@"; do case " $im " in *" $n "*) ;; *) im="$im $n" ;; esac; done; }
+          # 바뀐 파일 목록. 못 구하면(첫 push · 강제 push · schedule) mode 가 비어 전부 돈다
+          mode=""; files=""
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            if files=$(git -c core.quotepath=false diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ]; then
+            files=$(git -c core.quotepath=false diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ] && mode=pr
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            case "$before" in
+              ""|0000000000000000000000000000000000000000) ;;
+              *) files=$(git -c core.quotepath=false diff --name-only "$before" "${{ github.sha }}" 2>/dev/null) && [ -n "$files" ] && mode=push ;;
+            esac
+          fi
+          if [ "$mode" = push ]; then
+              # main push: 검사는 전부 돌고(위 기본값), 이미지는 이 머지로 내용이 바뀌는 것만 만든다.
+              # 여기에 없는 파일(docs · .gitea/zap · deploy/config · deploy/targets …)만 바뀌면 im 이 비어 빌드하지 않는다.
+              # 새 COPY 경로를 Dockerfile 에 넣으면 여기에도 넣을 것 (놓쳐도 매주 전체 빌드가 따라잡는다).
+              im=""
+              while IFS= read -r f; do
+                case "$f" in
+                  .gitea/ci/images.sh|.gitea/ci/build-image.sh|.dockerignore) addi $ALL_IMG ;;   # 베이스 이미지 · 빌드 방법
+                  shared/*|analysis/game_list/*|deploy/docker/python-service.Dockerfile) addi backend collector refiner ai-monitor ;;
+                  deploy/docker/secrets-env.sh) addi backend collector refiner ai-monitor ops-tools ;;
+                  backend/*) addi backend ;;
+                  collector/*) addi collector ;;
+                  pipeline/connect/*) addi refiner ops-tools ;;                  # refiner 는 pipeline/ 통째로 복사
+                  pipeline/*) addi refiner ;;
+                  ai-monitor/*) addi ai-monitor ;;
+                  frontend/*|deploy/docker/frontend.Dockerfile) addi frontend ;;
+                  deploy/docker/kafka-connect.Dockerfile|deploy/docker/connect-entrypoint.sh) addi kafka-connect ;;
+                  deploy/docker/cadvisor.Dockerfile) addi cadvisor ;;
+                  deploy/docker/monstache.Dockerfile) addi monstache ;;
+                  deploy/docker/ops-tools.Dockerfile|deploy/docker/backup.sh|deploy/docker/connect-apply.sh|deploy/docker/connect-exporter.py|infra/elk/es-users-sync*) addi ops-tools ;;
+                esac
+              done < <(printf '%s\n' "$files")
+          elif [ "$mode" = pr ]; then
               py=false; fe=false; sx=false; all=false; im=""
               while IFS= read -r f; do
                 case "$f" in *.sh|*.yml|*.yaml|*.json) sx=true ;; esac       # 어디에 있든 문법 검사 대상
@@ -93,7 +133,6 @@ jobs:
                   *) py=true; all=true ;;                                        # 루트의 그 밖의 파일 (pyproject.toml 등)
                 esac
               done < <(printf '%s\n' "$files")
-            fi
           fi
           if [ "$all" = true ]; then tests=all
           elif [ -n "$t" ]; then tests="${t# }"
@@ -222,8 +261,9 @@ jobs:
 
   trivy-db:
     # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (ci.yml · release.yml 이 같이 씀)
-    if: github.event_name == 'push'
-    needs: test
+    # 만들 이미지가 없으면 받지 않는다 (→ build 도 건너뜀)
+    if: github.event_name != 'pull_request' && needs.changes.outputs.images != 'none'
+    needs: [changes, test]
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
@@ -233,8 +273,10 @@ jobs:
   build:
     # 빌드 · Trivy · push 의 내용과 베이스 이미지·Trivy 버전은 .gitea/ci/build-image.sh · images.sh 한 곳이다 (release.yml 의 태그 릴리스도 같이 씀).
     # 여기에는 "언제 · 어떤 이미지를 돌릴지"만 둔다. 태그는 main 머지 = sha-<커밋 7자>.
-    if: github.event_name == 'push'
-    needs: [test, trivy-db]
+    # 어떤 이미지를 만들지는 changes 잡의 images. matrix 는 9개 그대로 두고(Gitea 1.22 는 동적 matrix 가 불확실)
+    # 대상이 아닌 이미지는 첫 단계에서 나머지 단계를 건너뛴다.
+    if: github.event_name != 'pull_request' && needs.changes.outputs.images != 'none'
+    needs: [changes, test, trivy-db]
     runs-on: self-hosted
     env:
       GIT_SHA: ${{ github.sha }}
@@ -243,19 +285,32 @@ jobs:
       matrix:
         image: [backend, collector, refiner, ai-monitor, frontend, kafka-connect, ops-tools, cadvisor, monstache]   # 이름 → Dockerfile 매핑은 images.sh
     steps:
+      - name: 이번에 만들 이미지인지 (changes 잡의 images)
+        id: s
+        run: |
+          case " ${{ needs.changes.outputs.images }} " in
+            *" ${{ matrix.image }} "*) echo "do=true" >> "$GITHUB_OUTPUT"; echo "${{ matrix.image }}: 바뀜 → 빌드한다" ;;
+            *) echo "do=false" >> "$GITHUB_OUTPUT"; echo "${{ matrix.image }}: 이 머지로 바뀌지 않음 → 건너뜀 (이 커밋의 sha- 태그는 만들지 않는다)" ;;
+          esac
       - uses: actions/checkout@v4
+        if: steps.s.outputs.do == 'true'
       - name: Harbor 로그인
+        if: steps.s.outputs.do == 'true'
         env:
           HARBOR_USER: ${{ secrets.HARBOR_USER }}
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
         run: bash .gitea/ci/build-image.sh login
       - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
+        if: steps.s.outputs.do == 'true'
         run: bash .gitea/ci/build-image.sh build ${{ matrix.image }}
       - name: Trivy report (HIGH/CRITICAL including unfixed)
+        if: steps.s.outputs.do == 'true'
         run: bash .gitea/ci/build-image.sh trivy-report ${{ matrix.image }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
+        if: steps.s.outputs.do == 'true'
         run: bash .gitea/ci/build-image.sh trivy-gate ${{ matrix.image }}
       - name: push
+        if: steps.s.outputs.do == 'true'
         run: bash .gitea/ci/build-image.sh push ${{ matrix.image }}
 
   # 배포는 여기서 하지 않는다: main 머지(sha-) 는 Harbor 까지. 서버 배포는 릴리스 태그 → release.yml 의 deploy job (docs/runbooks/auto-deploy.md)

@@ -55,7 +55,7 @@
 | 날짜 | 대상 · 버전 | High | Medium | Low | Info | 비고 |
 |---|---|---|---|---|---|---|
 | 12/15 | node0 :8081 · 1.0.0 | 0 | 2 | 5 | 3 | 첫 실행 (#219). 10038 CSP · 10020 클릭재킹 · 10021 nosniff · 10063 Permissions-Policy · 90004 COEP/COOP/CORP — 전부 응답 헤더 없음 → nginx `deploy/config/nginx/default.conf` 에 보안 헤더 추가 |
-| | | | | | | 헤더 적용 후 재검사 |
+| 12/15 | node0 :8081 · 1.0.0 + nginx 보안 헤더 | 0 | 0 | 1 | 3 | 재검사 (#121 머지). Medium 2 → 0 · Low 5 → 1. 남은 Low 는 90004 COEP 하나 — IGDB 표지 이미지 때문에 일부러 안 넣음 (WARN 유지). 10020 · 10021 · 10038 · 10063 을 FAIL 로 올림. Info 10109 · 10049 는 SPA · 캐시 안내라 조치 없음 |
 
 ## 문제가 생기면
 

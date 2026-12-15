@@ -1,4 +1,7 @@
-# 겜누리 릴리스 — Git 태그 <이미지>/<X.Y.Z> 를 push 하면 그 이미지 하나만 빌드 · Trivy · Harbor push → 자동 배포(deploy job)
+# 겜누리 릴리스 — Git 태그 <이미지>/<X.Y.Z> 를 push 하면 그 이미지 하나만 승격 · Trivy · Harbor push → 자동 배포(deploy job)
+#   승격(2026-12-15~): main 머지 때 ci.yml 이 만들어 Trivy 를 통과시킨 sha-<7자> 를 다시 빌드하지 않고 X.Y.Z 태그만 붙인다.
+#   그 커밋의 sha- 이미지가 없으면(이미지가 안 바뀐 커밋 등) 예전처럼 이 커밋에서 빌드한다. → build-image.sh promote
+#   그래서 태그는 main 의 머지 커밋에 붙인다 (git pull 한 main 의 HEAD). PR 브랜치의 커밋에 붙이면 매번 새로 빌드된다.
 #   backend/1.0.0 → gamenuri/backend 에 1.0.0 · 1.0 · 1 · sha-<7자>  (번호는 사람이 Git 태그로 정한다. naming-convention 2장)
 #   이미지 이름: backend · collector · refiner · ai-monitor · frontend · kafka-connect · ops-tools · cadvisor · monstache
 #   (목록의 기준은 .gitea/ci/images.sh 의 image_spec. 첫 릴리스 1.0.0 = 26b4faa, 2026-12-15)
@@ -39,10 +42,10 @@ jobs:
           HARBOR_USER: ${{ secrets.HARBOR_USER }}
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
         run: bash .gitea/ci/build-image.sh login
-      - name: 빌드 (태그 X.Y.Z · X.Y · X · sha-<7자>)
+      - name: 승격 (main 머지 때의 sha-<7자> → X.Y.Z · X.Y · X. 없으면 빌드)
         env:
           VERSION: ${{ steps.sel.outputs.version }}
-        run: bash .gitea/ci/build-image.sh build ${{ steps.sel.outputs.image }}
+        run: bash .gitea/ci/build-image.sh promote ${{ steps.sel.outputs.image }}
       - name: Trivy report (HIGH/CRITICAL including unfixed)
         run: bash .gitea/ci/build-image.sh trivy-report ${{ steps.sel.outputs.image }}
       - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · push 안 함)

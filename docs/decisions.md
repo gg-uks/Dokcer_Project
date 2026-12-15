@@ -1,6 +1,8 @@
 # 결정 기록
 형식: `YYYY-MM-DD | 결정 | 이유`
 
+- 2026-12-14 | **정제기(refiner)는 1개로 운영하고 상태 파일을 `refiner-state` 볼륨에 둔다** (Swarm 은 app2 고정, Compose 는 node0 한 대) | 지난 가격 · 게임 ID 대응표가 파일 상태라 여러 개가 나눠 처리하면 서로 모르는 가격을 "바뀜"으로 보고 `price_history` 가 중복된다. 처리량은 1개로 충분 (replay 265,916건을 약 1%/분)
+- 2026-12-14 | **마이그레이션 최종 replay 에서 동접자(`player_count`)는 뺀다** (`--exclude-kind player_count`) | Backend 는 최신값만 쓰고(`backend/app/services/cards.py`), 동접 이력을 쓰던 분석 A3 는 더 쓰지 않는다. 빠지는 구간은 12-07 05:50 ~ 새 수집 시작
 - 2026-12-14 | **CI 빌드는 BuildKit 으로 한다** (devops VM 에 `docker-buildx` 설치, `docker build --provenance=false`). 정리 타이머는 BuildKit 빌드 캐시(`docker builder prune`)도 같은 기준(80% · 72h → 90% · 24h)으로 지운다 | Ubuntu `docker.io` 29 에는 buildx 가 빠져 구형 빌더로 돌았고, containerd 저장소에서 캐시를 못 찾아 Python 이미지가 15초 → 1~2분으로 느려지고 태그 없는 중간 이미지가 쌓였다. BuildKit 테스트에서 두 번째 빌드가 CACHED 로 0.2초
 - 2026-12-14 | **CI 러너(devops VM)의 태그 없는 빌드 캐시는 디스크 80% 이상일 때만 정리한다.** 매일 04:00 KST 타이머가 72시간 지난 것을 지우고, 그래도 90% 이상이면 24시간 지난 것까지. 24시간 안의 캐시 · 볼륨 · 태그 있는 이미지는 자동으로 지우지 않는다 (`devops/maintenance/docker-cache-gc.sh`) | 캐시를 남겨야 빌드가 빠르지만, Harbor · Gitea 와 같은 디스크라 꽉 차면 함께 멈춘다 (12/14 94% 까지 참). 기준값은 2~3주 기록을 보고 조정
 - 2026-12-14 | **CI/CD 방향: main 머지마다 이미지 7개를 `sha-<7자>` 로 만들고, 배포는 당분간 사람이 매니저에서 `deploy/deploy.sh sha-…` 로 한다. 자동 배포(`deploy` job)는 수동 배포가 검증된 뒤 켠다.** 순서: ① 배포 설정(노드 IP · hosts · 매니저)을 실제 VM(192.168.0.240~249, mgr1~3)에 맞춤 → ② 수동 배포와 되돌리기 확인 → ③ 데이터 마운트 · 백업 복구 확인 → ④ 자동 배포. `X.Y.Z` 릴리스 태그는 당분간 기록용 | 지금 배포 설정이 실제 VM 과 달라 자동 배포를 바로 켤 수 없고, 배포가 `TAG` 하나로 7개를 받으므로 바뀐 이미지만 빌드하거나 이미지별 버전으로 배포하지 않는다

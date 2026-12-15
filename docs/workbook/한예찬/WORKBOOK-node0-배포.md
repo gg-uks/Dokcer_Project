@@ -161,9 +161,37 @@ $C logs --tail 3 refiner          # "대응표 itad 1000, steam 1036, alias 1571
   확인: `$C exec -T refiner sh -c 'touch /state/.w && rm /state/.w && echo 쓰기 OK'`
 - 컨테이너 안에서 `chown` 은 안 된다 (`cap_drop: ALL` → root 도 `Operation not permitted`). 필요 없으니 하지 않는다.
 
-## 9. 남은 일
+## 9. PC 수집분 replay 리허설 (12/14 ~ 12/15)
 
-- PC 수집분 replay 리허설
+PC 임시 수집기가 모은 zip(`D:\gamenuri-migration\collected\`, 백업 시각 `2026-12-07T05:50:47Z` 이후)을 node0 Kafka `raw.*` 로 다시 보냈다.
+- 옮기기: PC 에서 `collected/` · `tools/` 를 tar 로 묶어 `scp` → node0 `~/migration/` 에 풀었다 (약 270MB).
+  처음 실패는 tar 문제가 아니라 풀 폴더를 잘못 잡은 것이었다.
+```bash
+# node0 — 정제기 이미지로 일회용 컨테이너를 띄워 Kafka 망에 붙인다
+IMG=$(docker inspect -f '{{.Config.Image}}' gamenuri-compose-refiner-1)   # compose images 는 비어 나온다
+docker run --rm --network gamenuri-compose_kafka-net -u "$(id -u):$(id -g)" \
+  -v ~/migration:/m -w /m/tools --entrypoint python "$IMG" \
+  replay.py --collected /m/collected --checkpoint /m/replay-checkpoint.json \
+  --bootstrap kafka1:9092,kafka2:9092,kafka3:9092
+```
+- `--since` 기본값이 백업 시각(`2026-12-07T05:50:47Z`)이다. 최종 replay 에는 `--exclude-kind player_count` 를 붙인다 (`docs/decisions.md` 12-14).
+- 결과: **265,916건 전송, 실패 0.** checkpoint 는 node0 `~/migration/` 에만 둔다 (최종 replay 는 처음부터 보낸다).
+- 정제는 약 1%/분. 진행은 consumer group lag 대신 `logs --tail` 로 본다 (lag 조회는 느리다).
+- 검증 (`D:\gamenuri-migration\tools\verify.md` 2장, `deploy/lib/stack-exec.sh` 의 `mdb` 로):
+
+| 항목 | 결과 |
+|---|---|
+| `player_counts` | 332,000 → **506,000** (+174,000). 12-06 00시 ~ 12-14 11시 UTC **매시간 1000게임**, 경계(12-07 05시) 포함 빈 시간 없음 |
+| `prices_current` 최신 시각 | ITAD 판매처 모두 12-14 09:15Z, 다나와 11:51Z = PC 마지막 회차 |
+| 같은 줄 두 번 (재처리 흔적) | 1건 (at-least-once 재전달 수준) |
+| `price_history` 연속 같은 가격 | 2,535건. ITAD 판매처는 12-12 에서 끊김 = 주간 `itad-history`(최근 14일 재수집)가 겹친 것. VM 운영 때와 같고 Backend 가 조회할 때 합친다. 다나와 61건은 한 게임에 상품 번호 여럿으로 추정 |
+| node0 수집기 | 안 돌았음 (crontab 없음, `jobs` 프로필 컨테이너 없음, `raw_itad` 회차당 999건 그대로) |
+
+- node0 수집기 cron(`deploy/targets/compose.generated.cron`)은 **일부러 설치하지 않는다.** PC 임시 수집기가 계속 모으고 있어서, 둘 다 돌면 같은 회차가 두 번 들어간다.
+  켜는 순서는 마이그레이션 계획 A: PC 수집 끄기 → 남은 zip replay → 새 수집기 켜기.
+
+## 10. 남은 일
+
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
 - 되돌리기 시험 (이전 TAG 로 `up -d`)
 - 자동 배포: CI 가 node0 에 SSH 로 `git pull` → `render.py` → `TAG` 변경 → `pull` → `up -d` → `post-deploy.sh` → 헬스체크 · 실패 시 이전 TAG

@@ -45,6 +45,8 @@ python3 deploy/targets/render.py compose          # → deploy/targets/compose.g
 #    REGISTRY=harbor.gamenuri.internal:8443   HUB=harbor.gamenuri.internal:8443/dockerhub
 #    TAG=sha-<main 빌드 7자리>   ES_VERSION=8.19.26   KAFKA_CLUSTER_ID=<kafka-storage random-uuid>
 #    (CADVISOR_IMAGE 는 더 이상 안 쓴다 — Harbor gamenuri/cadvisor:${TAG})
+#    이미지별 태그(선택): BACKEND_TAG=1.0.1 처럼 <이미지>_TAG 를 두면 그 이미지만 그 태그, 없으면 TAG.
+#    한 번만 바꿔 띄울 때는 sudo BACKEND_TAG=1.0.1 docker compose … up -d backend 처럼 앞에 붙인다 (명령줄이 .env.compose 보다 우선)
 
 # 2. 비밀 파일 26개 + Harbor 로그인 (pull 전용 robot$gamenuri+deploy)
 sudo python3 deploy/targets/prepare-compose-secrets.py

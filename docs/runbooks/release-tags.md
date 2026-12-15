@@ -60,7 +60,30 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
 - Trivy 스캔은 **수정판이 있는 CRITICAL** 이 있으면 push 전에 멈춥니다 (HIGH 는 보고만 하고 멈추지 않습니다). 새 취약점이 생기면 이미지가 어느 날 갑자기 막힐 수 있습니다.
 - 릴리스 실행은 `test` 잡을 돌리지 않습니다. 태그는 main 에서 이미 검사를 통과한 커밋에 붙이세요.
 - 태그는 `release.yml` 이 들어 있는 커밋(main 의 `577f100` 이후) 이후의 커밋에만 쓸 수 있습니다.
-- 태그를 push 해도 서버에는 배포되지 않습니다. Harbor 에 이미지만 올라갑니다. 배포는 손으로 하고(`deploy/README.md`), 배포 파일은 아직 이미지 전체에 `TAG` 하나(`sha-<7자>`)를 씁니다. 그래서 이미지별 버전 번호는 지금은 Harbor 기록용입니다.
+- 태그를 push 해도 서버에는 배포되지 않습니다. Harbor 에 이미지만 올라갑니다. 배포는 사람이 합니다 (아래 "버전으로 배포하기").
+
+## 버전으로 배포하기
+
+배포 파일은 이미지마다 `<이미지>_TAG` 변수를 따로 받습니다. 주지 않은 이미지는 `deploy.sh` 인자 태그를 씁니다.
+
+| 변수 | 이미지 |
+|---|---|
+| `BACKEND_TAG` · `COLLECTOR_TAG` · `REFINER_TAG` · `AI_MONITOR_TAG` · `FRONTEND_TAG` | 같은 이름 이미지 |
+| `KAFKA_CONNECT_TAG` · `OPS_TOOLS_TAG` · `CADVISOR_TAG` · `MONSTACHE_TAG` | 같은 이름 이미지 (`-` 는 `_` 로) |
+
+```bash
+# Swarm (매니저에서)
+TARGET_V2=1 ./deploy.sh 1.0.0                      # 9개 모두 1.0.0
+BACKEND_TAG=1.0.1 TARGET_V2=1 ./deploy.sh 1.0.0    # backend 만 1.0.1
+BACKEND_TAG=1.0.0 TARGET_V2=1 ./deploy.sh 1.0.0    # 문제가 있으면 backend 만 되돌리기
+
+# node0 (Compose): deploy/.env.compose 에 TAG=1.0.0 · BACKEND_TAG=1.0.1 을 두거나, 명령 앞에 붙인다
+sudo BACKEND_TAG=1.0.1 docker compose -p gamenuri-compose --env-file deploy/.env.compose \
+  -f deploy/targets/compose.generated.yml up -d
+```
+
+- `deploy.sh` 는 시작할 때 이미지마다 쓸 태그를 출력합니다. 배포 전에 한 번 보세요.
+- Harbor 에 없는 번호를 주면 그 서비스만 이미지를 받지 못해 뜨지 않습니다 (Swarm 은 이전 버전으로 자동 되돌림).
 
 ## 릴리스 기록
 

@@ -139,7 +139,8 @@ docker pull harbor.gamenuri.internal:8443/gamenuri/backend:1.3.0
 ```bash
 docker login harbor.gamenuri.internal:8443 -u 'robot$gamenuri+deploy' --password-stdin   # 시크릿 붙여넣고 Ctrl-D
 cd deploy
-./deploy.sh sha-1a2b3c4                 # 이미지 7개가 모두 이 태그. 새 구성(mgr1~3)은 TARGET_V2=1 ./deploy.sh …
+./deploy.sh sha-1a2b3c4                 # 이미지 9개가 모두 이 태그. 새 구성(mgr1~3)은 TARGET_V2=1 ./deploy.sh …
+BACKEND_TAG=1.0.1 ./deploy.sh 1.0.0     # 이미지별: backend 만 1.0.1, 나머지 1.0.0 (deploy/README.md 6장)
 ```
 - 지금은 **사람이 매니저에서 직접 실행**한다 (CI 의 `deploy` job 은 꺼져 있음). 실제 VM 에서는 아직 실행해 보지 않았다.
 - `deploy.sh` 가 `--with-registry-auth` 를 붙인다(없으면 워커가 비공개 이미지를 못 받는다). 모든 노드에 §1 Linux 준비가 돼 있어야 한다.

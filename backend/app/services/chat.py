@@ -24,7 +24,13 @@ from sqlalchemy.orm import Session
 from app.clients.valkey import get_valkey
 from app.core.config import BackendSettings, get_backend_settings
 from app.core.errors import ApiError, unavailable
-from app.core.keys import CHAT_TTL_SECONDS, chat_intent_key, chat_key, chat_rate_key
+from app.core.keys import (
+    CHAT_INTENT_TTL_SECONDS,
+    CHAT_TTL_SECONDS,
+    chat_intent_key,
+    chat_key,
+    chat_rate_key,
+)
 from app.db.models import Game, GameAlias, PriceHistory
 from app.services import (
     chat_games,
@@ -379,7 +385,9 @@ def _interpret(question: str, s: BackendSettings, context: str = "") -> chat_int
     intent = chat_intent.parse(parsed)
     if intent is not None:
         try:
-            get_valkey().set(key, json.dumps(parsed, ensure_ascii=False), ex=CHAT_TTL_SECONDS)
+            get_valkey().set(
+                key, json.dumps(parsed, ensure_ascii=False), ex=CHAT_INTENT_TTL_SECONDS
+            )
         except redis.RedisError as exc:
             log.warning("챗봇 해석 캐시 저장 실패: %s", type(exc).__name__)
     return intent

@@ -31,7 +31,7 @@ class NetworkPolicyTest(unittest.TestCase):
                 probe = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
                 self.assertEqual(
                     probe["static_configs"][0]["targets"],
-                    ["https://192.168.56.126/", "https://192.168.56.254/"],
+                    ["https://192.168.0.244/"] if mode == "compose" else ["https://192.168.56.126/", "https://192.168.56.254/"],
                 )
                 if mode != "compose":
                     self.assertEqual(services["ai-monitor"]["ports"][0]["published"], 8001)
@@ -125,6 +125,21 @@ class Node0ExporterTest(unittest.TestCase):
         targets = [t for c in node["static_configs"] for t in c["targets"]]
         self.assertEqual(targets, [gw + ":9100"])
         self.assertFalse(gw.startswith("192.168."), "node_exporter 를 LAN 주소에 열면 안 된다")
+
+
+class SingleEntryProbeTest(unittest.TestCase):
+    """Single(node0) 은 HAProxy 가 node0 안에 있다 — 입구 감시는 node0 만, Swarm 게이트웨이는 보지 않는다."""
+
+    def test_compose_https_probe_is_node0_haproxy(self):
+        _, prom, _ = render("compose")
+        job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
+        targets = [t for c in job["static_configs"] for t in c["targets"]]
+        self.assertEqual(targets, ["https://192.168.0.244/"])
+
+    def test_swarm_https_probe_keeps_gateways(self):
+        _, prom, _ = render("swarm")
+        job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
+        self.assertEqual(len([t for c in job["static_configs"] for t in c["targets"]]), 2)
 
 if __name__ == "__main__":
     unittest.main()

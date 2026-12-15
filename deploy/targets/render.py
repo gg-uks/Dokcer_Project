@@ -275,10 +275,9 @@ def render(mode):
                 {"targets": [ip + ":9100"], "labels": {"instance": name}}
                 for name, ip in hosts.items()
             ]
-        if job["job_name"] == "blackbox-https":  # v2 게이트웨이 2대 (HAProxy)
-            job["static_configs"] = [
-                {"targets": ["https://" + NODES[g] + "/" for g in ("gw-a", "gw-b")]}
-            ]
+        if job["job_name"] == "blackbox-https":  # HAProxy 입구 — Swarm: v2 게이트웨이 2대, Single: node0 의 HAProxy
+            gws = [NODE0] if compose else [NODES[g] for g in ("gw-a", "gw-b")]
+            job["static_configs"] = [{"targets": ["https://" + ip + "/" for ip in gws]}]
         if job["job_name"] == "blackbox-vip":  # 두 입구 다 보되, 이 환경의 입구만 own="true" (경보)
             own = "single" if compose else "swarm"
             job["static_configs"] = [

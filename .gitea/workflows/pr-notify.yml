@@ -1,0 +1,28 @@
+# PR 알림 — PR 열림 · 다시 열림 · 머지/닫힘 · 승인/변경 요청을 Slack #ci-cd 에 한 줄로 (.gitea/ci/pr-notify.sh)
+#   Gitea 기본 Slack 웹훅(저장소 설정 → 웹훅)은 PR 본문 전체를 붙여 보내 읽기 어려워서 이것으로 바꿨다 (12/15).
+#   이 파일이 main 에 들어가면 그 웹훅은 지운다 (안 지우면 알림이 두 번 온다).
+#   필수 검사가 아니다 (브랜치 보호에 넣지 않는다). 실패해도 PR 머지에는 영향이 없다.
+name: pr-notify
+on:
+  pull_request:
+    types: [opened, reopened, closed]
+  pull_request_review:        # types 는 안 건다: Gitea 가 리뷰 action 을 어떻게 주는지 버전마다 달라서, 거르기는 pr-notify.sh 가 review.type 으로 한다
+
+jobs:
+  notify:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Slack #ci-cd 로 한 줄 알림
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          NUM: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          SENDER: ${{ github.event.sender.login }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          REVIEW: ${{ github.event.review.type || github.event.review.state }}
+        run: bash .gitea/ci/pr-notify.sh

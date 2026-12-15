@@ -185,5 +185,19 @@ class OwnVipOnlyTest(unittest.TestCase):
             self.assertEqual(targets, [f"https://{ip}/"], mode)
 
 
+class SingleServiceDownRuleTest(unittest.TestCase):
+    """ServiceDownSingle 이 빼는 서비스 = Swarm 에만 있는 서비스. 다르면 Single 에서 잘못된 경보가 울린다."""
+
+    def test_excludes_exactly_swarm_only_services(self):
+        import pathlib
+        import yaml
+        deploy = pathlib.Path(__file__).resolve().parents[1]
+        stack = set(yaml.safe_load((deploy / "docker-stack.yml").read_text())["services"])
+        single = set(render("compose")[0]["services"])
+        rules = (deploy / "config/prometheus/rules/platform.rules.yml").read_text()
+        want = "|".join(sorted(stack - single))
+        self.assertIn(f'service!~"{want}"', rules, f"Swarm 전용 서비스가 바뀜 → 규칙을 {want} 로")
+
+
 if __name__ == "__main__":
     unittest.main()

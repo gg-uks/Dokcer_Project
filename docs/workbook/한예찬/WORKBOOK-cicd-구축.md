@@ -313,7 +313,7 @@ docker builder prune                             # 빌드 캐시 전부 (다음 
 | 푸시 · Pull Request Synchronized | 끔 | PR 에 커밋할 때마다 온다 |
 | Actions 결과 | (없음) | Gitea 1.22 웹훅 이벤트 목록에 없다 → 워크플로의 `slack-notify.sh` |
 
-- 화면의 **"전달 시험"** 버튼을 눌러도 "최근의 Deliveries" 에 아무것도 안 생겼다 (PR 제목 편집 때처럼 화면 JS 문제로 보임). API(`POST …/hooks/1/tests`)는 비밀번호 인증이 401 이라 못 썼다 → 실제 PR 을 열어 시험했다.
+- 화면의 **"전달 시험"** 버튼을 눌러도 "최근의 Deliveries" 에 아무것도 안 생겼다 (PR 제목 편집 때처럼 화면 JS 문제로 보임). API(`POST …/hooks/1/tests`)는 비밀번호 인증이 401 이라 못 썼다 → 실제 PR 을 열어 시험했다 → **`#ci-cd` 에 알림 옴** (웹훅 정상, 버튼만 문제).
 
 ## 부록 A. CI 가 쓰는 파일과 규칙
 

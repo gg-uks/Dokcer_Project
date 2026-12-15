@@ -174,5 +174,16 @@ class FrontProbeTest(unittest.TestCase):
         )
 
 
+class OwnVipOnlyTest(unittest.TestCase):
+    """VIP 탐침은 자기 환경 것만 — 꺼진 다른 환경 VIP 를 매번 두드려 오류 로그가 쌓이지 않게."""
+
+    def test_each_mode_probes_only_its_vip(self):
+        for mode, ip in (("compose", "192.168.0.244"), ("swarm", "192.168.0.243")):
+            _, prom, _ = render(mode)
+            job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
+            targets = [t for c in job["static_configs"] for t in c["targets"]]
+            self.assertEqual(targets, [f"https://{ip}/"], mode)
+
+
 if __name__ == "__main__":
     unittest.main()

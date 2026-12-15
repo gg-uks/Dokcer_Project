@@ -300,7 +300,7 @@ def render(mode):
             else:
                 fronts = [f"{NODES[n]}:8080" for n in ("app1", "app2")]
             job["static_configs"] = [{"targets": ["http://" + a + path for a in fronts]}]
-        if job["job_name"] == "blackbox-vip":  # 두 입구 다 보되, 이 환경의 입구만 own="true" (경보)
+        if job["job_name"] == "blackbox-vip":  # 이 환경의 입구 VIP 만 (Swarm .243 · Single .244)
             own = "single" if compose else "swarm"
             job["static_configs"] = [
                 {
@@ -311,6 +311,7 @@ def render(mode):
                     },
                 }
                 for k, ip in VIPS.items()
+                if k == own  # 꺼진 다른 환경 VIP 는 안 봄 (매번 실패 → 오류 로그만 쌓임)
             ]
         if job["job_name"] == "blackbox-devops":
             job["static_configs"] = [

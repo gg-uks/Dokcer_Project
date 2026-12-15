@@ -248,10 +248,23 @@ body { overflow-x: clip; }
 .sw input:checked + span { background: var(--brand); } .sw input:checked + span::after { transform: translateX(20px); }
 .sw input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-.login { max-width: 400px; margin: 64px auto; padding: 40px 32px; display: grid; gap: 14px; text-align: center; border-radius: 20px; background: var(--panel); box-shadow: var(--shadow); }
-.login h1 { font-size: 22px; } .login p { margin: 0; } .login-logo { font-size: 36px; font-weight: 800; } .login-logo span { color: var(--brand); }
-.google { display: flex; gap: 10px; justify-content: center; align-items: center; margin-top: 8px; padding: 12px; font: inherit; font-weight: 600; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
-.google span { font-weight: 800; color: #4285f4; } .login code { font-size: 12px; }
+.login { position: relative; max-width: 400px; margin: 64px auto; padding: 40px 32px 32px; display: grid; gap: 16px; text-align: left; border-radius: 20px; background: var(--panel); box-shadow: var(--shadow); }
+.login h1 { margin: 0; font-size: 22px; } .login p { margin: 0; } .login-logo { font-size: 36px; font-weight: 800; line-height: 1.1; } .login-logo span { color: var(--brand); } .login code { font-size: 12px; }
+.login-perks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.login-perks li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
+.login-perks li::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+/* 로그인 카드의 꼬리표: 배너의 할인 꼬리표와 같은 모양을 카드 오른쪽 위 구멍에 건다 (흰 카드 위라 파란 태그) */
+.login .sale-hole { top: 22px; left: auto; right: 28px; background: var(--soft); box-shadow: inset 0 1px 3px rgba(20, 30, 50, .45); }
+.login .sale-hang { top: 21px; left: calc(100% - 69px); width: 56px; filter: drop-shadow(0 3px 4px rgba(20, 30, 50, .25)); }
+.login .sale-body { fill: var(--brand); stroke: var(--brand); }
+.login .sale-eye { fill: #fff; }
+.login .sale-loop { stroke: #aab2bf; }
+.login .sale-hang text { fill: #fff; }
+.google { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 8px; height: 46px; padding: 0 16px; font: inherit; font-weight: 600; border-radius: 99px; border: 1px solid #dadce0; background: #fff; color: #3c4043; cursor: pointer; transition: background-color .15s, box-shadow .15s; }
+.google:hover:not(:disabled) { background: #f8f9fa; box-shadow: 0 1px 3px rgba(60, 64, 67, .25); }
+.google:focus-visible { outline: 3px solid var(--brand-soft); outline-offset: 2px; border-color: var(--brand); }
+.google:disabled { opacity: .6; cursor: default; }
+.google-g { width: 18px; height: 18px; flex: none; }
 .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 32px 16px; }
 
 @media (max-width: 820px) {
@@ -454,11 +467,11 @@ kbd { font: inherit; font-size: 13px; padding: 1px 7px; border-radius: 6px; bord
 
 /* 배너의 할인 꼬리표: 표지 왼쪽 위 구멍에 고리를 걸고 비스듬히 매달린 긴 가격표. 숫자는 게임의 실제 할인율(discount_pct) */
 .banner-cover { position: relative; flex: none; transform: rotate(3deg); } .banner-cover .banner-art { transform: none; }
-.sale-hole { position: absolute; top: 10px; left: 10px; z-index: 2; width: 12px; height: 12px; border-radius: 50%; background: #0b1220; box-shadow: 0 0 0 2px rgba(255,255,255,.9), inset 0 1px 3px #000; }
+.sale-hole { position: absolute; top: 10px; left: 10px; z-index: 2; width: 12px; height: 12px; border-radius: 50%; background: #0b1220; box-shadow: inset 0 1px 3px #000; }
 .sale-hang { position: absolute; top: 13px; left: -31px; z-index: 3; width: 76px; overflow: visible; transform-origin: 62% 2.5%; animation: sale-sway 4s ease-in-out infinite; filter: drop-shadow(0 4px 5px rgba(0,0,0,.45)); pointer-events: none; }
 .sale-body { fill: #fff; stroke: #fff; stroke-width: 4; stroke-linejoin: round; }
 .sale-eye { fill: #0b1220; }
-.sale-loop { fill: none; stroke: #cfd4dc; stroke-width: 3; }
+.sale-loop { fill: none; stroke: #d9dde4; stroke-width: 1.2px; vector-effect: non-scaling-stroke; stroke-linecap: round; }   /* 얇은 실: 화면 크기와 상관없이 1.2px */
 .sale-hang text { fill: var(--brand); font-size: 28px; font-weight: 800; letter-spacing: -.02em; text-anchor: middle; }
 @keyframes sale-sway { 0%, 100% { transform: rotate(50deg); } 50% { transform: rotate(40deg); } }
 @media (prefers-reduced-motion: reduce) { .sale-hang { animation: none; transform: rotate(45deg); } }

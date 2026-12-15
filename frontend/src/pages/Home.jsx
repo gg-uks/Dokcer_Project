@@ -60,7 +60,7 @@ function Banner({ g }) {
         <svg className="sale-hang" viewBox="0 0 100 170" role="img" aria-label={`${g.discount_pct}% 할인`}>
           <path className="sale-body" d="M39 32H61L80 55V163Q80 167 76 167H24Q20 167 20 163V55Z" />
           <circle className="sale-eye" cx="50" cy="50" r="7" />
-          <ellipse className="sale-loop" cx="50" cy="26" rx="13" ry="24" transform="rotate(15 50 50)" />
+          <path className="sale-loop" d="M50 50C40 38 50 20 62 4C70 14 58 36 51 50" />
           <text transform="translate(50 112) rotate(-90)" dy="0.35em">-{g.discount_pct}%</text>
         </svg>
       </div>

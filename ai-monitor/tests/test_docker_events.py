@@ -33,6 +33,7 @@ def fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(docker_events, "down", {})
     monkeypatch.setattr(docker_events, "_recent", {})
     monkeypatch.setattr(docker_events, "_pending", {})
+    monkeypatch.setattr(docker_events, "stopping", {})
     monkeypatch.setattr(docker_events, "_handlers", {})
     monkeypatch.setattr(docker_events, "GRACE_SEC", 0.02)
     monkeypatch.setattr(main, "_unsent", set())
@@ -75,6 +76,18 @@ def test_restart_is_not_down_but_stop_is() -> None:
         # 다시 시작 → 복구
         await docker_events.handle(*docker_events.parse(_ev("start", "refiner"), PROJECT))
         assert calls[-1] == ("up", "refiner") and "refiner" not in docker_events.down
+
+    asyncio.run(go())
+
+
+def test_kill_shows_stopping_right_away() -> None:
+    async def go() -> None:
+        await docker_events.handle(*docker_events.parse(_ev("kill", "refiner"), PROJECT))
+        out = [{"name": "refiner", "group": "파이프라인", "status": "ok", "note": "", "running": 1}]
+        noc._apply_docker_events(out, docker_events.stopping["refiner"] + 2)
+        assert out[0]["status"] == noc.WARN and "멈추는 중" in out[0]["note"]
+        await docker_events.handle(*docker_events.parse(_ev("die", "refiner"), PROJECT))
+        assert "refiner" not in docker_events.stopping
 
     asyncio.run(go())
 

@@ -292,7 +292,14 @@ async def containers() -> list[dict]:
 
 
 def _apply_docker_events(out: list[dict], now: float) -> None:
-    """Docker 이벤트로 방금 멈춘 컨테이너는 Prometheus 를 기다리지 않고 바로 '멈춤' (Single)."""
+    """Docker 이벤트로 방금 멈춘 컨테이너는 Prometheus 를 기다리지 않고 바로 '멈춤' (Single).
+    종료 신호만 받은(아직 안 멈춘) 컨테이너는 '멈추는 중'(🟡)."""
+    for svc, t in docker_events.stopping.items():
+        if svc in docker_events.down:
+            continue
+        c = next((c for c in out if c["name"] == svc), None)
+        if c is not None and c["status"] != CRIT:
+            c.update(status=WARN, note=f"멈추는 중 ({int(now - t)}초, 종료 신호)")
     for svc, info in docker_events.down.items():
         note = f"멈춤 {int(now - info['at'])}초 전 (Docker 이벤트)"
         c = next((c for c in out if c["name"] == svc), None)

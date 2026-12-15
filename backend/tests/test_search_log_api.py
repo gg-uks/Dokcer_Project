@@ -110,7 +110,7 @@ def test_rank_ties_break_by_query_and_change_is_computed_against_previous_window
         (3, "포르자", 5, "same"),  # 3위 → 3위
         (4, "신작", 1, "new"),  # 이전에 없음
     ]
-    assert out.window == "1h"
+    assert out.window == "10m"
 
 
 def test_trending_keeps_top_10_only() -> None:
@@ -124,7 +124,7 @@ def test_trending_api_shape_and_es_query(env, valkey, monkeypatch) -> None:  # n
     client, *_ = env
     es = use_es(monkeypatch, FakeEs(_agg([("GTA", 2), ("그타", 1), ("포르자", 1)])))  # 실제 ES 응답
     body = client.get("/api/search/trending").json()
-    assert body["window"] == "1h"
+    assert body["window"] == "10m"
     assert [(i["rank"], i["query"], i["count"], i["change"]) for i in body["items"]] == [
         (1, "GTA", 2, "new"),
         (2, "그타", 1, "new"),
@@ -139,19 +139,19 @@ def test_trending_time_ranges_use_now(valkey, monkeypatch) -> None:  # noqa: ANN
     es = use_es(monkeypatch, FakeEs(_agg([])))
     search_log.get_trending(now=datetime(2026, 11, 24, 9, 0, 0, tzinfo=UTC))
     filters = es.calls[0]["aggs"]["windows"]["filters"]["filters"]
-    assert filters["cur"]["range"]["occurred_at"] == {"gte": "2026-11-24T08:00:00Z"}
+    assert filters["cur"]["range"]["occurred_at"] == {"gte": "2026-11-24T08:50:00Z"}
     assert filters["prev"]["range"]["occurred_at"] == {
-        "gte": "2026-11-24T07:00:00Z",
-        "lt": "2026-11-24T08:00:00Z",
+        "gte": "2026-11-24T08:40:00Z",
+        "lt": "2026-11-24T08:50:00Z",
     }
     outer = es.calls[0]["query"]["bool"]["filter"][1]["range"]["occurred_at"]
-    assert outer == {"gte": "2026-11-24T07:00:00Z", "lt": "2026-11-24T09:00:00Z"}
+    assert outer == {"gte": "2026-11-24T08:40:00Z", "lt": "2026-11-24T09:00:00Z"}
 
 
 def test_trending_empty_when_nobody_searched(env, valkey, monkeypatch) -> None:  # noqa: ANN001
     client, *_ = env
     use_es(monkeypatch, FakeEs(_agg([])))
-    assert client.get("/api/search/trending").json() == {"window": "1h", "items": []}
+    assert client.get("/api/search/trending").json() == {"window": "10m", "items": []}
 
 
 def test_trending_is_cached_for_a_minute(env, valkey, monkeypatch) -> None:  # noqa: ANN001
@@ -176,7 +176,7 @@ def test_trending_es_failure_is_empty_200_and_not_cached(env, valkey, monkeypatc
     client, *_ = env
     es = use_es(monkeypatch, FakeEs(error=error))
     r = client.get("/api/search/trending")
-    assert r.status_code == 200 and r.json() == {"window": "1h", "items": []}
+    assert r.status_code == 200 and r.json() == {"window": "10m", "items": []}
     assert valkey.data == {}  # 장애 결과를 1분 동안 붙잡아 두지 않는다
     client.get("/api/search/trending")
     assert len(es.calls) == 2

@@ -3,7 +3,8 @@
 데이터 흐름: 화면의 검색 → POST /api/events → Kafka `clickstream` → Kafka Connect → ES.
 여기서는 ES를 읽기만 한다. ES가 안 돼도 500을 내지 않고 빈 목록을 돌려준다(화면이 멈추지 않게).
 
-- 실시간 검색어: 최근 1시간의 검색어를 세어 상위 10개. 바로 앞 1시간과 순위를 비교해 change를 정함.
+- 실시간 검색어: 최근 10분의 검색어를 세어 상위 10개. 바로 앞 10분과 순위를 비교해 change를 정함.
+  (시연 때 참석자가 바로 순위 변동을 볼 수 있게 1시간에서 10분으로 줄였다. 2026-12-15)
   `GTA`/`gta`/`G T A`처럼 대소문자·공백만 다른 검색어는 한 검색어로 합쳐 센다.
 - 최근 검색어: 내 user_id의 가장 최근 검색어를 최신순으로, 중복 없이.
 - 결과(실시간 검색어)는 Valkey에 1분 저장한다. Valkey가 죽어도 ES에서 바로 읽는다.
@@ -26,8 +27,8 @@ from app.schemas.search_log import RecentOut, TrendingItem, TrendingOut
 log = logging.getLogger(__name__)
 
 INDEX = "clickstream-*"
-WINDOW = timedelta(hours=1)
-WINDOW_LABEL = "1h"
+WINDOW = timedelta(minutes=10)
+WINDOW_LABEL = "10m"
 TRENDING_SIZE = 10
 CANDIDATES = 100  # 합치기 전에 구간마다 가져올 검색어 수 (공백·대소문자 변형이 합쳐질 여유)
 RECENT_SIZE = 10

@@ -17,6 +17,7 @@ Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main
 | Git 태그 `<이미지>/X.Y.Z` | `release.yml` | 그 이미지만 빌드 · Trivy · push (`X.Y.Z` · `X.Y` · `X` · `sha-<7자>`) |
 | 매일 18:00 UTC | `secret-history.yml` | git 기록 전체 비밀 정보 검사 |
 | 배포 | `release.yml` `deploy` | 릴리스 태그 → 그 이미지만 켜져 있는 환경(node0 · Swarm)에 자동 배포. 10장 |
+| 웹 검사 | `release.yml` `zap` · `zap.yml` | OWASP ZAP baseline — 자동 배포 직후 + 매일 04:30 KST, 변수 `ZAP_TARGET`. `docs/runbooks/zap.md` |
 
 이미지 7개: `backend` · `collector` · `refiner` · `ai-monitor` · `frontend` · `kafka-connect` · `ops-tools`
 

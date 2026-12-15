@@ -80,3 +80,23 @@ jobs:
           IMAGE: ${{ steps.sel.outputs.image }}
           VERSION: ${{ steps.sel.outputs.version }}
         run: bash .gitea/ci/remote-deploy.sh
+
+  zap:
+    # 자동 배포가 끝난 환경을 OWASP ZAP baseline 으로 검사한다 (공격 요청 없음). 변수 ZAP_TARGET 이 비면 건너뜀.
+    # 매일 새벽 검사는 zap.yml. 읽는 법: docs/runbooks/zap.md
+    needs: deploy
+    if: vars.ZAP_TARGET != ''
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZAP baseline (${{ vars.ZAP_TARGET }})
+        env:
+          ZAP_TARGET: ${{ vars.ZAP_TARGET }}
+        run: bash .gitea/ci/zap-baseline.sh
+      - name: 보고서 올리기 (Artifacts → zap-report)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-report
+          path: zap-report/

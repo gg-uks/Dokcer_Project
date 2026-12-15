@@ -1,6 +1,7 @@
 # 결정 기록
 형식: `YYYY-MM-DD | 결정 | 이유`
 
+- 2026-12-15 | **발표까지 수집은 PC 임시 수집기 한 곳에서만 하고, node0 · Swarm 은 백업 복원 + replay 로 채운다.** 환경 안의 수집기 일정(cron · swarm-cronjob)은 켜지 않는다 (`infra/backup/README.md` 8.9) | 두 환경을 모두 시연해야 하는데 같은 IP(.244)라 동시에 못 켠다. 환경마다 수집하면 빈 구간 · 이중 수집 · 옛 값 덮어쓰기가 생긴다
 - 2026-12-14 | **정제기(refiner)는 1개로 운영하고 상태 파일을 `refiner-state` 볼륨에 둔다** (Swarm 은 app2 고정, Compose 는 node0 한 대) | 지난 가격 · 게임 ID 대응표가 파일 상태라 여러 개가 나눠 처리하면 서로 모르는 가격을 "바뀜"으로 보고 `price_history` 가 중복된다. 처리량은 1개로 충분 (replay 265,916건을 약 1%/분)
 - 2026-12-14 | **마이그레이션 최종 replay 에서 동접자(`player_count`)는 뺀다** (`--exclude-kind player_count`) | Backend 는 최신값만 쓰고(`backend/app/services/cards.py`), 동접 이력을 쓰던 분석 A3 는 더 쓰지 않는다. 빠지는 구간은 12-07 05:50 ~ 새 수집 시작
 - 2026-12-14 | **CI 빌드는 BuildKit 으로 한다** (devops VM 에 `docker-buildx` 설치, `docker build --provenance=false`). 정리 타이머는 BuildKit 빌드 캐시(`docker builder prune`)도 같은 기준(80% · 72h → 90% · 24h)으로 지운다 | Ubuntu `docker.io` 29 에는 buildx 가 빠져 구형 빌더로 돌았고, containerd 저장소에서 캐시를 못 찾아 Python 이미지가 15초 → 1~2분으로 느려지고 태그 없는 중간 이미지가 쌓였다. BuildKit 테스트에서 두 번째 빌드가 CACHED 로 0.2초

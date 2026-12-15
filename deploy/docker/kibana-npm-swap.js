@@ -5,8 +5,8 @@
 // 확인(2026-12-15): Fleet(tar) · Canvas(archiver) · archiver-utils · piscina(glob) · @kbn/cli(del) 위치에서 실제 호출 시험 OK, Kibana available
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),{execFileSync}=require('child_process');
 const K='/usr/share/kibana/node_modules';
-const list=[['cross-spawn','7.1.1'],['ws','8.23.0'],['minimatch','11.0.8'],['dompurify','3.5.0'],
-  ['protobufjs','7.6.6'],['baseline-browser-mapping','2.11.12'],['tar','8.0.2'],['glob','14.0.6']];
+const list=[['cross-spawn','7.1.1'],['ws','8.23.0'],['minimatch','11.0.10'],['dompurify','3.5.0'],
+  ['protobufjs','7.6.6'],['baseline-browser-mapping','2.11.12'],['tar','8.0.2'],['glob','14.0.6'],['node-forge','1.4.4']];
 const dropNested=new Set(['glob']);
 const semver=require(K+'/semver');
 const reg=async n=>(await fetch('https://registry.npmjs.org/'+n.replace('/','%2f'))).json();

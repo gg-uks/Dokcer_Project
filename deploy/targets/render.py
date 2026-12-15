@@ -69,7 +69,9 @@ PIN = {
     "valkey-exporter": "data1",  # Valkey 옆
     "pushgateway": "mon1",
     "blackbox-exporter": "mon1",
-    "refiner": "app2",  # 상태 볼륨(refiner-state)이 노드에 묶인다 — 옮겨 가면 지난 가격을 잃는다
+    # 상태 볼륨(refiner-state)이 노드에 묶인다 — 옮겨 가면 지난 가격을 잃는다.
+    # backup 과 같은 노드(data3)여야 매일 백업이 상태 파일을 DB 덤프와 같은 폴더에 넣는다 (12/15)
+    "refiner": "data3",
 }
 GLOBAL_ALL = {"alloy", "portainer-agent"}  # 노드마다 1개 (manager 포함 · 로그 · 에이전트)
 EGRESS = {

@@ -41,6 +41,17 @@ DAY=$(TZ=Asia/Seoul date +%F)
 DIR="$BACKUP_ROOT/$DAY"
 mkdir -p "$DIR"
 umask 077
+# 스냅샷 시각(UTC) — 복구 뒤 replay.py --since 에 넣는 값. 상태 파일 → DB 순서로 뜨므로
+# 상태가 DB 보다 조금 이르다: 그 사이 메시지는 다시 보내도 price_history 에 많아야 한 줄 겹칠 뿐 빠지지 않는다
+SNAP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# 정제기 상태 파일 (지난 가격 · 게임 ID 대응표). DB 와 같은 시각의 것이어야 replay 때 이력이 겹치지 않는다
+# 정제기는 임시 파일에 쓰고 바꿔 끼우므로 언제 복사해도 반쯤 쓴 파일은 없다
+if [[ -d /refiner-state ]]; then
+  mkdir -p "$DIR/refiner-state"
+  for f in refiner_last_prices.json refiner_id_map.json; do
+    if [[ -f "/refiner-state/$f" ]]; then cp "/refiner-state/$f" "$DIR/refiner-state/$f"; fi
+  done
+fi
 MYCNF=$(mktemp); trap 'rm -f "$MYCNF"' EXIT
 printf '[client]\nuser=%s\npassword=%s\n' "${MARIADB_BACKUP_USER:-backup}" "$MARIADB_PASSWORD" > "$MYCNF"
 
@@ -50,6 +61,9 @@ mv "$DIR/mariadb.sql.gz.tmp" "$DIR/mariadb.sql.gz"
 
 mongodump --uri "$MONGO_URI" --readPreference=secondary --gzip --archive="$DIR/mongo.archive.gz.tmp" --quiet
 mv "$DIR/mongo.archive.gz.tmp" "$DIR/mongo.archive.gz"
+
+echo "$SNAP" > "$DIR/SNAPSHOT_AT"
+(cd "$DIR" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)   # restore.sh 가 확인
 
 find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' \
   -mtime +"$RETENTION_DAYS" -exec rm -rf -- {} +

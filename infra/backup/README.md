@@ -510,8 +510,9 @@ PC 수집기 (환경과 무관, 항상 켜 둠) ──zip──▶ replay.py ─
 
 **환경을 띄우는 절차 = 복구 절차 (node0 · Swarm 같음)**
 1. `deploy/restore.sh --live <덤프 폴더>` — 덤프 시각까지 채운다
-2. 정제기 상태 파일을 `refiner-state` 볼륨에 넣는다 (**덤프와 같은 시각의 것**) — `docs/workbook/한예찬/WORKBOOK-node0-배포.md` 8장
-3. `replay.py --since <덤프 시각>` — 그 뒤부터 지금까지 채운다. checkpoint 는 **환경마다 따로** 둔다
+2. 정제기 상태 파일을 `refiner-state` 볼륨에 넣는다 (**덤프와 같은 시각의 것**). 12/15 이후 백업은 1번이 폴더의 `refiner-state/` 로 자동으로 한다.
+   그 전 백업(마이그레이션 `2026-12-07`)은 손으로 — `docs/workbook/한예찬/WORKBOOK-node0-배포.md` 8장
+3. `replay.py --since <덤프 시각>` — 그 뒤부터 지금까지 채운다. 시각은 폴더의 `SNAPSHOT_AT` (1번 끝에 출력). checkpoint 는 **환경마다 따로** 둔다
 4. 검증 — `D:\gamenuri-migration\tools\verify.md` 2장 (node0 결과: 워크북 9장)
 - 시연 직전에는 3번만 다시 한다 (같은 checkpoint 로 새 zip 만 보낸다).
 - 2026-12-14~15 node0 에서 1~4 를 끝까지 해 봤다.
@@ -520,8 +521,8 @@ PC 수집기 (환경과 무관, 항상 켜 둠) ──zip──▶ replay.py ─
 | # | 빈틈 | 위험 | 대응 |
 |---|---|---|---|
 | 1 | 수집 원본 사본이 PC 한 곳뿐 | PC 디스크 고장 = 12-07 이후 데이터 손실 | `D:\gamenuri-migration` 을 외장하드에 복사, 정기적으로 갱신 (**가장 급함**) |
-| 2 | 정제기 상태 파일이 백업에 안 들어간다 | 덤프와 시각이 다른 상태 파일로 replay 하면 `price_history` 중복 | 덤프를 뜰 때 `refiner-state` 볼륨도 같이 뜬다 (`deploy/` 스크립트 수정, 별도 PR) |
-| 3 | 덤프 시각이 기록되지 않는다 | `--since` 를 틀리면 구간이 빠지거나 겹친다 | 덤프 폴더에 시각 파일을 남기고 `restore.sh` 가 출력 (별도 PR) |
+| 2 | ~~정제기 상태 파일이 백업에 안 들어간다~~ **해결 (12/15)** | 덤프와 시각이 다른 상태 파일로 replay 하면 `price_history` 중복 | `backup` 이 `refiner-state` 볼륨(읽기 전용)을 `<날짜>/refiner-state/` 로 복사. Swarm 은 정제기를 backup 과 같은 data3 에 고정 (볼륨이 노드에 묶여서). `restore.sh --live` 가 되돌리고 정제기 재시작 |
+| 3 | ~~덤프 시각이 기록되지 않는다~~ **해결 (12/15)** | `--since` 를 틀리면 구간이 빠지거나 겹친다 | `<날짜>/SNAPSHOT_AT` (UTC) + `SHA256SUMS`. 상태 파일 → DB 순서로 떠서 상태가 조금 이르다 = 겹침은 있어도 빠짐은 없다. `restore.sh` 가 출력 |
 
 발표가 끝나 PC 를 끌 때 마이그레이션 계획 A 로 바꾼다: PC 수집 끄기 → 남은 zip replay → 운영할 환경의 수집기 일정 켜기
 (Compose 는 호스트 시간대 `Asia/Seoul` 확인 후 crontab 설치).

@@ -260,7 +260,10 @@ devops VM 은 swarm 밖이라 `backup` 서비스가 닿지 않는다 → **devop
 2. **Gitea**: compose 로 빈 Postgres · Gitea 기동 → 멈춤 → dump 안의 SQL 로 DB 복원 · `data/` · `app.ini` 되돌림 → 시작 → `gitea doctor check` → runner 토큰으로 runner 재등록 → 저장소 하나 push 해 CI 가 도는지 확인.
 3. 이유: 서비스 복구(노드가 이미지 받기)에는 Harbor 만 필요하고, Gitea 는 "다음 배포" 부터 필요하다.
 
-### Gitea → GitHub 푸시 미러 (선택)
+### Gitea → GitHub 푸시 미러 (선택 → **설정됨 12/15**)
+
+> 설정됨: GitHub `HahnKa/gamenuri-mirror` (Private), push 할 때 + 1시간마다, 토큰 만료 **2027-01-14**. 기록: `docs/workbook/한예찬/WORKBOOK-gitea-구축.md` 14장.
+
 
 Gitea 기능(저장소 **설정 → 저장소 → 미러 설정 → 푸시 미러**). Gitea 가 `git push --mirror` 로 **모든 브랜치 · 태그**를 GitHub 에 복사한다.
 

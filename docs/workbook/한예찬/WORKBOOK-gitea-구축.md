@@ -363,6 +363,25 @@ curl -sS -o /dev/null -w "%{http_code}\n" https://git.gamenuri.internal:3000/   
 
 ---
 
+## 14. GitHub 푸시 미러 (12/15)
+
+코드(브랜치 · 태그 · 커밋)의 바깥 사본. 절차와 복구 방법은 [`infra/backup/README.md`](../../../infra/backup/README.md) 4.5장 "Gitea → GitHub 푸시 미러".
+
+| 항목 | 값 |
+|---|---|
+| 대상 | GitHub `HahnKa/gamenuri-mirror` — **Private · 빈 저장소로 생성 · Actions 끔(Disable actions)** · 해시 SHA-1 (Gitea 와 같아야 함) |
+| 토큰 | fine-grained `gitea-push-mirror` · 이 저장소만 · Contents + **Workflows** Read and write · **만료 2027-01-14 (30일)** — 만료되면 미러가 조용히 멈춘다 |
+| Gitea 설정 | `gamenuri/docker-project` → 설정 → 미러 설정 → 푸시 미러. 사용자 `HahnKa` · 비밀번호 = 토큰 · **Sync when commits are pushed** · 간격 `1h0m0s` |
+| 첫 동기화 | 2026-12-15 18:53 KST, 오류 없음. Gitea 브랜치 48 · 태그 19 가 GitHub 에 보임 |
+
+- GitHub 의 Import repository 는 쓰지 않는다: GitHub 가 내부망 Gitea 에 접속할 수 없고, 한 번 복사로 끝난다. 푸시 미러는 Gitea → GitHub 방향이라 빈 저장소만 있으면 된다.
+- 원래 저장소 `gg-uks/Dokcer_Project` 로 미러하지 않는다: `--mirror` 가 그쪽에만 있는 브랜치를 지운다.
+- GitHub 쪽에 직접 push 하지 않는다 (다음 미러 때 지워진다). **미러는 백업이 아니다** — Gitea 에서 지운 브랜치는 GitHub 에서도 지워진다. 이슈 · PR · Secrets 는 가지 않는다 → `gitea dump`.
+- 확인: Gitea 미러 화면의 Last update · 오류 (또는 API `GET /repos/gamenuri/docker-project/push_mirrors` 의 `last_update` · `last_error`).
+- [ ] 토큰 만료(2027-01-14) 전에 새 토큰으로 바꾸기 — 미러 줄 삭제 후 같은 설정으로 다시 추가
+
+---
+
 ## 부록 A. 서버 인증서가 바뀌어야 할 때 (이름·IP 변경, 2028-12 만료)
 
 CA는 그대로 두고 서버 인증서만 다시 만들면 팀원 PC 쪽은 바꿀 것이 없다.

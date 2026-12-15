@@ -77,7 +77,7 @@ cmd_promote() {
   image_spec "$img" || die "알 수 없는 이미지: $img"
   ref=$REGISTRY/gamenuri/$img; src=$ref:sha-$SHA7
   if docker pull -q "$src" >/dev/null 2>&1; then
-    echo "sha_in_registry=true" >> "${GITHUB_OUTPUT:-/dev/null}"   # push 가 이 sha- 태그를 다시 올리지 않게 (불변 → 412)
+    echo "sha_in_registry=true" >> "${GITHUB_OUTPUT:-/dev/null}"   # push 가 이 sha- 태그를 다시 올리지 않게 (아래 cmd_push 설명 · 412)
     rev=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$src" 2>/dev/null || true)
     if [ "$rev" = "$GIT_SHA" ]; then
       for t in "${TAGS[@]}"; do [ "$ref:$t" = "$src" ] || docker tag "$src" "$ref:$t"; done
@@ -97,7 +97,8 @@ cmd_promote() {
 cmd_trivy_report() { local img=$1; compute_tags; trivy_run --exit-code 0 --severity HIGH,CRITICAL "$REGISTRY/gamenuri/$img:sha-$SHA7"; }
 cmd_trivy_gate()   { local img=$1; compute_tags; trivy_run --exit-code 1 --severity CRITICAL --ignore-unfixed "$REGISTRY/gamenuri/$img:sha-$SHA7"; }
 
-# Harbor 는 X.Y.Z 와 sha- 태그를 불변으로 둔다 → 이미 있는 태그를 다시 push 하면 같은 이미지여도 412 Precondition Failed.
+# Harbor 불변 규칙은 X.Y.Z 태그에만 걸려 있지만 판단은 이미지(artifact) 단위다 → X.Y.Z 가 붙은 이미지의
+# 다른 태그(sha-)를 다시 push 하면 같은 이미지여도 412 Precondition Failed. 승격 push 가 X.Y.Z 를 먼저 올리므로 걸린다.
 # (12/15 ai-monitor/1.0.1 · 1.0.2 릴리스가 승격한 sha- 를 다시 push 하다 실패했다)
 # 그래서 Harbor 에 **같은 digest 로 이미 있는** 태그는 건너뛴다. 다른 이미지로 덮어쓰려 하면 지금처럼 실패한다 (= 버전을 올릴 것).
 # 덕분에 실패한 릴리스를 다시 실행해도 이미 올라간 태그에서 막히지 않는다.
@@ -114,7 +115,7 @@ cmd_push() {
   ref=$REGISTRY/gamenuri/$img
   for t in "${TAGS[@]}"; do
     if [ "$t" = "sha-$SHA7" ] && [ "${SHA_IN_REGISTRY:-}" = true ]; then
-      echo "건너뜀: $img:$t — Harbor 에 이미 있는 승격 원본 (불변 태그라 다시 올리지 않는다)"; continue
+      echo "건너뜀: $img:$t — Harbor 에 이미 있는 승격 원본 (X.Y.Z 가 붙어 불변이 된 이미지라 다시 올리지 않는다)"; continue
     fi
     loc=$(local_digest "$ref" "$t")
     if [ -n "$loc" ]; then

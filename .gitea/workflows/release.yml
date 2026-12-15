@@ -53,7 +53,7 @@ jobs:
         run: bash .gitea/ci/build-image.sh trivy-gate ${{ steps.sel.outputs.image }}
       - name: push
         # X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 여기서 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
-        # sha-<7자> 도 Harbor 에서 불변이다 → 승격 원본(Harbor 에서 받은 것)은 다시 올리지 않는다 (SHA_IN_REGISTRY)
+        # 불변은 이미지 단위라 X.Y.Z 를 먼저 올린 뒤에는 같은 이미지의 sha- 를 다시 올릴 수 없다(412) → 승격 원본은 다시 올리지 않는다 (SHA_IN_REGISTRY)
         env:
           VERSION: ${{ steps.sel.outputs.version }}
           SHA_IN_REGISTRY: ${{ steps.p.outputs.sha_in_registry }}

@@ -7,7 +7,7 @@
 //
 // 라벨은 개수가 적은 것만 (service · level · log_type · status_class · method …).
 // 경로 · 상태 코드 · 응답 시간처럼 값이 많은 것은 구조화 메타데이터로 둔다 (Loki 가 느려지지 않게).
-// 화면: http://<VM>:12345 (파이프라인 상태) · 로그 조회는 Grafana
+// 화면: http://<VM>:12345 (파이프라인 상태) · 로그 조회는 ai-monitor(NOC 로그 탭)
 // 환경 변수: ALLOY_ENV (dev · prod) · ALLOY_NODE (운영: 노드 이름, 라벨 node)
 
 discovery.docker "containers" {

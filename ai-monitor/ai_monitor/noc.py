@@ -1,6 +1,6 @@
 """직접 만든 관제 화면 — GET /noc (화면) · GET /noc/data (2초마다 읽는 JSON).
 
-Grafana 와 같은 데이터(Prometheus · 자동 점검 · 장애 기록)를 겜누리 디자인으로 그린다.
+Prometheus · 자동 점검 · 장애 기록 · Loki 로그를 겜누리 디자인으로 그린다.
 흐름도의 각 칸은 '사용자 요청 경로'와 '데이터 경로'의 한 단계이고, 상태는 가장 나쁜 근거를 따른다:
 자동 점검 결과(1초 · 5~15초) → Prometheus 지표 → 지금 울리는 경보(service 라벨).
 """
@@ -55,7 +55,6 @@ NODES = {
     "prometheus": ("Prometheus", "지표 · 경보 규칙"),
     "alertmanager": ("Alertmanager", "경보 묶기 · 전달"),
     "aimon": ("ai-monitor", "자동 점검 · 조치"),
-    "grafana": ("Grafana", "대시보드"),
     "loki": ("Loki · Alloy", "로그 수집 · 저장"),
     "backup": ("백업", "MariaDB · Mongo 매일"),
 }
@@ -77,7 +76,6 @@ NODE_RX = {
     "prometheus": r"^prometheus$",
     "alertmanager": r"^alertmanager$",
     "aimon": r"^ai-monitor$",
-    "grafana": r"^grafana$",
     "loki": r"^(loki|alloy)$",
     "backup": r"^backup$",
 }
@@ -108,7 +106,6 @@ NODE_GROUP = {
     "prometheus": "모니터링",
     "alertmanager": "모니터링",
     "aimon": "모니터링",
-    "grafana": "모니터링",
     "loki": "모니터링",
     "collector": "파이프라인",
     "kafka": "파이프라인",
@@ -124,7 +121,6 @@ ALERT_NODE = [
     ("alertmanager", "alertmanager"),
     ("ai-monitor", "aimon"),
     ("aimonitor", "aimon"),
-    ("grafana", "grafana"),
     ("loki", "loki"),
     ("alloy", "loki"),
     ("backup", "backup"),
@@ -188,7 +184,7 @@ SERIES = {
 }
 
 # ── 전체 컨테이너 ──
-# 컨테이너 이름 → 그룹 (Grafana 관제 현황판과 같은 규칙)
+# 컨테이너 이름 → 그룹
 CT_GROUPS = [
     ("웹", r"frontend|gateway|haproxy|nginx"),
     ("API", r"api|-svc$|^(user|game|price|review|event)"),
@@ -196,7 +192,7 @@ CT_GROUPS = [
     ("파이프라인", r"kafka|refiner|collector|connect"),
     (
         "모니터링",
-        r"prometheus|grafana|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter"
+        r"prometheus|loki|alloy|alertmanager|ai-monitor|cadvisor|node-exporter"
         r"|portainer|exporter|pushgateway",
     ),
 ]

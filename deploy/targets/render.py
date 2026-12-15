@@ -64,7 +64,6 @@ PIN = {
     "mongodb-exporter": "data2",
     "kibana": "mon1",
     "prometheus": "mon1",
-    "grafana": "mon1",
     "alertmanager": "mon1",
     "ai-monitor": "mon1",
     "loki": "mon1",
@@ -87,7 +86,6 @@ EGRESS = {
     "ai-monitor",
     "alertmanager",
     "prometheus",
-    "grafana",  # 플러그인(시계 · Infinity)을 처음 시작할 때 받는다
     "blackbox-exporter",  # 게이트웨이(HAProxy) IP 로 HTTPS 확인 — 내부 overlay 밖
 }
 
@@ -234,7 +232,6 @@ def render(mode):
         services["frontend"]["ports"] = [NODE0 + ":8081:80"]
         services["frontend2"] = copy.deepcopy(services["frontend"])
         services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
-        services["grafana"]["ports"] = ["127.0.0.1:3000:3000"]
         services["ai-monitor"]["ports"] = ["127.0.0.1:8001:8000"]  # 관제상황판 (node0 에서 SSH 터널)
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
         services["portainer"]["ports"] = ["127.0.0.1:9443:9443"]
@@ -252,7 +249,7 @@ def render(mode):
             {"target": 80, "published": 8080, "protocol": "tcp", "mode": "host"}
         ]
         # Only mon1 can publish operator UIs; firewall limits their source.
-        for name, port in (("grafana", 3000), ("kibana", 5601), ("portainer", 9443)):
+        for name, port in (("kibana", 5601), ("portainer", 9443)):
             services[name]["ports"] = [
                 {"target": port, "published": port, "protocol": "tcp", "mode": "host"}
             ]

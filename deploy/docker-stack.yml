@@ -680,37 +680,7 @@ services:
       <<: *pinned                              # 장애 기록 볼륨이 있어 노드 고정
       placement: { constraints: [node.labels.tier == ops] }
 
-  grafana:                                     # gw1 HAProxy 3000(HTTPS) 로만 공개
-    image: ${HUB}/grafana/grafana:12.4.17         # Infinity 플러그인 4.x 는 12.2.5 이상
-    ports: [{ target: 3000, published: 3000, protocol: tcp, mode: ingress }]
-    networks: [mon-net]
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_SERVER_ROOT_URL: ${GRAFANA_PUBLIC_URL}
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/00-noc.json
-      # 시계 · Infinity(장애 현황 표). 처음 시작할 때 grafana.com 에서 받는다 (egress 필요)
-      GF_INSTALL_PLUGINS: grafana-clock-panel,yesoreyeram-infinity-datasource
-    secrets: [grafana_admin_password]
-    configs:                                   # deploy/config/grafana (dev 와 같은 파일)
-      - { source: grafana_datasource, target: /etc/grafana/provisioning/datasources/datasource.yml }
-      - { source: grafana_dashboards, target: /etc/grafana/provisioning/dashboards/dashboards.yml }
-      - { source: gdash_00, target: /etc/grafana/dashboards/00-noc.json }
-      - { source: gdash_01, target: /etc/grafana/dashboards/01-overview.json }
-      - { source: gdash_02, target: /etc/grafana/dashboards/02-pipeline.json }
-      - { source: gdash_03, target: /etc/grafana/dashboards/03-nodes.json }
-      - { source: gdash_04, target: /etc/grafana/dashboards/04-ai.json }
-      - { source: gdash_05, target: /etc/grafana/dashboards/05-logs.json }
-      - { source: gdash_06, target: /etc/grafana/dashboards/06-web.json }
-      - { source: gdash_07, target: /etc/grafana/dashboards/07-db.json }
-      - { source: gdash_08, target: /etc/grafana/dashboards/08-slo.json }
-    volumes: [grafana-data:/var/lib/grafana]
-    logging: *logging
-    deploy:
-      <<: *pinned
-      placement: { constraints: [node.labels.tier == ops] }
-
-  loki:                                        # 로그 저장소 (7일) — Alloy 가 보내고 Grafana · ai-monitor 가 읽는다
+  loki:                                        # 로그 저장소 (7일) — Alloy 가 보내고 ai-monitor(NOC 로그 탭) 가 읽는다
     image: ${HUB}/grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/loki.yml"]
     networks: [mon-net]
@@ -907,7 +877,6 @@ volumes:                                       # local 볼륨 → placement 로 
   es-data: {}
   prometheus-data: {}
   alertmanager-data: {}
-  grafana-data: {}
   loki-data: {}
   alloy-data: {}                               # global 서비스 → 노드마다 따로 생긴다
   portainer-data: {}
@@ -950,7 +919,6 @@ secrets:                                       # deploy/setup-swarm.sh 가 만�
   slack_webhook:             { external: true }
   slack_bot_token:           { external: true }   # 없으면 'unset' (setup-swarm.sh)
   slack_app_token:           { external: true }
-  grafana_admin_password:    { external: true }
 
 configs:                                       # 파일을 바꾸면 deploy.sh 가 해시로 새 이름을 붙여 교체
   nginx_conf:         { name: "gamenuri_nginx_${CFG_NGINX}",       file: ./config/nginx/default.conf }
@@ -960,19 +928,8 @@ configs:                                       # 파일을 바꾸면 deploy.sh �
   rules_replicas:     { name: "gamenuri_rrepl_${CFG_MON}",         file: ./config/prometheus/rules/replicas.rules.yml }
   blackbox_yml:       { name: "gamenuri_blackbox_${CFG_MON}",      file: ./config/blackbox/blackbox.yml }
   alertmanager_yml:   { name: "gamenuri_am_${CFG_AM}",             file: ./config/alertmanager/alertmanager.yml }
-  grafana_datasource: { name: "gamenuri_grafana_ds_${CFG_GDS}",    file: ./config/grafana/datasource.yml }
   monstache_toml:     { name: "gamenuri_monstache_${CFG_MONSTACHE}", file: ./config/monstache/monstache.toml }
   # 모니터링 · 로그 (CFG_MON = 아래 파일 전체 해시 — 하나라도 바뀌면 모두 새 이름으로 교체)
-  grafana_dashboards: { name: "gamenuri_gprov_${CFG_MON}", file: ./config/grafana/dashboards.yml }
-  gdash_00:           { name: "gamenuri_gdash00_${CFG_MON}", file: ./config/grafana/dashboards/00-noc.json }
-  gdash_01:           { name: "gamenuri_gdash01_${CFG_MON}", file: ./config/grafana/dashboards/01-overview.json }
-  gdash_02:           { name: "gamenuri_gdash02_${CFG_MON}", file: ./config/grafana/dashboards/02-pipeline.json }
-  gdash_03:           { name: "gamenuri_gdash03_${CFG_MON}", file: ./config/grafana/dashboards/03-nodes.json }
-  gdash_04:           { name: "gamenuri_gdash04_${CFG_MON}", file: ./config/grafana/dashboards/04-ai.json }
-  gdash_05:           { name: "gamenuri_gdash05_${CFG_MON}", file: ./config/grafana/dashboards/05-logs.json }
-  gdash_06:           { name: "gamenuri_gdash06_${CFG_MON}", file: ./config/grafana/dashboards/06-web.json }
-  gdash_07:           { name: "gamenuri_gdash07_${CFG_MON}", file: ./config/grafana/dashboards/07-db.json }
-  gdash_08:           { name: "gamenuri_gdash08_${CFG_MON}", file: ./config/grafana/dashboards/08-slo.json }
   loki_yml:           { name: "gamenuri_loki_${CFG_MON}",    file: ./config/loki/loki.yml }
   loki_rules:         { name: "gamenuri_rlogs_${CFG_MON}",   file: ./config/loki/logs.rules.yml }
   alloy_config:       { name: "gamenuri_alloy_${CFG_MON}",   file: ./config/alloy/config.alloy }

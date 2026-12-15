@@ -10,7 +10,7 @@
 | 도구 | OWASP ZAP 2.17.1 (`zaproxy/zap-stable`, Harbor 프록시 캐시로 받음. 버전은 `.gitea/ci/images.sh`) |
 | 방식 | **baseline (수동 검사)**: 거미(spider)로 화면을 돌며 응답 헤더 · 쿠키 · 내용만 보고 문제를 찾는다. 공격 요청은 보내지 않는다 |
 | 대상 | Gitea 저장소 변수 `ZAP_TARGET` (예: node0 `http://192.168.0.244:8081`). 비우면 건너뛴다 |
-| 언제 | ① 릴리스 자동 배포 직후 (`release.yml` 의 `zap` job) ② 매일 04:30 KST (`zap.yml`) ③ 규칙 파일을 바꾸는 PR |
+| 언제 | ① 릴리스 자동 배포 직후 (`release.yml` 의 `zap` job) ② 매일 04:30 KST (`zap.yml`) ③ 규칙 파일(`.gitea/zap/**`)이 main 에 머지될 때. **PR 에서는 돌지 않는다** (아직 배포 전인 PR 코드는 검사할 수 없다) |
 | 결과 | Actions 로그에 위험도별 개수와 항목 목록. 전체 보고서는 실행 화면 → Artifacts → `zap-report` (`report.html`) |
 | 실패 조건 | `.gitea/zap/rules.tsv` 에서 `FAIL` 로 둔 규칙에 걸릴 때만. 나머지는 보고만 한다 |
 
@@ -21,7 +21,7 @@
 ## 처음 켜기
 
 1. Gitea → 저장소 설정 → Actions → **Variables** → `ZAP_TARGET` = `http://192.168.0.244:8081` (지금 켜진 node0 frontend)
-2. 다음 릴리스 자동 배포 뒤, 또는 다음 날 새벽에 첫 실행이 생긴다. 기다리지 않으려면 `.gitea/zap/rules.tsv` 의 설명 줄 하나를 고치는 PR 을 올린다.
+2. 다음 릴리스 자동 배포 뒤, 또는 다음 날 새벽에 첫 실행이 생긴다. 기다리지 않으려면 `.gitea/zap/rules.tsv` 의 설명 줄 하나를 고치는 PR 을 머지한다.
 3. 첫 결과를 아래 "기록" 표에 남긴다.
 
 - 이미지가 약 1.1GB 다. 러너(devops VM) 디스크에 한 번 받아 두고 계속 쓴다 (정리 타이머는 태그 있는 이미지를 지우지 않는다).

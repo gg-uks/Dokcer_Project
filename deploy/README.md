@@ -127,7 +127,7 @@ TARGET_V2=1 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 
 # 4) 일정: 초기화 · 데이터 복원이 끝난 뒤에만 targets/swarm.generated.cron 을 mgr1 crontab 에 (시간대 Asia/Seoul)
 ```
 
-> `sha-<7자>` 는 그 머지로 **바뀐 이미지에만** 생긴다 (12/15~, 매주 월요일엔 9개 전부). 한 `sha-` 로 9개를 다 띄우려면 그 커밋에 9개가 모두 있어야 하니, 평소에는 `1.0.0` 같은 릴리스 번호(이미지별 `<IMG>_TAG`)로 배포한다.
+> `sha-<7자>` 는 그 머지로 **바뀐 이미지에만** 생긴다 (12/15~). 한 `sha-` 로 9개를 다 띄우려면 그 커밋에 9개가 모두 있어야 하니, 평소에는 `1.0.0` 같은 릴리스 번호(이미지별 `<IMG>_TAG`)로 배포한다.
 
 - **처음 배포 · 설정 변경은 사람이 한다** (위 명령). 이미지 버전만 바꾸는 배포는 릴리스 태그를 push 하면 CI 가 자동으로 한다 — `release.yml` 의 `deploy` job → 서버의 `gamenuri-auto-deploy` (`docs/runbooks/auto-deploy.md`). main 머지(`sha-`)는 배포하지 않는다.
 - **이미지별 태그**: 인자 태그가 기본값이고, 이미지마다 `<이미지>_TAG` 로 따로 줄 수 있다. 변수는 `BACKEND_TAG` · `COLLECTOR_TAG` · `REFINER_TAG` · `AI_MONITOR_TAG` · `FRONTEND_TAG` · `KAFKA_CONNECT_TAG` · `OPS_TOOLS_TAG` · `CADVISOR_TAG` · `MONSTACHE_TAG`.

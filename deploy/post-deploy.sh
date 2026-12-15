@@ -70,7 +70,7 @@ es -XPUT localhost:9200/_enrich/policy/users-name \
 for p in games-name users-name; do
   es -XPOST "localhost:9200/_enrich/policy/$p/_execute?wait_for_completion=true" >/dev/null
 done
-es -XPUT localhost:9200/_ingest/pipeline/clickstream -d @- < "$R/infra/elk/clickstream-pipeline.json" >/dev/null
+es -XPUT localhost:9200/_ingest/pipeline/clickstream-game-name -d @- < "$R/infra/elk/clickstream-pipeline.json" >/dev/null
 echo "   ✔ kibana_system · 인덱스 4 · 템플릿 · enrich 정책 2 · clickstream 파이프라인"
 
 echo "▶ 4. Kafka 토픽 (infra/kafka/create-topics.sh 그대로 · kafka1 컨테이너 안에서)"

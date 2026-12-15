@@ -352,7 +352,7 @@ groups:
               "service", "$1", "name", "gamenuri-compose-(.+)-[0-9]+"))
           )
           and on () (count(time() - container_last_seen{name=~"gamenuri-compose-.+"} < 60) > 0)
-        for: 1m
+        for: 30s
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.service }} 컨테이너가 떠 있지 않음 (Single)"

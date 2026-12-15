@@ -15,7 +15,7 @@ class NetworkPolicyTest(unittest.TestCase):
                 services = spec["services"]
                 self.assertNotIn("swarm-cronjob", services)
                 self.assertIn("backup", jobs)
-                self.assertEqual(len(spec["networks"]), 6)
+                self.assertEqual(len(spec["networks"]), 7 if mode == "compose" else 6)  # single 은 sock-net 추가
                 self.assertTrue(spec["networks"]["db-net"]["internal"])
                 self.assertNotIn("db-net", services["frontend"]["networks"])
                 self.assertNotIn("ports", services["mariadb-pr"])
@@ -197,6 +197,29 @@ class SingleServiceDownRuleTest(unittest.TestCase):
         rules = (deploy / "config/prometheus/rules/platform.rules.yml").read_text()
         want = "|".join(sorted(stack - single))
         self.assertIn(f'service!~"{want}"', rules, f"Swarm 전용 서비스가 바뀜 → 규칙을 {want} 로")
+
+
+class SingleActionProxyTest(unittest.TestCase):
+    """Single 의 Slack 조치는 socket-proxy 를 거친다 — ai-monitor 에 Docker 소켓 직접 연결 금지."""
+
+    def test_compose_uses_restricted_proxy(self):
+        services = render("compose")[0]["services"]
+        proxy, aim = services["socket-proxy"], services["ai-monitor"]
+        self.assertIn("/var/run/docker.sock:/var/run/docker.sock:ro", proxy["volumes"])
+        self.assertTrue(proxy["read_only"])
+        self.assertEqual(proxy["networks"], ["sock-net"])
+        self.assertFalse(any("docker.sock" in str(v) for v in aim.get("volumes", [])))
+        self.assertEqual(aim["environment"]["DOCKER_HOST"], "tcp://socket-proxy:2375")
+        self.assertEqual(aim["environment"]["ACTION_MODE"], "compose")
+        post = [c for c in proxy["command"] if c.startswith("-allowPOST=")]
+        self.assertEqual(len(post), 1)
+        self.assertTrue(post[0].endswith("/restart$"))
+        for bad in ("mariadb", "mongo", "kafka1", "prometheus"):
+            self.assertNotIn(bad, aim["environment"]["ACTION_SERVICES"].split(","))
+
+    def test_swarm_has_no_proxy(self):
+        services = render("swarm")[0]["services"]
+        self.assertNotIn("socket-proxy", services)
 
 
 if __name__ == "__main__":

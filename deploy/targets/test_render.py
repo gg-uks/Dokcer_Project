@@ -105,7 +105,7 @@ class ImageTagTest(unittest.TestCase):
             services = render(mode)[0]["services"]
             for name, svc in services.items():
                 m = re.search(r"/gamenuri/([a-z-]+):(.*)$", svc.get("image", ""))
-                if not m or m.group(1) in ("elasticsearch", "kibana"):
+                if not m or m.group(1) in ("elasticsearch", "kibana", "socket-proxy"):
                     continue
                 with self.subTest(mode=mode, service=name):
                     self.assertIn(m.group(1), self.IMAGES)

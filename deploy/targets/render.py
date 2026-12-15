@@ -22,8 +22,8 @@ NODE0_EXPORTER = f"172.20.{NAMES.index('egress')}.1"
 # Single 의 Slack 조치(재시작) — ai-monitor 는 Docker 소켓을 직접 갖지 않고 이 프록시를 거친다.
 # 지문(digest)으로 고정: 같은 태그로 다른 이미지가 들어오지 못하게. 바꿀 때는 Harbor 취약점 결과 확인 후
 SOCKET_PROXY_IMAGE = (
-    "${HUB}/wollomatic/socket-proxy:1"
-    "@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045"
+    "${REGISTRY}/gamenuri/socket-proxy:1.0.0"  # dockerhub 에서 받아 gamenuri 로 옮김 (자동 검사 · 차단 적용)
+    "@sha256:61e9b90f544813b7f2d5b63ecc927679a4e5da06a2929d092843c6ee5ff3c0c1"
 )
 # Slack 버튼으로 재시작해도 되는 서비스 (DB · Kafka 브로커 · 모니터링은 뺀다)
 ACTION_SERVICES_SINGLE = (

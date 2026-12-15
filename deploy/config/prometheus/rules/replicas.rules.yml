@@ -136,7 +136,7 @@ groups:
     labels:
       service: pushgateway
   - record: gamenuri:service_replicas_expected
-    expr: vector(2)
+    expr: vector(1)
     labels:
       service: refiner
   - record: gamenuri:service_replicas_expected

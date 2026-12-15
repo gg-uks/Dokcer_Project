@@ -19,25 +19,28 @@
 
 ## 1. 전체 구성
 
+두 가지로 띄운다 — **Swarm**(VM 9대) 과 **Single**(node0 한 대, Compose). 같은 이미지 · 같은 스택 파일(`deploy/targets/render.py` 가 둘로 렌더)이고,
+node0 와 app1 이 같은 IP 라 **동시에 켜지 않는다.** 배치 기준은 `render.py` 의 `PIN` (자세히: [`deploy/README.md`](deploy/README.md) 2~5장).
+
 ```
-                        사용자 (https://gamenuri.store)
-                                    │
-                 gw1 HAProxy ── 192.168.0.222  (TLS 종료 · app1/app2 :80 로 분산)
-                                    │  ingress routing mesh
- ┌──────────────── PC1 · 10.0.1.0/24 ───────────────┐  ┌──────────────── PC2 · 10.0.2.0/24 ─────────────────────────┐
- │ app1  MANAGER  frontend · *-svc · refiner ·      │  │ data1 worker   mariadb-pr · mongodb-pr · valkey · kafka1     │
- │                kafka-connect · kafka4(투표)       │  │ data2 MANAGER  mariadb-re · mongo-se1 · kafka2 · monstache  │
- │ app2  worker   kafka3 · mongo-se2 · collector ×8 │  │ ops   MANAGER  elasticsearch · kibana · prometheus ·        │
- │ backup (swarm 밖) NFS 백업                         │  │                grafana · alertmanager · ai-monitor · kafka5 │
- └──────────────────────────────────────────────────┘  │ devops (swarm 밖) Gitea · Harbor · CI runner                │
-                                                       └─────────────────────────────────────────────────────────────┘
+                              사용자
+                                │   입구 주소 · HTTPS(HAProxy): deploy/targets/README.md
+ ┌──────────────── PC-A ───────────────────────────────┐  ┌──────────────── PC-B ───────────────────────────────────┐
+ │ mgr3  .243  MANAGER (drain)                         │  │ mgr1  .241  MANAGER (drain) · 수집·백업 일정 cron          │
+ │ app2  .245  frontend · *-svc · connect (무상태)       │  │ mgr2  .242  MANAGER (drain)                              │
+ │             수집 job · kafka5(투표)                   │  │ app1  .244  frontend · *-svc · connect (무상태)            │
+ │ data3 .248  mariadb-re · mongo-se2 · kafka3          │  │             수집 job · kafka4(투표)                        │
+ │             refiner · backup                        │  │ data1 .246  mariadb-pr · mongodb-pr · valkey · kafka1     │
+ │ mon1  .249  prometheus · grafana · loki · kibana ·   │  │ data2 .247  elasticsearch · monstache · mongo-se1 · kafka2 │
+ │             alertmanager · ai-monitor · portainer   │  │                                                          │
+ │ devops .240 (swarm 밖) Gitea · Harbor · CI runner    │  │ node0 .244  Single — 전부 한 대 (app1 과 같은 IP, 둘 중 하나만) │
+ └─────────────────────────────────────────────────────┘  └──────────────────────────────────────────────────────────┘
 ```
 
-**매니저 배치 원칙** (자세히: [`deploy/README.md`](deploy/README.md) 3장)
-- 매니저 3대 = 1대 장애까지 견딤. **과반(2대)은 PC2** — PC2 가 꺼지면 원본 DB 가 없어 어차피 서비스가 멈추므로, PC1 이 꺼졌을 때 클러스터가 살아남는 쪽을 택함.
-- 원본 DB 노드(data1)는 워커로 두어 DB 부하가 Raft 하트비트를 늦추지 않게 함.
-- 투표가 있는 모든 것을 같은 원칙으로: Kafka 투표자 3:2 · MongoDB 2:1 · Kafka 브로커 2:1 (PC2:PC1).
-- 무상태 서비스는 PC 마다 1개씩 분산(`spread: node.labels.zone`), 상태 서비스는 노드 라벨로 고정.
+**배치 원칙** (자세히: [`deploy/README.md`](deploy/README.md) 3장)
+- 매니저 3대 = 1대 장애까지 견딤. 매니저는 일을 시키지 않는다(drain) — DB 부하가 Raft 하트비트를 늦추지 않게.
+- **과반은 PC-B** (매니저 2:1 · Kafka 투표자 3:2 · MongoDB 2:1). PC-B 가 꺼지면 원본 DB(data1)가 없어 어차피 멈추므로, PC-A 가 꺼졌을 때 살아남는 쪽을 택함.
+- 무상태는 app1 · app2 에 퍼지고(`role=app`), 상태(DB · Kafka · ES · 모니터링 · 정제기)는 노드에 고정.
 
 ## 2. 백엔드 MSA (도메인별 서비스 5개)
 
@@ -71,7 +74,7 @@ VM 망(10.0.1/24 · 10.0.2/24)과 겹치지 않게 `--default-addr-pool 10.20.0.
 ## 4. 사내 관리 · CI/CD
 
 ```
-개발자 push → Gitea ─(Actions)→ 테스트(ruff·pytest) → 이미지 빌드 → Trivy 검사 → Harbor push → app1 에서 deploy.sh → 수렴 확인
+개발자 push → Gitea ─(Actions)→ 테스트(ruff·pytest) → 이미지 빌드 → Trivy 검사 → Harbor push (태그 `sha-<7자>`). 배포(`deploy.sh`)는 지금 사람이 한다 — CI 배포 단계는 수동 배포 검증 뒤 켠다
 ```
 - `devops/docker-compose.yml`: Gitea + PostgreSQL + act_runner
 - `devops/harbor/`: Harbor 설정 · 프로젝트/robot 계정 스크립트 (Docker Hub · gcr 프록시 캐시 포함)
@@ -180,8 +183,8 @@ docker swarm leave --force && docker volume prune -af   # 완전 초기화 (데�
 
 더 자세한 내용: [`deploy/local/README.md`](deploy/local/README.md)
 
-### 6-2. 운영 (PC 2대 · VM 7대)
-[`deploy/network/README.md`](deploy/network/README.md) (게이트웨이 · 노드 준비 · swarm 구성) → [`deploy/README.md`](deploy/README.md) 6장 (`setup-swarm.sh` → `deploy.sh` → `post-deploy.sh`).
+### 6-2. 운영 (PC 2대 · Swarm VM 9대 또는 Single node0)
+[`docs/workbook/김준영/WORKBOOK-vm-구축.md`](docs/workbook/김준영/WORKBOOK-vm-구축.md) (VM · swarm 구성) → [`deploy/README.md`](deploy/README.md) 6장 (`setup-swarm.sh` → `deploy.sh` → `post-deploy.sh`). Single 은 [`deploy/targets/README.md`](deploy/targets/README.md) Compose 장.
 
 ## 7. 디렉터리
 

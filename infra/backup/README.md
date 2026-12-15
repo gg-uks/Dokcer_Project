@@ -2,7 +2,7 @@
 
 > 담당: 한예찬 (DevOps · 백업) · 작성 2026-12-14 · **상태: 계획안 — 팀 확인 후 확정하고 `docs/decisions.md` 에 한 줄 남긴다**
 >
-> 지금 있는 것: `backup` 서비스(swarm-cronjob 매일 03:00) 가 MariaDB·MongoDB 를 **전체 덤프**해 backup VM(PC1) NFS 에 **7일** 보관
+> 지금 있는 것: `backup` 서비스(매일 03:00 KST, 호스트 cron → `run-job.sh`) 가 MariaDB·MongoDB 를 **전체 덤프**하고 정제기 상태 · `SNAPSHOT_AT` · `SHA256SUMS` 와 함께 **7일** 보관 (Swarm: data3 로컬 `/srv/gamenuri/backup` → 호스트 rsync 로 backup VM)
 > (`deploy/docker/backup.sh`, 이전 VM 판은 이 폴더의 `backup.sh`). 11/25~27 에 VM 환경에서 복구 시험을 했다 (MariaDB 10.5초, MongoDB 48.8초 —
 > `docs/archive/workbook-vm/김준영/06-backup.md`).
 >
@@ -503,7 +503,7 @@ node0(Compose)와 Swarm 을 **둘 다 시연**한다. node0 와 app1 은 같은 
 PC 수집기 (환경과 무관, 항상 켜 둠) ──zip──▶ replay.py ──▶ 켜진 환경의 Kafka raw.* → 정제기 → DB
 ```
 - 수집기는 어느 환경이 켜져 있는지 모른다. 파일로만 남긴다.
-- 환경의 수집기 일정(node0 `compose.generated.cron`, Swarm `swarm-cronjob`)은 **켜지 않는다.** 켜면 PC 와 같은 회차를 두 번 받고,
+- 환경의 수집기 일정(node0 `compose.generated.cron`, Swarm `swarm.generated.cron` — 둘 다 호스트 crontab 에 손으로 설치해야 돈다)은 **설치하지 않는다.** 켜면 PC 와 같은 회차를 두 번 받고,
   나중에 PC zip 을 replay 하면 옛 값이 `prices_current` 의 최신 값을 덮는다.
 - 시연에서 "정해진 시각에 수집" 은 일정 설정을 보여 주고 수집 job 을 손으로 한 번 실행해 보인다
   (가격이 같으면 정제기가 `price_history` 를 쌓지 않으므로 한 번 더 수집해도 괜찮다).

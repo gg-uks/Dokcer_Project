@@ -232,6 +232,23 @@ def render(mode):
         services["frontend"]["ports"] = [NODE0 + ":8081:80"]
         services["frontend2"] = copy.deepcopy(services["frontend"])
         services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
+        # 사용자 입구(HTTPS) — 사용자 → haproxy → frontend · frontend2. 설정은 haproxy.compose.cfg,
+        # 인증서는 deploy/.tls/gamenuri.store.pem (git 제외). 같은 80 · 443 을 쓰는 VM 의 haproxy 는 먼저 멈춘다.
+        services["haproxy"] = {
+            "image": "${HUB}/library/haproxy:3.2.28-alpine",
+            "ports": [NODE0 + ":80:80", NODE0 + ":443:443"],
+            "networks": ["front-net"],
+            "volumes": [
+                "./haproxy.compose.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro",
+                "../.tls/gamenuri.store.pem:/etc/haproxy/certs/gamenuri.store.pem:ro",
+            ],
+            "depends_on": ["frontend", "frontend2"],
+            "restart": "unless-stopped",
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "mem_limit": "64m",
+            "logging": copy.deepcopy(services["frontend"]["logging"]),
+        }
         services["ai-monitor"]["ports"] = ["127.0.0.1:8001:8000"]  # 관제상황판 (node0 에서 SSH 터널)
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
         services["portainer"]["ports"] = ["127.0.0.1:9443:9443"]

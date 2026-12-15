@@ -33,7 +33,7 @@ python -m unittest discover -s deploy/targets -p 'test_*.py'
 ## Compose (node0: 192.168.0.244 · app1 과 같은 IP — 둘 중 하나만 켠다)
 처음 확인(12/14): Ubuntu 26.04, Docker 29.10.1, Compose v5.8.1, 8 vCPU · 12GiB, `vm.max_map_count=262144`, Harbor 인증서 · hosts 등록됨.
 호스트 지표: `prometheus-node-exporter` 를 **egress-net 게이트웨이(172.20.5.1:9100)에만** 열어 설치한다 (LAN 에 9100 노출 안 함, Prometheus 대상도 render.py 가 같은 주소로 만든다). 설치 순서는 PR 본문 · 아래 런북.
-HAProxy(HTTPS 입구)는 아직 없다 → 우선 `http://192.168.0.244:8081` (frontend) 로 확인한다.
+HTTPS 입구는 **haproxy 컨테이너**(compose 서비스 `haproxy`, 설정 `haproxy.compose.cfg`)가 맡는다 → `https://gamenuri.store`. 인증서 넣는 법은 아래 "HTTPS 입구".
 실제로 띄운 기록 · 겪은 문제: `../../docs/workbook/한예찬/WORKBOOK-node0-배포.md`. 처음이면 내부 CA 등록(Gitea clone)과 `python3-venv` 설치가 먼저다.
 
 ```sh
@@ -59,6 +59,27 @@ sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy
 sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml up -d
 sudo COMPOSE=1 ./deploy/post-deploy.sh
 ```
+
+### HTTPS 입구 (haproxy 컨테이너 · Compose 전용)
+사용자 → `haproxy`(192.168.0.244:80·443) → `frontend` · `frontend2`(nginx) → `*-svc`. 80 은 443 으로 301, 응답 헤더 `X-Served-By` 로 어느 frontend 가 답했는지 보인다.
+```sh
+# 1. 인증서: certbot 이 만든 fullchain + privkey 를 이어 붙여 deploy/.tls/ 에 둔다 (*.pem 은 git 제외)
+sudo mkdir -p deploy/.tls
+sudo sh -c 'umask 077; cat /etc/letsencrypt/live/gamenuri.store/fullchain.pem /etc/letsencrypt/live/gamenuri.store/privkey.pem > deploy/.tls/gamenuri.store.pem'
+sudo chmod 644 deploy/.tls/gamenuri.store.pem   # 컨테이너의 haproxy 사용자(uid 99)가 읽는다. 폴더는 0700 으로 막는다
+sudo chmod 700 deploy/.tls
+
+# 2. VM 에 직접 설치한 haproxy 가 있으면 먼저 멈춘다 (같은 80 · 443)
+sudo systemctl disable --now haproxy
+
+# 3. 렌더링 후 띄우기
+python3 deploy/targets/render.py compose
+sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml up -d haproxy
+curl -sI https://gamenuri.store | grep -iE 'HTTP/|x-served-by'
+```
+- 인증서는 90일이고 `--manual` 발급이라 자동 갱신되지 않는다. 같은 `certbot certonly --manual …` 를 다시 하고 1번을 반복한 뒤 `docker compose … restart haproxy`.
+- 인증서 파일이 없으면 haproxy 가 뜨지 않는다 (frontend 는 영향 없음 — 8081·8082 로 직접 접속 가능).
+- Swarm(app1)에서 쓰려면 같은 설정에서 `server` 두 줄만 `app1:8080` · `app2:8080` 으로 바꾼다 (아직 서비스로 넣지 않았다).
 
 비밀 생성: `sudo python3 deploy/targets/prepare-compose-secrets.py` (PyYAML 불필요). `deploy/.secrets-compose/` 아래에 기존 `deploy/setup-swarm.sh`가 정의하는 같은 이름의 비밀 파일 26개와 초기화 계정 비밀번호를 준비한다. Compose는 Swarm secret과 달리 호스트 파일 bind mount이므로 호스트 디스크 암호화 및 파일 ACL이 필요하다. 일반 secret은 컨테이너의 비root 사용자도 읽을 수 있게 모드 0444, 상위 디렉터리는 0700. Mongo keyfile 복제본 `mongo_keyfile_restricted`은 UID:GID 999:999 / 0400, ES 비밀번호 복제본 `es_elastic_password_restricted`은 1000:0 / 0400. 원본 `mongo_keyfile` 및 ES 원본은 초기화 및 다른 서비스에 필요. 사용자 namespace remap 환경은 UID 매핑 검증 필요. `prepare-compose-secrets.py` 참고. 비밀을 CLI/로그에 출력하지 않는다. 기존 post-deploy.sh 및 exporter 환경변수의 자격증명 노출 가능성은 후속 개선 대상.
 - frontend 2개는 8081/8082; HAProxy만 접근 허용. Grafana/Kibana는 루프백 포트 + SSH 터널.

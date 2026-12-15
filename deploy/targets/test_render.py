@@ -42,6 +42,12 @@ class NetworkPolicyTest(unittest.TestCase):
                 if mode == "compose":
                     self.assertNotIn("deploy", services["frontend"])
                     self.assertIn("frontend2", services)
+                    haproxy = services["haproxy"]
+                    self.assertEqual(
+                        haproxy["ports"], ["192.168.0.244:80:80", "192.168.0.244:443:443"]
+                    )
+                    self.assertEqual(haproxy["networks"], ["front-net"])
+                    self.assertIn("../.tls/gamenuri.store.pem", haproxy["volumes"][1])
                     self.assertEqual(services["backup"]["profiles"], ["jobs"])
                     self.assertEqual(
                         services["mongodb-pr"]["secrets"][1]["source"], "mongo_keyfile_restricted"
@@ -51,6 +57,7 @@ class NetworkPolicyTest(unittest.TestCase):
                     self.assertNotIn("portainer-agent", services)
                     self.assertNotIn("hostname", services["alloy"])
                 else:
+                    self.assertNotIn("haproxy", services)
                     self.assertEqual(services["frontend"]["ports"][0]["mode"], "host")
                     self.assertEqual(
                         services["frontend"]["deploy"]["update_config"]["order"], "stop-first"

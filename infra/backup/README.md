@@ -314,7 +314,9 @@ Gitea 기능(저장소 **설정 → 저장소 → 미러 설정 → 푸시 미�
 | 이슈 · PR · 리뷰 · Secrets · 보호 규칙 | `gitea dump` — 최대 24시간 전 |
 | 둘 다 | dump 복원 → **미러 끄기** → GitHub 로 최신화 → 미러 켜기 |
 
-## 4.6 node0 매일 백업 · node0 밖 사본 (devops 가 당겨 감, 12/15)
+## 4.6 node0 매일 백업 · node0 밖 사본 (devops 가 당겨 감, 12/15 · **설치됨 12/15**)
+
+> **설치 결과 (12/15 20:00):** node0 손 실행 `node0 backup ok` (MariaDB 20MB · MongoDB 374MB = **하루 약 393MB**) → devops 손 실행 `pull ok 2026-12-15 (379M)` 22초 · 체크섬 확인. node0 root crontab 등록, devops timer 다음 실행 12/16 02:01. 옛 이름 볼륨 `gamenuri-compose_backup-store` 의 12/15 백업은 호스트 폴더로 옮기고(체크섬 OK) 볼륨은 지움.
 
 backup VM 이 생기기 전까지 node0(Single · Compose) 백업의 "밖" 사본은 **devops VM** 에 둔다 (node0 과 다른 물리 PC).
 
@@ -329,8 +331,8 @@ backup VM 이 생기기 전까지 node0(Single · Compose) 백업의 "밖" 사�
 |---|---|
 | **01:30** | 2.1 의 가장 조용한 구간. 03:00 은 `collector-igdb` 와 겹친다 (G5) |
 | **devops 가 당겨 온다 (pull)** | 키는 devops 만 갖고, node0 쪽 계정은 `rrsync -ro` 로 백업 폴더 **읽기만** 된다. node0 이 털려도 devops 사본은 못 지운다 (랜섬웨어 대비) |
-| **devops 디스크 부담 최소화** | 하루 약 255MB 를 한 번. `IOSchedulingClass=idle` · `Nice=19` · `--bwlimit=20m` → CI 빌드 · Harbor 와 겹치면 그쪽이 먼저. 02:00 은 push 가 없고 Harbor 정리(목 06:00 · 07:00) 와도 안 겹친다 |
-| **보관: 일 10개 + 일요일 것 28일** | GFS 의 일 · 주 (5장). node0 의 7일보다 길어야 지운 폴더를 다음 날 다시 받지 않는다. 약 14개 ≈ 3.5GB |
+| **devops 디스크 부담 최소화** | 하루 약 393MB 를 한 번 (실측 22초). `IOSchedulingClass=idle` · `Nice=19` · `--bwlimit=20m` → CI 빌드 · Harbor 와 겹치면 그쪽이 먼저. 02:00 은 push 가 없고 Harbor 정리(목 06:00 · 07:00) 와도 안 겹친다 |
+| **보관: 일 10개 + 일요일 것 28일** | GFS 의 일 · 주 (5장). node0 의 7일보다 길어야 지운 폴더를 다음 날 다시 받지 않는다. 약 14개 ≈ 5.5GB (devops `/` 여유 15GB, 76% → 약 85%). 빠듯하면 `KEEP_DAILY=7` (약 4.3GB) |
 | **복사본 검증** | 받은 뒤 `SHA256SUMS` 로 원본과 같은지 확인. 오늘 폴더가 없거나 체크섬이 틀리면 service 실패 (`systemctl --failed`) |
 | Windows PC 사본 | 하지 않음 (PC 는 꺼질 수 있고 node0 과 같은 PC 일 수 있다). 주간 외부 사본은 6장 |
 
@@ -344,8 +346,8 @@ sudo touch /srv/gamenuri/backup/.backup-store       # 표식이 없으면 backup
 sudo groupadd --system backup-pull
 sudo useradd --system -g backup-pull -d /var/lib/backup-pull -m -s /bin/sh backup-pull
 sudo install -d -m 0700 -o backup-pull -g backup-pull /var/lib/backup-pull/.ssh
-#   아래 devops 3번에서 나온 공개키 한 줄을 <공개키> 자리에
-echo 'restrict,command="/usr/bin/rrsync -ro /srv/gamenuri/backup" <공개키>' \
+#   아래 devops 3번에서 나온 공개키 한 줄을 <공개키> 자리에. from= 으로 devops 에서 온 접속만 받는다
+echo 'restrict,from="192.168.0.240",command="/usr/bin/rrsync -ro /srv/gamenuri/backup" <공개키>' \
   | sudo tee /var/lib/backup-pull/.ssh/authorized_keys
 sudo chown backup-pull:backup-pull /var/lib/backup-pull/.ssh/authorized_keys
 sudo chmod 600 /var/lib/backup-pull/.ssh/authorized_keys
@@ -355,7 +357,8 @@ sudo docker volume ls | grep backup-store           # 있으면 안을 확인한
 # 손으로 한 번 → 되면 crontab
 sudo ~/game-nuri/infra/backup/node0-backup.sh
 sudo crontab -e
-#   30 1 * * * /home/kevin/game-nuri/infra/backup/node0-backup.sh >> /var/log/gamenuri-backup.log 2>&1
+#   30 1 * * * /bin/bash /home/kevin/game-nuri/infra/backup/node0-backup.sh >> /var/log/gamenuri-backup.log 2>&1
+#   (/bin/bash 를 붙여 실행 권한에 기대지 않는다 — #144 는 권한 없이 들어가 #147 로 고쳤다)
 ```
 - 수집기 일정(`compose.generated.cron`)은 넣지 않는다 (8.9). **backup 한 줄만.**
 
@@ -365,8 +368,9 @@ sudo crontab -e
 # 1) 받는 계정 · 폴더
 sudo useradd --system -d /var/lib/gamenuri-backup -m -s /usr/sbin/nologin gamenuri-backup
 sudo install -d -m 0750 -o gamenuri-backup -g gamenuri-backup /srv/backup/node0
-# 2) node0 이름이 풀리는지 (안 되면 /etc/hosts 에 docs/network.md 의 node0 주소)
-getent hosts node0
+# 2) node0 이름이 풀리는지. devops 에는 없었다 → /etc/hosts 에 한 줄 (12/15)
+#    node0 · app1 은 같은 주소라 Swarm 을 켠 날은 app1 로 가서 접속이 실패한다 (받지 않을 뿐, 잘못 받지는 않음)
+getent hosts node0 || echo '192.168.0.244 node0' | sudo tee -a /etc/hosts
 # 3) 키 — 공개키를 node0 authorized_keys 에
 sudo install -d -m 0700 -o gamenuri-backup -g gamenuri-backup /var/lib/gamenuri-backup/.ssh
 sudo -u gamenuri-backup ssh-keygen -t ed25519 -N '' -C gamenuri-backup@devops -f /var/lib/gamenuri-backup/.ssh/id_ed25519
@@ -383,6 +387,8 @@ systemctl list-timers gamenuri-backup-pull.timer
 
 ### 확인 · 복구에 쓰기
 - 매일: `journalctl -u gamenuri-backup-pull -n 5` 에 `pull ok <날짜>`. node0 은 `/var/log/gamenuri-backup.log`.
+- devops 의 받은 폴더는 `gamenuri-backup` 전용(0750)이라 `sudo ls /srv/backup/node0` 로 본다.
+- 접속 확인: `sudo -u gamenuri-backup ssh backup-pull@node0 id` 는 `rrsync error: SSH_ORIGINAL_COMMAND does not run rsync` 로 **거절돼야 정상** (읽기 전용 rsync 만 됨).
 - node0 을 잃었을 때: devops `/srv/backup/node0/<날짜>/` 를 새 노드로 복사 → `deploy/restore.sh --live` (`docs/runbooks/backup-restore.md`).
 
 ---

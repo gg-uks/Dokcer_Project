@@ -43,6 +43,8 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
   | `frontend` | `gamenuri/frontend` |
   | `kafka-connect` | `gamenuri/kafka-connect` |
   | `ops-tools` | `gamenuri/ops-tools` |
+  | `cadvisor` | `gamenuri/cadvisor` |
+  | `monstache` | `gamenuri/monstache` |
 
 - 한 번에 **이미지 하나만** 올라갑니다. 여러 이미지를 릴리스하려면 태그를 이미지마다 따로 만듭니다.
 - `v1.0.0`, `1.0` 처럼 모양이 다르거나 모르는 이미지 이름이면 첫 단계에서 실패합니다 (정상 동작).
@@ -54,11 +56,21 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
 
 ## 알려진 제한
 
-- 이미지 7개 모두 main 머지 빌드(Trivy CRITICAL 스캔 포함)는 통과합니다. 다만 **릴리스 태그로 실제로 시험해 본 것은 `backend` 와 `frontend` 뿐**입니다. 나머지 5개는 첫 릴리스 때 실행 결과를 꼭 확인하세요.
+- 이미지 9개 모두 릴리스 태그로 한 번씩 올려 봤습니다 (2026-12-15, `1.0.0`, 아래 기록). 새 이미지를 추가하면 첫 릴리스 때 실행 결과를 꼭 확인하세요.
 - Trivy 스캔은 **수정판이 있는 CRITICAL** 이 있으면 push 전에 멈춥니다 (HIGH 는 보고만 하고 멈추지 않습니다). 새 취약점이 생기면 이미지가 어느 날 갑자기 막힐 수 있습니다.
 - 릴리스 실행은 `test` 잡을 돌리지 않습니다. 태그는 main 에서 이미 검사를 통과한 커밋에 붙이세요.
 - 태그는 `release.yml` 이 들어 있는 커밋(main 의 `577f100` 이후) 이후의 커밋에만 쓸 수 있습니다.
-- 배포(swarm)는 아직 꺼져 있어서, 태그를 push 해도 서버에는 배포되지 않습니다. Harbor 에 이미지만 올라갑니다.
+- 태그를 push 해도 서버에는 배포되지 않습니다. Harbor 에 이미지만 올라갑니다. 배포는 손으로 하고(`deploy/README.md`), 배포 파일은 아직 이미지 전체에 `TAG` 하나(`sha-<7자>`)를 씁니다. 그래서 이미지별 버전 번호는 지금은 Harbor 기록용입니다.
+
+## 릴리스 기록
+
+| 날짜 | 버전 | 이미지 | 커밋 | 비고 |
+|---|---|---|---|---|
+| 2026-12-15 | `1.0.0` | 9개 전부 (backend · collector · refiner · ai-monitor · frontend · kafka-connect · ops-tools · cadvisor · monstache) | `26b4faa` | 첫 정식 버전. 9개 모두 빌드 · Trivy 를 통과한 마지막 main 커밋 (`sha-26b4faa` 와 같은 소스). release 실행 #191~#199 모두 성공 |
+
+- 이후 버전은 **이미지마다 따로** 올립니다. 예: backend 만 고쳤으면 `backend/1.0.1` 하나만 push 합니다. 다른 이미지는 `1.0.0` 그대로입니다.
+- 번호 올리는 기준: 버그 수정 · 작은 변경은 마지막 자리(`1.0.0` → `1.0.1`), 기능 추가는 가운데(`1.0.1` → `1.1.0`), 메시지 · API 형식이 바뀌어 다른 파트가 같이 바뀌어야 하면 첫 자리(`1.1.0` → `2.0.0`).
+- 큰 버전을 올렸으면 이 표에 한 줄 남깁니다.
 
 ## 문제가 생기면
 

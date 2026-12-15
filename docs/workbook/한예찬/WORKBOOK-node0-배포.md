@@ -220,10 +220,49 @@ sudo sh -c "cd $D && cat SNAPSHOT_AT && sha256sum -c SHA256SUMS"
 - 백업은 **node0 디스크 안에만** 있다 (볼륨). node0 가 망가지면 같이 잃는다 → 다른 곳으로 옮기는 방법은 남은 일.
 - 크기 기준: 1회 약 400MB → 7일 보관이면 약 2.8GB.
 
-## 11. 남은 일
+## 11. 1.0.0 으로 다시 띄우기 (12/15)
+
+첫 정식 버전 `1.0.0`(9개 이미지, 커밋 `26b4faa`, `docs/runbooks/release-tags.md`)으로 바꿨다. 이미지별 태그(#110)가 들어간 뒤 처음 띄운 것이다.
+
+```bash
+cd ~/game-nuri && git pull --ff-only
+. .venv/bin/activate && python3 deploy/targets/render.py compose      # 52 services
+grep '^TAG=' deploy/.env.compose                       # 이전 값 기록: TAG=sha-a33492f
+sed -i 's|^TAG=.*|TAG=1.0.0|' deploy/.env.compose
+grep '^[A-Z_]*_TAG=' deploy/.env.compose               # 이미지별 태그가 남아 있지 않은지 (없어야 함)
+C="sudo docker compose -p gamenuri-compose --env-file deploy/.env.compose -f deploy/targets/compose.generated.yml"
+$C --profile jobs config --images 2>/dev/null | grep gamenuri/ | sort | uniq -c   # ES · Kibana 빼고 모두 :1.0.0
+$C pull 2>&1 | tail -5
+$C up -d 2>&1 | grep -v 'variable is not set' | tail -15
+```
+
+확인 (1~2분 뒤. 바로 하면 `health: starting` 이라 `000` 이 나온다):
+
+```bash
+$C ps --format 'table {{.Service}}\t{{.Status}}' | grep -E 'starting|unhealthy|Restarting|Exit'   # 비어 있어야
+B=http://192.168.0.244:8081/api        # frontend 는 localhost 가 아니라 LAN 주소에만 열려 있다
+curl -s -o /dev/null -w '%{http_code}\n' $B/health
+curl -s -o /dev/null -w '%{http_code}\n' $B/games/popular
+sudo docker exec gamenuri-compose-connect-exporter-1 sh -c 'curl -s "$KAFKA_CONNECT_URL/connectors?expand=status"'
+```
+
+| 항목 | 결과 |
+|---|---|
+| 다시 만들어진 것 | 우리 이미지를 쓰는 서비스(백엔드 5 · frontend 2 · 정제기 · connect · monstache · ai-monitor · cadvisor · ops-tools 계열)와 ES · Kibana(Kibana 는 `8.19.26-wolfi.1` 을 이번에 처음 받음). Kafka · DB · 모니터링은 그대로 (Up 19 hours) |
+| 이미지 | 9종 모두 `:1.0.0` |
+| 정제기 | `refiner:1.0.0`, 메모리 제한 256M 적용 (`268435456`). 시작 로그에 대응표 itad 1000 · steam 1036 · alias 1571 — 상태 파일 그대로 읽음 |
+| 컨테이너 | `starting · unhealthy · Restarting · Exit` 없음 |
+| 입구 | frontend 8081 · frontend2 8082 → 200 |
+| API | `/api/health` · `/api/games/popular` · `/api/games/1877/prices` · `/api/games?q=elden` → 모두 200 (`/api/games/1/prices` 는 404 — 1번 게임이 없어서. IGDB ID 기준) |
+| 커넥터 | 25개 모두 RUNNING (task 포함). 시작 직후 `Connection refused` 로그는 있었지만 1분 뒤 0건 |
+
+되돌릴 때: `sed -i 's|^TAG=.*|TAG=sha-a33492f|' deploy/.env.compose` → `$C up -d`.
+이미지 하나만 바꿀 때: `.env.compose` 에 `BACKEND_TAG=1.0.1` 처럼 한 줄 넣거나 `sudo BACKEND_TAG=1.0.1 docker compose … up -d` (명령줄이 우선).
+
+## 12. 남은 일
 
 - 백업 사본을 node0 밖으로 (backup VM 이 생기기 전까지는 PC 로) · 매일 백업 일정만 켤지 결정 (수집기 일정은 발표까지 끔)
 
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
-- 되돌리기 시험 (이전 TAG 로 `up -d`)
+- 되돌리기 시험: 다음 릴리스(예: `backend/1.0.1`)가 나오면 그 이미지만 올렸다가 `BACKEND_TAG=1.0.0` 으로 되돌리고 걸린 시간을 잰다 (전체는 `TAG=sha-a33492f` 로)
 - 자동 배포: CI 가 node0 에 SSH 로 `git pull` → `render.py` → `TAG` 변경 → `pull` → `up -d` → `post-deploy.sh` → 헬스체크 · 실패 시 이전 TAG

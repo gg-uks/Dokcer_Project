@@ -5,6 +5,7 @@
 #    ./deploy/restore.sh --live <백업폴더>        운영 DB(gamenuri · gamenuri_raw)를 백업 내용으로 덮어쓴다
 #    COMPOSE=1 (node0) · LOCAL=1 (PC 단일 노드) · 없으면 Swarm manager 에서
 #  <백업폴더> = backup 작업의 /BACKUP/YYYY-MM-DD/ 또는 마이그레이션 backup-final/2026-12-07/ (같은 형식)
+#    refiner-state/ 가 있으면 --live 때 정제기 상태 파일도 되돌린다 · SNAPSHOT_AT = replay.py --since 값
 #  절차 · 판단 기준: docs/runbooks/backup-restore.md
 #  비밀번호는 명령줄에 쓰지 않는다 (DB 관리자 비밀번호는 컨테이너 안 /run/secrets 에서)
 # =====================================================================
@@ -44,6 +45,13 @@ if (set +o pipefail; gzip -dc "$MDUMP" | head -c 2000000 | grep -qiE '^(USE|CREA
   echo "✗ 덤프에 USE/CREATE DATABASE 가 있다. 대상 DB 를 정할 수 없어 멈춘다 (mariadb-dump 를 DB 하나로 다시 받기)" >&2; exit 1
 fi
 echo "   MariaDB 덤프 $(du -h "$MDUMP" | cut -f1) · MongoDB 아카이브 $(du -h "$MARCH" | cut -f1)"
+SNAP=$(cat "$SRC/SNAPSHOT_AT" 2>/dev/null || echo "기록 없음 (12/15 이전 백업 — 폴더 이름 · 덤프 시각으로 판단)")
+echo "   스냅샷 시각(UTC): $SNAP"
+STATE=()
+for f in refiner_last_prices.json refiner_id_map.json; do
+  if [[ -f "$SRC/refiner-state/$f" ]]; then STATE+=("$f"); fi
+done
+echo "   정제기 상태 파일: ${STATE[*]:-없음}"
 if [[ $LIVE == 1 ]]; then
   now=$(mdb -Nse "SELECT COUNT(*) FROM gamenuri.games" </dev/null 2>/dev/null || echo "?")
   echo "   ⚠ 운영 DB 를 덮어쓴다: MariaDB gamenuri 의 테이블을 지우고 다시 만든다(DROP TABLE) ·"
@@ -72,6 +80,20 @@ x mongodb-pr sh -c 'umask 077; f=$(mktemp)
   rc=$?; tail -1 "$f.log"; rm -f "$f" "$f.log"; exit $rc' mr "${ns[@]}" < "$MARCH"
 echo "   완료 ($((SECONDS - t))초)"
 
+if [[ $LIVE == 1 && ${#STATE[@]} -gt 0 ]]; then
+  step "2-1. 정제기 상태 파일 → refiner /state (백업과 같은 시각의 지난 가격 · 대응표)"
+  for f in "${STATE[@]}"; do
+    # 정제기와 같은 방식: 임시 파일에 쓰고 바꿔 끼운다 (/state 는 app 계정 소유 — exec 기본 사용자도 app)
+    x refiner sh -c 'cat > "/state/$1.tmp" && mv "/state/$1.tmp" "/state/$1"' sh "$f" < "$SRC/refiner-state/$f"
+    echo "   $f"
+  done
+  restart_svc refiner             # 다시 읽게 (재시작 전에 저장하면 덮이므로 바로)
+  echo "   정제기 재시작 — 로그의 '대응표 itad … steam …' 줄로 읽은 것 확인"
+elif [[ $LIVE == 1 ]]; then
+  echo
+  echo "⚠ 백업에 정제기 상태 파일이 없다 → replay 전에 손으로 넣는다 (node0 워크북 8장). 없으면 price_history 가 겹친다"
+fi
+
 if [[ $LIVE == 1 ]]; then
   step "3. Elasticsearch 다시 채우기 (Monstache 재시작 → MongoDB 전체를 다시 읽는다)"
   restart_svc monstache
@@ -92,3 +114,5 @@ JS
 echo
 echo "✔ 끝. last_price · last_players 가 백업 시각 직전이면 정상 (raw_* 는 14일 TTL 로 곧 줄어든다)"
 [[ $LIVE == 1 ]] || echo "  임시 DB 확인 뒤 지우기: docs/runbooks/backup-restore.md 3장"
+[[ $LIVE == 1 ]] && echo "  빈 구간 채우기: replay.py --since $SNAP (infra/backup/README.md 8.9)"
+true

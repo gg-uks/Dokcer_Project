@@ -56,6 +56,7 @@ sudo COMPOSE=1 ./deploy/restore.sh --live ~/backup-final/2026-12-07
 | 0 | 체크섬 · 덤프에 `USE`/`CREATE DATABASE` 없는지 · 지금 건수 | – |
 | 1 | MariaDB `gamenuri` — 덤프가 테이블마다 `DROP TABLE` 후 다시 만든다. `mariadb-re` 는 복제로 따라온다 | 14초 |
 | 2 | MongoDB `gamenuri_raw` — `--drop` 으로 컬렉션을 지우고 채운다 | 83초, 971,774건 실패 0 |
+| 2-1 | 백업에 `refiner-state/` 가 있으면 정제기 `/state` 에 되돌리고 정제기 재시작 (12/15 이후 백업). 없으면 경고 → 손으로 (node0 워크북 8장) | – |
 | 3 | Monstache 재시작 → ES `games` · `reviews` · `game_aliases` 를 MongoDB 에서 다시 채운다 | 수 분 |
 
 ES 가 다 찼는지 (MongoDB 건수와 같으면 끝):
@@ -66,7 +67,8 @@ $C exec -T elasticsearch sh -c 'f=$(mktemp); printf "machine localhost login ela
 
 ### 복원 뒤 (R6 · R7)
 - **빈 구간 메우기** — 백업 시각 ~ 지금 사이의 데이터는 Kafka(`raw.*` 7일 · `refined.*` 3일)에서 재처리.
-  마이그레이션이면 PC 수집분 replay (`D:\gamenuri-migration\README.md` 4장, 정제기 상태 파일을 먼저 넣는다).
+  마이그레이션 · 시연 환경이면 PC 수집분 replay: `replay.py --since <SNAPSHOT_AT>` (`restore.sh` 가 끝에 출력, `infra/backup/README.md` 8.9).
+  12/15 이전 백업은 `SNAPSHOT_AT` · 상태 파일이 없다 → 정제기 상태 파일을 먼저 손으로 넣는다.
 - **확인** — `/api/health` 가 모두 `ok`, 화면에 목록 · 검색, 경보 없음.
 - **캐시** — Valkey 에 옛 응답이 남아 있을 수 있다. TTL 이 지나면 사라진다 (급하면 담당자와 상의 후 비운다).
 - **기록 (R8)** — 걸린 시간을 `infra/backup/README.md` 2.2 RTO 표에 반영.

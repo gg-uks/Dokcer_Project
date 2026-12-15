@@ -262,9 +262,9 @@ def render(mode):
             "command": [
                 "-listenip=0.0.0.0",
                 "-allowfrom=ai-monitor",
-                f"-allowGET={api}(_ping|version|containers/json|containers/[a-zA-Z0-9_.-]+/json)$",
+                f"-allowGET={api}(_ping|version|events|containers/json|containers/[a-zA-Z0-9_.-]+/json)$",
                 f"-allowHEAD={api}_ping$",
-                f"-allowPOST={api}containers/[a-zA-Z0-9_.-]+/restart$",
+                f"-allowPOST={api}containers/[a-zA-Z0-9_.-]+/(restart|start)$",
             ],
             "user": f"65534:{docker_gid}",
             "read_only": True,
@@ -282,6 +282,12 @@ def render(mode):
                 "ACTION_COMPOSE_PROJECT": "gamenuri-compose",
                 "ACTION_SERVICES": ",".join(ACTION_SERVICES_SINGLE),
                 "DOCKER_HOST": "tcp://socket-proxy:2375",
+                "AI_ENVIRONMENT": (
+                    "Single(node0) Docker Compose 프로젝트 gamenuri-compose "
+                    "(컨테이너 이름 = gamenuri-compose-<서비스>-1, 확인 명령 예: "
+                    "docker ps -a --filter name=gamenuri-compose-refiner, "
+                    "docker logs --tail 50 gamenuri-compose-refiner-1)"
+                ),
             }
         )
         # 사용자 입구(HTTPS) — 사용자 → haproxy → frontend · frontend2. 설정은 haproxy.compose.cfg,

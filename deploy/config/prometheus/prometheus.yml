@@ -28,6 +28,7 @@ scrape_configs:
       - { targets: ["10.0.2.20:9100"], labels: { instance: devops, role: infra } }
 
   - job_name: cadvisor                          # global 서비스 → task 5개
+    scrape_interval: 5s                         # 컨테이너 멈춤을 빨리 보게 (관제 화면 · 경보)
     dns_sd_configs: [{ names: ["tasks.cadvisor"], type: A, port: 8080 }]
 
   - job_name: backend                           # ⑩ API 사용 순위 · /metrics (prometheus-fastapi-instrumentator)

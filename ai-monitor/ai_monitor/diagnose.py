@@ -11,6 +11,7 @@
 """
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 
 import httpx
@@ -49,7 +50,10 @@ NET_MB_Q = (
     f" + rate(node_network_transmit_bytes_total{{{NODE},{NIC}}}[5m])) / 1e6"
 )
 # 컨테이너는 swarm 이면 서비스 라벨, compose 면 compose 서비스 라벨로 묶는다
-SVC = "container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service"
+# cAdvisor 가 compose 라벨을 안 남기는 환경(node0)도 있어 컨테이너 이름(name)으로도 묶는다
+SVC = (
+    "container_label_com_docker_swarm_service_name,container_label_com_docker_compose_service,name"
+)
 CT = 'job="cadvisor",name!=""'
 TOP_MEM_Q = f"topk(3, sum by ({SVC}) (container_memory_working_set_bytes{{{CT}}}))"
 TOP_CPU_Q = f"topk(3, sum by ({SVC}) (rate(container_cpu_usage_seconds_total{{{CT}}}[1m])))"
@@ -117,8 +121,12 @@ def _level(value: float, kind: str) -> str:
 
 def _svc_name(metric: dict[str, str]) -> str:
     raw = metric.get("container_label_com_docker_swarm_service_name") or metric.get(
-        "container_label_com_docker_compose_service", "?"
+        "container_label_com_docker_compose_service", ""
     )
+    if not raw:  # gamenuri-compose-refiner-1 · gamenuri-dev-api-1 → refiner · api
+        name = metric.get("name", "")
+        m = re.match(r"^gamenuri-(?:compose|dev)-(.+)-\d+$", name)
+        raw = m.group(1) if m else name or "?"
     return actions.normalize(raw)
 
 

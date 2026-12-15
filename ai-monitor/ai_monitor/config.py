@@ -21,7 +21,7 @@ class MonitorSettings(Settings):
         "collector-steam-players,collector-steam-review-summary,collector-steam-reviews,"
         "collector-danawa,mariadb-pr,mariadb-re,mongodb-pr,mongo-se1,mongo-se2,valkey,"
         "elasticsearch,kibana,monstache,es-users-sync,backup,prometheus,alertmanager,"
-        "ai-monitor,grafana,kafka-exporter,connect-exporter,mysqld-exporter-pr,"
+        "ai-monitor,kafka-exporter,connect-exporter,mysqld-exporter-pr,"
         "mysqld-exporter-re,mongodb-exporter,cadvisor"
     )
     # ── Slack 대화형 경보 (Socket Mode · 셋 다 있어야 켜짐, 없으면 웹훅만) ──
@@ -53,6 +53,14 @@ class MonitorSettings(Settings):
     )
     # 같은 컨테이너가 여러 서비스를 맡을 때 (dev: api 하나가 user-svc ~ event-svc)
     action_aliases: str = ""  # 예: "user-svc=api,game-svc=api"
+
+    # ── Docker 이벤트로 컨테이너 멈춤 바로 감지 (ai_monitor/docker_events.py) ──
+    # Single: DOCKER_HOST=tcp://socket-proxy:2375 (render.py). ACTION_MODE=compose 일 때만 켜진다
+    docker_host: str = ""
+    docker_events: bool = True
+    # warning 경보는 이 시간(분) 넘게 계속될 때만 Slack 으로 (critical 은 바로, 0 이면 바로).
+    # 관제 화면 · 장애 기록은 기다리지 않고 바로 반영한다
+    slack_hold_warning_min: int = 10
 
     # ── 종합 점검 (ai_monitor/diagnose.py) ──
     path_front_url: str = ""  # 프론트 nginx 확인 주소 (예: http://gateway/nginx-health). 비면 생략

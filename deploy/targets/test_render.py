@@ -213,7 +213,10 @@ class SingleActionProxyTest(unittest.TestCase):
         self.assertEqual(aim["environment"]["ACTION_MODE"], "compose")
         post = [c for c in proxy["command"] if c.startswith("-allowPOST=")]
         self.assertEqual(len(post), 1)
-        self.assertTrue(post[0].endswith("/restart$"))
+        self.assertTrue(post[0].endswith("/(restart|start)$"))  # 재시작 · 꺼진 것 시작만
+        get = [c for c in proxy["command"] if c.startswith("-allowGET=")][0]
+        self.assertIn("events", get)  # 컨테이너 멈춤 바로 감지 (읽기 전용)
+        self.assertNotIn("create", get + post[0])
         for bad in ("mariadb", "mongo", "kafka1", "prometheus"):
             self.assertNotIn(bad, aim["environment"]["ACTION_SERVICES"].split(","))
 

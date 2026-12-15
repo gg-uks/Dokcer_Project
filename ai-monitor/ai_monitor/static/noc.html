@@ -438,7 +438,7 @@ const GROUPS = [
   { id: 'API', t: 236, kind: 'tower', nodes: ['backend'], sub: '백엔드' },
   { id: '데이터', t: 304, kind: 'db', nodes: ['mariadb', 'mongo', 'valkey', 'es', 'monstache', 'backup'], sub: 'DB, 캐시, 검색' },
   { id: '파이프라인', t: 0, kind: 'line', nodes: ['collector', 'kafka', 'refiner', 'connect'], sub: '수집, Kafka, 정제' },
-  { id: '모니터링', t: 90, kind: 'bld', nodes: ['prometheus', 'alertmanager', 'aimon', 'grafana', 'loki'], sub: '감시, 경보' },
+  { id: '모니터링', t: 90, kind: 'bld', nodes: ['prometheus', 'alertmanager', 'aimon', 'loki'], sub: '감시, 경보' },
 ];
 const RC = [500, 292], RR = [330, 128];
 const gpos = (t) => [RC[0] + RR[0] * Math.cos((t * Math.PI) / 180), RC[1] + RR[1] * Math.sin((t * Math.PI) / 180)];
@@ -491,7 +491,7 @@ const NODES = {
   user: [0, 0], entry: [1.3, 0], front: [2.6, 0], router: [3.9, 0], backend: [5.2, 0],
   valkey: [6.6, -1.7], es: [8.0, 0], mariadb: [6.6, 2.0],
   collector: [0, 4], kafka: [1.6, 4], refiner: [3.2, 4], connect: [4.8, 4], mongo: [6.4, 4], monstache: [8.0, 4],
-  prometheus: [0, 6.4], alertmanager: [1.6, 6.4], aimon: [3.2, 6.4], grafana: [4.8, 6.4], loki: [6.4, 6.4], backup: [8.0, 6.4],
+  prometheus: [0, 6.4], alertmanager: [1.6, 6.4], aimon: [3.2, 6.4], loki: [6.4, 6.4], backup: [8.0, 6.4],
 };
 const HUB = new Set(['mariadb', 'es']);
 const WIRES = [
@@ -501,7 +501,7 @@ const WIRES = [
   ['data', 'collector', 'kafka'], ['data', 'kafka', 'refiner'], ['data', 'refiner', 'connect'],
   ['data', 'connect', 'mariadb', [[4.8, 4], [5.9, 4], [5.9, 2], [6.6, 2]]], ['data', 'connect', 'mongo'],
   ['data', 'mongo', 'monstache'], ['data', 'monstache', 'es', [[8, 4], [8, 0]]],
-  ['mon', 'prometheus', 'alertmanager'], ['mon', 'alertmanager', 'aimon'], ['mon', 'loki', 'grafana'],
+  ['mon', 'prometheus', 'alertmanager'], ['mon', 'alertmanager', 'aimon'], ['mon', 'loki', 'aimon'],
   // 백업: 매일 MariaDB · MongoDB 를 읽어 감 (흰 실선)
   ['ops', 'backup', 'mongo', [[8, 6.4], [8, 5.3], [6.4, 5.3], [6.4, 4]]],
   ['ops', 'backup', 'mariadb', [[8, 6.4], [8, 5.3], [7.5, 5.3], [7.5, 2], [6.6, 2]]],

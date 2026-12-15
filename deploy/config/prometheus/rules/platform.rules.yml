@@ -65,7 +65,7 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.service }}-svc p95 응답 {{ $value | humanizeDuration }}"
-          description: "느린 handler 는 Grafana 에서 handler 별 p95 로 찾는다. spec-check(AI) 는 원래 느릴 수 있다"
+          description: "느린 handler 는 Prometheus 에서 handler 별 p95(histogram_quantile) 로 찾는다. spec-check(AI) 는 원래 느릴 수 있다"
 
       - alert: MariaDBDown
         expr: mysql_up == 0

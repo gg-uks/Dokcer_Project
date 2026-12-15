@@ -55,13 +55,13 @@ def test_containers_marks_stopped_booting_and_short_names(monkeypatch: pytest.Mo
         "seen": {
             "gamenuri-dev-api-1": now - 120,
             "gamenuri-dev-valkey-1": now,
-            "gamenuri-dev-grafana-1": now,
+            "gamenuri-dev-loki-1": now,
         },
-        "running": {"gamenuri-dev-valkey-1": 1, "gamenuri-dev-grafana-1": 1},
+        "running": {"gamenuri-dev-valkey-1": 1, "gamenuri-dev-loki-1": 1},
         "cpu": {"gamenuri-dev-valkey-1": 0.031},
         "mem": {"gamenuri-dev-valkey-1": 50 * 2**20},
         "limit": {},
-        "uptime": {"gamenuri-dev-valkey-1": 12, "gamenuri-dev-grafana-1": 9000},
+        "uptime": {"gamenuri-dev-valkey-1": 12, "gamenuri-dev-loki-1": 9000},
         "expected": {},
     }
     queries = noc._ct_queries()
@@ -75,8 +75,8 @@ def test_containers_marks_stopped_booting_and_short_names(monkeypatch: pytest.Mo
     assert cts["api"]["status"] == CRIT and cts["api"]["note"] == "멈춤 2분 전"
     assert cts["api"]["group"] == "API"
     assert cts["valkey"]["boot"] == 12 and cts["valkey"]["cpu"] == 3.1
-    assert cts["grafana"]["status"] == OK and cts["grafana"]["boot"] is None
-    assert cts["grafana"]["group"] == "모니터링"
+    assert cts["loki"]["status"] == OK and cts["loki"]["boot"] is None
+    assert cts["loki"]["group"] == "모니터링"
 
 
 def test_page_version_and_no_cache():
@@ -140,9 +140,9 @@ def test_apply_errors_marks_node_warn():
     flow = {
         k: {"label": n, "sub": s, "status": "ok", "detail": ""} for k, (n, s) in noc.NODES.items()
     }
-    noc._apply_errors(flow, {"api": 32, "grafana": 3})
+    noc._apply_errors(flow, {"api": 32, "loki": 3})
     assert flow["backend"]["status"] == "warn" and "32줄" in flow["backend"]["detail"]
-    assert flow["grafana"]["status"] == "ok"  # 기준(10줄) 아래
+    assert flow["loki"]["status"] == "ok"  # 기준(10줄) 아래
 
 
 def test_apply_5xx_levels():

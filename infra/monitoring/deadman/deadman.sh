@@ -8,7 +8,7 @@
 # 설정: /etc/gamenuri/deadman.env (권한 600, 레포에 넣지 않음)
 #   SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...   # 필수
 #   MON_HOST=192.168.56.41                                    # mon1
-#   CHECKS="node:9100/metrics grafana:3000/api/health"        # 이름:포트/경로 (공백으로 여러 개)
+#   CHECKS="node:9100/metrics ai-monitor:8001/health"        # 이름:포트/경로 (공백으로 여러 개)
 #   FAIL_LIMIT=3
 set -uo pipefail
 
@@ -17,7 +17,7 @@ ENV_FILE="${DEADMAN_ENV:-/etc/gamenuri/deadman.env}"
 [[ -r "$ENV_FILE" ]] && source "$ENV_FILE"
 : "${SLACK_WEBHOOK_URL:?SLACK_WEBHOOK_URL 이 없음 ($ENV_FILE)}"
 MON_HOST="${MON_HOST:-192.168.56.41}"
-CHECKS="${CHECKS:-node:9100/metrics grafana:3000/api/health}"
+CHECKS="${CHECKS:-node:9100/metrics ai-monitor:8001/health}"
 FAIL_LIMIT="${FAIL_LIMIT:-3}"
 STATE_DIR="${STATE_DIR:-/var/lib/gamenuri-deadman}"
 mkdir -p "$STATE_DIR"

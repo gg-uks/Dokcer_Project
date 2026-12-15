@@ -46,10 +46,6 @@ groups:
   - record: gamenuri:service_replicas_expected
     expr: vector(1)
     labels:
-      service: grafana
-  - record: gamenuri:service_replicas_expected
-    expr: vector(1)
-    labels:
       service: kafka-connect
   - record: gamenuri:service_replicas_expected
     expr: vector(1)

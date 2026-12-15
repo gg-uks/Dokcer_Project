@@ -46,7 +46,7 @@ class NetworkPolicyTest(unittest.TestCase):
                     self.assertEqual(
                         services["mongodb-pr"]["secrets"][1]["source"], "mongo_keyfile_restricted"
                     )
-                    self.assertEqual(services["grafana"]["ports"], ["127.0.0.1:3000:3000"])
+                    self.assertNotIn("grafana", services)  # 관제 화면은 ai-monitor(NOC)
                     self.assertEqual(services["ai-monitor"]["ports"], ["127.0.0.1:8001:8000"])
                     self.assertNotIn("portainer-agent", services)
                     self.assertNotIn("hostname", services["alloy"])

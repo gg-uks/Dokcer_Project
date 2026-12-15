@@ -4,7 +4,7 @@ Prometheus · Alertmanager · ai-monitor 는 모두 **mon1** 한 대에 있다. 
 같이 죽어서 아무 알림이 오지 않는다 (Watchdog 도 mon1 안에서 돈다). 그래서 **Swarm 밖 VM(devops)** 에서
 1분마다 mon1 을 바깥에서 확인하고, 3분 연속 실패하면 Slack 에 직접 알린다.
 
-확인하는 것 (기본값): mon1 의 node-exporter `:9100/metrics` · Grafana `:3000/api/health`
+확인하는 것 (기본값): mon1 의 node-exporter `:9100/metrics` · 관제상황판(ai-monitor) `:8001/health`
 (둘 다 호스트에 열려 있는 포트. Prometheus · ai-monitor 는 overlay 안이라 바깥에서 못 본다)
 
 ## 설치 (devops VM, root)

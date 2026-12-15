@@ -3,6 +3,7 @@
 #   사용: bash .gitea/ci/slack-notify.sh "<메시지>"     (Slack mrkdwn: *굵게* · <주소|글자>)
 #   환경 변수: SLACK_WEBHOOK_URL (Gitea Actions Secret — Slack Incoming Webhook, #ci-cd 채널. 레포에 넣지 않는다)
 #             GITHUB_SERVER_URL · GITHUB_REPOSITORY · GITHUB_RUN_NUMBER (러너가 채움 → 메시지 끝에 실행 링크)
+#             NO_RUN_LINK=1 이면 실행 링크를 붙이지 않는다 (PR 알림처럼 실행 자체가 볼 거리가 아닐 때)
 #   알림은 부가 기능이다: 주소가 없거나 보내기에 실패해도 job 을 실패시키지 않는다 (exit 0).
 #   PR 이벤트에서는 부르지 않는다 (워크플로의 if 가 막는다).
 set -uo pipefail
@@ -14,7 +15,7 @@ if [[ -z "${SLACK_WEBHOOK_URL:-}" ]]; then
   exit 0
 fi
 
-if [[ -n "${GITHUB_SERVER_URL:-}" && -n "${GITHUB_REPOSITORY:-}" && -n "${GITHUB_RUN_NUMBER:-}" ]]; then
+if [[ -z "${NO_RUN_LINK:-}" && -n "${GITHUB_SERVER_URL:-}" && -n "${GITHUB_REPOSITORY:-}" && -n "${GITHUB_RUN_NUMBER:-}" ]]; then
   text+=" · <${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_NUMBER}|실행 #${GITHUB_RUN_NUMBER}>"
 fi
 

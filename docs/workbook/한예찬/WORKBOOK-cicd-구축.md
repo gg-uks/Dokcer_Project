@@ -291,20 +291,20 @@ docker builder prune                             # 빌드 캐시 전부 (다음 
 
 ## 13. Slack 알림 (#ci-cd)
 
-두 갈래다. Gitea 1.22 웹훅은 Actions 실행 결과를 보내지 못해서 결과 알림은 워크플로가 직접 보낸다.
+모두 워크플로가 `.gitea/ci/slack-notify.sh` 로 **한 줄씩** 보낸다. (Gitea 1.22 웹훅은 Actions 결과를 못 보내고, 기본 Slack 웹훅은 PR 본문 전체를 붙여 읽기 어려웠다 → 12/15 웹훅을 지우고 `pr-notify.yml` 로 바꿈)
 
 | 무엇 | 어떻게 | 언제 |
 |---|---|---|
-| PR 열림 · 머지 · 리뷰, 태그 생성 | **Gitea 웹훅** (저장소 설정 → 웹훅 → Slack 형식, 같은 Webhook URL) | 사람이 한 일 |
+| PR 열림 · 다시 열림 · 머지/닫힘 · 승인/변경 요청 | `pr-notify.yml` → `.gitea/ci/pr-notify.sh` | 🆕 PR #141 제목 — 작성자 · ✅ 승인 · ❌ 변경 요청 · 🔀 머지 (리뷰 코멘트 · 편집 · 커밋 추가는 안 보냄) |
 | 릴리스 결과 | `release.yml` → `.gitea/ci/slack-notify.sh` | ✅ 배포 완료 + ZAP 요약 · ⚠ ZAP 실패 · ❌ 릴리스/배포 실패 · 📦 켜진 환경 없음 |
 | main 검사 · 빌드 실패 | `ci.yml` (test · build 잡의 마지막 단계, `failure()`) | 실패할 때만. 매주 빌드(새 베이스)의 Trivy CRITICAL 도 여기로 |
 | 매일 ZAP 실패 | `zap.yml` | 실패할 때만 |
 
 - 주소는 Secret `SLACK_WEBHOOK_URL` 에만 둔다 (레포 · 로그에 남기지 않음 — 스크립트가 curl 설정을 stdin 으로 넘긴다).
-- 알림이 실패해도 job 은 실패하지 않는다. PR 이벤트에서는 보내지 않는다.
-- 메시지 끝의 `실행 #N` 링크로 바로 로그를 연다.
+- 알림이 실패해도 job 은 실패하지 않는다. 검사 · 빌드 결과는 PR 에서 보내지 않는다 (PR 알림은 `pr-notify.yml` 만).
+- 결과 알림은 끝의 `실행 #N` 링크로 바로 로그를 연다 (PR 알림은 `NO_RUN_LINK=1` 로 링크 없이 PR 로만).
 
-**Gitea 웹훅 설정 (12/15, 웹훅 #1)** — 저장소 설정 → 웹훅 → Slack 형식, 채널 `#ci-cd`, 브랜치 필터 `*`
+**(지움) Gitea 웹훅 #1** — 처음엔 Gitea 기본 Slack 웹훅으로 PR 알림을 보냈다. PR 열림 알림에 본문 전체가 붙어 읽기 어려워 `pr-notify.yml` 로 바꾸고 웹훅은 지웠다. 당시 설정:
 | 이벤트 | 켬? | 이유 |
 |---|---|---|
 | 끌어오기 요청 (열림 · 닫힘/머지 · 다시 열림 · 편집) | 켬 | |

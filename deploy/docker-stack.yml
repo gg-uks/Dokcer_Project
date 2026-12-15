@@ -537,7 +537,7 @@ services:
       resources: { reservations: { memory: 2560M }, limits: { memory: 3G } }
 
   kibana:                                      # ops · gw1 HAProxy 5601(HTTPS) 로만 공개
-    image: ${REGISTRY}/gamenuri/kibana:${ES_VERSION}-wolfi
+    image: ${REGISTRY}/gamenuri/kibana:${ES_VERSION}-wolfi.1
     ports: [{ target: 5601, published: 5601, protocol: tcp, mode: ingress }]
     networks: [db-net]
     environment:

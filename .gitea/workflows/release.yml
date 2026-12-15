@@ -58,6 +58,13 @@ jobs:
           VERSION: ${{ steps.sel.outputs.version }}
           SHA_IN_REGISTRY: ${{ steps.p.outputs.sha_in_registry }}
         run: bash .gitea/ci/build-image.sh push ${{ steps.sel.outputs.image }}
+      - name: Slack 알림 (실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":x: *${TAG}* 릴리스 실패 — 승격 · Trivy · push 중 (배포하지 않음)"
 
   target:
     # 지금 켜져 있는 환경(node0 · Swarm)을 고른다 — 각 환경 frontend 의 /nginx-health 에 물어 응답하는 쪽 (.gitea/ci/detect-env.sh)
@@ -83,6 +90,16 @@ jobs:
           SWARM_DEPLOY_USER: ${{ vars.SWARM_DEPLOY_USER }}
           SWARM_ZAP_TARGET: ${{ vars.SWARM_ZAP_TARGET }}
         run: bash .gitea/ci/detect-env.sh
+      - name: Slack 알림 (켜진 환경 없음 · 감지 실패)
+        if: failure() || steps.t.outputs.env == 'none'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+          ENV: ${{ steps.t.outputs.env }}
+        run: |
+          if [ "$ENV" = none ]; then m=":package: *${TAG}* Harbor 에 올림 — 켜진 환경이 없어 배포 · ZAP 은 건너뜀"
+          else m=":x: *${TAG}* Harbor 에 올림, 배포 대상 감지 실패 (변수 확인) — 배포 안 함"; fi
+          bash .gitea/ci/slack-notify.sh "$m"
 
   deploy:
     # 릴리스한 이미지 하나를 켜져 있는 환경에 자동 배포한다 (실패하면 서버 스크립트가 이전 버전으로 되돌리고 빨간색).
@@ -108,6 +125,15 @@ jobs:
           IMAGE: ${{ steps.sel.outputs.image }}
           VERSION: ${{ steps.sel.outputs.version }}
         run: bash .gitea/ci/remote-deploy.sh
+      - name: Slack 알림 (배포 실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+          ENV: ${{ needs.target.outputs.env }}
+          HOST: ${{ needs.target.outputs.deploy_host }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":x: *${TAG}* → ${ENV} (${HOST}) 배포 실패 — 서버 스크립트가 이전 버전으로 되돌렸는지 로그 확인"
 
   zap:
     # 자동 배포가 끝난 환경을 OWASP ZAP baseline 으로 검사한다 (공격 요청 없음). 매일 새벽 검사는 zap.yml. 읽는 법: docs/runbooks/zap.md
@@ -117,6 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ZAP baseline (${{ needs.target.outputs.zap_target }})
+        id: z
         env:
           ZAP_TARGET: ${{ needs.target.outputs.zap_target }}
         run: bash .gitea/ci/zap-baseline.sh
@@ -127,3 +154,15 @@ jobs:
         with:
           name: zap-report
           path: zap-report/
+      - name: Slack 알림 (배포 완료 + ZAP 결과)
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+          ENV: ${{ needs.target.outputs.env }}
+          ZAP: ${{ steps.z.outcome }}
+          SUMMARY: ${{ steps.z.outputs.summary }}
+        run: |
+          if [ "$ZAP" = success ]; then m=":white_check_mark: *${TAG}* → ${ENV} 배포 완료 · ZAP ${SUMMARY:-요약 없음}"
+          else m=":warning: *${TAG}* → ${ENV} 배포 완료, *ZAP 검사 실패* (FAIL 규칙 또는 실행 오류) ${SUMMARY:+· $SUMMARY}"; fi
+          bash .gitea/ci/slack-notify.sh "$m"

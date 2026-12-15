@@ -33,6 +33,7 @@ jobs:
           SWARM_ZAP_TARGET: ${{ vars.SWARM_ZAP_TARGET }}
         run: bash .gitea/ci/detect-env.sh
       - name: ZAP baseline (${{ steps.t.outputs.zap_target }})
+        id: z
         if: steps.t.outputs.zap_target != ''
         env:
           ZAP_TARGET: ${{ steps.t.outputs.zap_target }}
@@ -44,3 +45,11 @@ jobs:
         with:
           name: zap-report
           path: zap-report/
+      - name: Slack 알림 (실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TARGET: ${{ steps.t.outputs.zap_target }}
+          SUMMARY: ${{ steps.z.outputs.summary }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":rotating_light: ZAP 검사 실패 (${TARGET:-대상 감지 실패}) — FAIL 규칙 또는 실행 오류 ${SUMMARY:+· $SUMMARY}"

@@ -12,18 +12,21 @@ Slack 토큰이 있으면 경보에 조치 체크박스 · [실행] 버튼을 �
 import asyncio
 import ipaddress
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from ai_monitor import (
     actions,
     diagnose,
+    docker_events,
     incidents,
     llm,
     logs,
@@ -117,20 +120,27 @@ def _kst(iso: str) -> str:
         return iso
 
 
-def alert_section(a: dict) -> str:
-    """경보 자체 설명 (무엇이 · 어디서 · 언제)."""
+def alert_section(a: dict, short: bool = False) -> str:
+    """경보 자체 설명 (무엇이 · 어디서 · 언제). short=True 면 경보 메시지 본문용 한두 줄."""
     lb, an = a.get("labels", {}), a.get("annotations", {})
     target = ", ".join(
-        f"{k}={v}" for k, v in lb.items() if k not in ("alertname", "severity", "job")
+        f"{k}={v}" for k, v in lb.items() if k not in ("alertname", "severity", "job", "cluster")
     )
+    when = _kst(a["startsAt"]) if a.get("startsAt") else ""
+    rb = ops_guard.runbook_line(lb.get("alertname", ""))
+    if short:
+        head = " · ".join(
+            x for x in (f"*대상* {target}" if target else "", f"*시작* {when}" if when else "") if x
+        )
+        return "\n".join(x for x in (head, rb) if x)
     lines = [f"*경보* `{lb.get('alertname')}` — {an.get('summary', '')}"]
     if an.get("description"):
         lines.append(f"*설명* {an['description']}")
     if target:
         lines.append(f"*대상* {target}")
-    if a.get("startsAt"):
-        lines.append(f"*시작* {_kst(a['startsAt'])}")
-    if rb := ops_guard.runbook_line(lb.get("alertname", "")):
+    if when:
+        lines.append(f"*시작* {when}")
+    if rb:
         lines.append(rb)
     return "\n".join(lines)
 
@@ -176,10 +186,22 @@ def _targets(group: list[dict]) -> str:
 
 
 async def handle_resolved(group: list[dict]) -> None:
-    """해결 알림: 처음 경보 스레드마다 한 번, 스레드를 모르는 것들은 한 줄로 모아서."""
+    """해결 알림: 처음 경보 스레드마다 한 번, 스레드를 모르는 것들은 한 줄로 모아서.
+
+    Slack 에 보내지 않은 경보(warning 대기 중 복구 · Docker 이벤트가 먼저 알린 컨테이너 멈춤)는
+    장애 기록만 닫고 Slack 은 조용히."""
     name = group[0].get("labels", {}).get("alertname")
-    by_thread: dict[str | None, list[dict]] = {}
+    loud: list[dict] = []
     for a in group:
+        fp = a.get("fingerprint", "")
+        svc = a.get("labels", {}).get("service", "")
+        if fp in _unsent or (name == "ServiceDownSingle" and docker_events.handled(svc)):
+            _unsent.discard(fp)
+            incidents.close(f"alert:{fp}", f"[해결됨] {name} (Slack 에 보내기 전 복구)")
+        else:
+            loud.append(a)
+    by_thread: dict[str | None, list[dict]] = {}
+    for a in loud:
         by_thread.setdefault(slack_ui.thread_of(a.get("fingerprint", "")), []).append(a)
     for _, alerts in by_thread.items():
         who = _targets(alerts)
@@ -194,20 +216,114 @@ async def handle_resolved(group: list[dict]) -> None:
                 asyncio.create_task(post_incident_report(inc))
 
 
+def _md_section(md: str, name: str) -> str:
+    """장애 보고서 마크다운에서 '## <name>' 아래 첫 문단."""
+    m = re.search(rf"^## {re.escape(name)}\n(.+?)(?:\n\n|\Z)", md, re.M | re.S)
+    return " ".join(m.group(1).split()) if m else ""
+
+
 async def post_incident_report(inc: dict) -> None:
-    """복구된 장애의 보고서를 처음 경보 스레드에 단다 (INCIDENT_REPORT=false 면 기록만)."""
-    if not get_settings().incident_report:
+    """복구된 장애의 보고서를 저장하고, 처음 경보 스레드에는 요약 3줄 + 링크만 단다.
+    (INCIDENT_REPORT=false 면 기록만 · 시험 경보 SlackTest* 는 보고서를 만들지 않는다)"""
+    if not get_settings().incident_report or "SlackTest" in inc.get("title", ""):
         return
     try:
         md, path = await incidents.report(inc)
-        note = f"\n_저장: {path} · GET /incidents/{inc['id']}_" if path else ""
-        await send(incidents.slack_text(md)[:3800] + note, [], thread_ts=inc.get("thread_ts"))
+        minutes = max(1, round(((inc.get("ended_at") or time.time()) - inc["started_at"]) / 60))
+        lines = [f"📝 *장애 보고서* `{inc['id']}` · {minutes}분"]
+        if summary := _md_section(md, "요약"):
+            lines.append(f"*요약* {summary[:300]}")
+        if cause := _md_section(md, "원인"):
+            lines.append(f"*원인* {cause[:200]}")
+        lines.append(f"_전체: GET /incidents/{inc['id']}" + (f" · {path}_" if path else "_"))
+        await send("\n".join(lines), [], thread_ts=inc.get("thread_ts"))
     except Exception as e:  # noqa: BLE001
         print(f"[incident] 보고서 실패 {type(e).__name__}: {e}")
 
 
 async def handle_alert(a: dict) -> None:
     await handle_group([a])
+
+
+_unsent: set[str] = set()  # warning 이라 아직 Slack 에 안 보낸 경보 fingerprint
+
+
+async def _still_firing(fps: list[str]) -> set[str]:
+    """Alertmanager 에 지금도 울리는(숨김 · 조용히 아님) 경보. 확인을 못 하면 그대로 보낸다."""
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                f"{get_settings().alertmanager_url}/api/v2/alerts",
+                params={"active": "true", "silenced": "false", "inhibited": "false"},
+                timeout=5,
+            )
+            r.raise_for_status()
+            return {x.get("fingerprint", "") for x in r.json()}
+    except Exception:  # noqa: BLE001
+        return set(fps)
+
+
+def _ai_short(ai: dict | None) -> list[str]:
+    """경보 본문에 넣을 AI 한두 줄 (자세한 점검은 스레드)."""
+    if not ai:
+        return ["_AI 해석 없음 (쿨다운 · 키 없음 · 호출 실패) — 자세한 점검은 스레드_"]
+    lines = [f"*AI* ({ai.get('severity_ko', '')}) {ai.get('cause', '')}"]
+    acts = [str(x) for x in ai.get("actions") or [] if "확인 필요" not in str(x)][:2]
+    if acts:
+        lines.append("*권장* " + " / ".join(acts))
+    return lines
+
+
+def _section_block(text: str) -> list[dict]:
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": text[:2900]}}]
+
+
+async def _post_then_enrich(
+    key: str, group: list[dict], title: str, section: str, proposals: list, mute: dict | None
+) -> None:
+    """① 짧은 경보 + 조치 체크박스를 먼저 (수 초 안)
+    ② 종합 점검 · 로그 · AI 는 뒤에서 → 같은 메시지에 AI 한 줄을 채우고, 자세한 점검은 스레드로."""
+    a = group[0]
+    lb = a.get("labels", {})
+    fp = a.get("fingerprint", "")
+    head = f"*{title}*\n{section}"
+    await send(
+        head + "\n_🔎 점검 · AI 분석 중…_",
+        proposals,
+        fp,
+        blocks=_section_block(head + "\n_🔎 점검 · AI 분석 중…_"),
+        mute=mute,
+    )
+    slack_ui.link_threads(fp, [g.get("fingerprint", "") for g in group[1:]])
+    incidents.link_thread(key, slack_ui.thread_of(fp))
+    try:
+        d = await diagnose.run()
+        extra = await prom.snapshot(prom.queries_for_alert(lb), base=False)
+        log_text = await logs.collect(logs.suspects(lb, d.proposals))
+        text_in = "\n\n".join(alert_text(g) for g in group[:5])
+        ai = await _ai_once(
+            fp or lb.get("alertname", ""), text_in, d.as_metrics() | extra, log_text
+        )
+    except Exception as e:  # noqa: BLE001 — 점검 · AI 가 실패해도 경보는 이미 갔다
+        print(f"[alert] 점검 · AI 실패 {type(e).__name__}: {e}")
+        return
+    incidents.set_ai(key, ai)
+    if d.findings:
+        incidents.event(key, "판단", " / ".join(d.findings))
+    more = _merge(
+        proposals, *(actions.propose(g.get("labels", {}), ai) for g in group), d.proposals
+    )
+    full = "\n".join([head, *_ai_short(ai)])
+    if await slack_ui.update_alert(fp, full, more, _section_block(full)):
+        if ts := slack_ui.thread_of(fp):  # 자세한 점검 결과는 스레드로 (본문은 짧게)
+            await send(
+                report.text(d, "🔎 점검 결과", alert_section(a), ai),
+                [],
+                blocks=report.blocks(d, "🔎 점검 결과", alert_section(a), ai),
+                thread_ts=ts,
+            )
+    elif ai:  # 봇이 없어 메시지를 고칠 수 없으면(웹훅만) AI 한 줄만 따로
+        await send("\n".join([f"*{title}*", *_ai_short(ai)]), [])
 
 
 async def handle_group(group: list[dict]) -> None:
@@ -217,38 +333,72 @@ async def handle_group(group: list[dict]) -> None:
         return
     a = group[0]
     lb = a.get("labels", {})
+    name = lb.get("alertname", "")
+    # Docker 이벤트가 이미 바로 알린 컨테이너 멈춤이면 Prometheus 경보는 Slack 에 다시 안 보낸다
+    if name == "ServiceDownSingle" and all(
+        docker_events.handled(g.get("labels", {}).get("service", "")) for g in group
+    ):
+        return
     fps = [g.get("fingerprint", "") for g in group]
-    # 경보가 오면 전체를 한 번 점검해서 '어디가 문제인지'를 같이 보여 준다
-    d = await diagnose.run()
-    extra = await prom.snapshot(prom.queries_for_alert(lb), base=False)
-    text_in = "\n\n".join(alert_text(g) for g in group[:5])
-    # ② 경보 라벨 · 점검이 가리키는 서비스의 최근 오류 로그 (가려서)
-    log_text = await logs.collect(logs.suspects(lb, d.proposals))
-    ai = await _ai_once(
-        fps[0] or lb.get("alertname", ""), text_in, d.as_metrics() | extra, log_text
-    )
-    proposals = _merge(*(actions.propose(g.get("labels", {}), ai) for g in group), d.proposals)
-    icon = "🚨" if any(g.get("labels", {}).get("severity") == "critical" for g in group) else "⚠️"
+    critical = any(g.get("labels", {}).get("severity") == "critical" for g in group)
+    icon = "🚨" if critical else "⚠️"
     many = f" ×{len(group)}" if len(group) > 1 else ""
-    # 점검이 정상이면 제목 끝에 '정상 작동 중' 대신 경보 설명 (경보인데 정상이라 보이면 헷갈림)
     summary = a.get("annotations", {}).get("summary", "")
-    tail = d.headline if d.status not in (diagnose.OK, diagnose.NA) else summary or "점검 이상 없음"
-    title = f"{icon} 경보 {lb.get('alertname')}{many} · {tail}"
-    section = alert_section(a)
+    title = f"{icon} {name}{many} · {summary or '경보'}"
+    key = f"alert:{fps[0]}"
+    # 관제 화면 · 장애 기록은 기다리지 않고 바로
+    incidents.open_incident(key, title, [summary] if summary else [], None)
+    hold = get_settings().slack_hold_warning_min
+    if not critical and hold > 0:  # warning 은 N분 계속될 때만 Slack (그 사이 복구되면 조용히)
+        _unsent.update(fps)
+        if len(_unsent) > 1000:
+            _unsent.clear()
+        await asyncio.sleep(hold * 60)
+        still = await _still_firing(fps)
+        group = [g for g in group if g.get("fingerprint", "") in _unsent & still]
+        # 보낼 것만 목록에서 뺀다. 안 보낸 것은 해결 알림이 올 때까지 남겨서 해결도 조용히
+        _unsent.difference_update(g.get("fingerprint", "") for g in group)
+        if not group:
+            return
+        a, fps = group[0], [g.get("fingerprint", "") for g in group]
+        title += f" ({hold}분 계속)"
+    section = alert_section(a, short=True)
     if len(group) > 1:
         section += f"\n*대상 {len(group)}개* {_targets(group)}"
-    await send(
-        report.text(d, title, section, ai),
-        proposals,
-        fps[0],
-        blocks=report.blocks(d, title, section, ai),
-        mute=ops_guard.mute_target(lb),
-    )
-    slack_ui.link_threads(fps[0], fps[1:])
-    key = f"alert:{fps[0]}"
-    # 장애 기록의 첫 줄 = 경보 설명 (점검이 정상이어도 무슨 경보인지 남게)
-    incidents.open_incident(key, title, ([summary] if summary else []) + d.findings, ai)
-    incidents.link_thread(key, slack_ui.thread_of(fps[0]))
+    proposals = _merge(*(actions.propose(g.get("labels", {}), None) for g in group))
+    await _post_then_enrich(key, group, title, section, proposals, ops_guard.mute_target(lb))
+
+
+# ── Docker 이벤트 (Single): 컨테이너가 멈추는 순간 알리고, 다시 뜨면 복구 ──
+
+
+async def on_container_down(svc: str, info: dict) -> None:
+    fp = f"docker:{svc}"
+    why = "메모리 부족(OOM)으로 종료" if info.get("oom") else f"종료 코드 {info.get('exit', '?')}"
+    title = f"🚨 {svc} 컨테이너 멈춤"
+    lb = {"alertname": "ServiceDownSingle", "service": svc, "severity": "critical"}
+    proposals = actions.propose(lb, None)
+    section = f"{why} · {datetime.now(KST):%m-%d %H:%M:%S} KST · Docker 이벤트로 바로 감지"
+    if rb := ops_guard.runbook_line("ServiceDownSingle"):
+        section += f"\n{rb}"
+    if not proposals:
+        section += "\n_Slack 조치 대상이 아닌 서비스 (DB · 브로커 · 모니터링) — 런북대로 직접 확인_"
+    a = {
+        "labels": lb,
+        "annotations": {"summary": f"{svc} 컨테이너 멈춤 ({why})"},
+        "fingerprint": fp,
+    }
+    incidents.open_incident(fp, title, [why], None)
+    await _post_then_enrich(fp, [a], title, section, proposals, None)
+
+
+async def on_container_up(svc: str, info: dict) -> None:
+    fp = f"docker:{svc}"
+    took = max(1, int(time.time() - info.get("at", time.time())))
+    text = f"✅ *[해결됨] {svc} 컨테이너 다시 실행* — {took}초 멈춤"
+    await send(text, [], fp, resolved=True)
+    if inc := incidents.close(fp, text):
+        asyncio.create_task(post_incident_report(inc))
 
 
 async def post_status(thread_ts: str | None = None, prefix: str = "겜누리") -> diagnose.Diagnosis:
@@ -325,7 +475,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(ops.capacity_loop()),  # ⑥ 주간 용량 보고
         asyncio.create_task(ops_guard.watchdog_loop()),  # Prometheus · Alertmanager 감시
         asyncio.create_task(noc.refresh_loop()),  # 관제상황판을 보는 동안 1초마다 미리 만듦
+        asyncio.create_task(docker_events.loop()),  # 컨테이너 멈춤을 Docker 이벤트로 바로
     ]
+    docker_events.on("down", on_container_down)
+    docker_events.on("up", on_container_up)
     await slack_ui.start()
     yield
     for t in tasks:
@@ -519,7 +672,7 @@ async def health() -> dict:
 
 @app.get("/metrics", response_class=PlainTextResponse)
 async def metrics() -> str:
-    stats = {**_stats, **actions.stats, **watch.stats}
+    stats = {**_stats, **actions.stats, **watch.stats, **docker_events.stats}
     out = "".join(f"ai_monitor_{k}_total {v}\n" for k, v in stats.items())
     # 상태 게이지 — 관제 현황판 배너가 경보 규칙(for:)을 기다리지 않고 바로 바뀐다
     out += f"ai_monitor_watch_level {watch.level['value']}\n"

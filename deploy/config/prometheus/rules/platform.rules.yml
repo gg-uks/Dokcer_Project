@@ -348,10 +348,10 @@ groups:
             gamenuri:service_replicas_expected{service!~"portainer-agent|swarm-cronjob"} > 0
             unless on (service)
             count by (service) (label_replace(
-              time() - container_last_seen{name=~"gamenuri-compose-.+"} < 60,
+              time() - container_last_seen{name=~"gamenuri-compose-.+"} < 20,
               "service", "$1", "name", "gamenuri-compose-(.+)-[0-9]+"))
           )
-          and on () (count(time() - container_last_seen{name=~"gamenuri-compose-.+"} < 60) > 0)
+          and on () (count(time() - container_last_seen{name=~"gamenuri-compose-.+"} < 20) > 0)
         for: 30s
         labels: {severity: critical}
         annotations:

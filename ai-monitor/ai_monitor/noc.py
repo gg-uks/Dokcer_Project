@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from ai_monitor import diagnose, incidents, noc_more, ops_guard, prom, watch
+from ai_monitor import diagnose, docker_events, incidents, noc_more, ops_guard, prom, watch
 from ai_monitor.config import get_settings
 from ai_monitor.diagnose import CRIT, NA, OK, WARN
 
@@ -214,8 +214,8 @@ def _ct_queries() -> dict[str, str]:
     sel = "{" + ", ".join(x for x in ('name!=""', f) if x) + "}"
     return {
         "seen": f"max by (svc) ({_by_svc(f'max_over_time(container_last_seen{sel}[30m])')})",
-        # 30초 안에 본 것만 '실행 중' (멈춘 컨테이너가 1분 가까이 실행으로 남지 않게)
-        "running": f"count by (svc) ({_by_svc(f'time() - container_last_seen{sel} < 30')})",
+        # 15초 안에 본 것만 '실행 중' (cAdvisor 5초 수집 · 멈춘 컨테이너가 오래 실행으로 남지 않게)
+        "running": f"count by (svc) ({_by_svc(f'time() - container_last_seen{sel} < 15')})",
         "cpu": f"sum by (svc) ({_by_svc(f'rate(container_cpu_usage_seconds_total{sel}[1m])')})",
         "mem": f"sum by (svc) ({_by_svc(f'container_memory_working_set_bytes{sel}')})",
         "limit": f"sum by (svc) ({_by_svc(f'container_spec_memory_limit_bytes{sel} > 0')})",
@@ -287,7 +287,20 @@ async def containers() -> list[dict]:
                 "boot": round(age) if n and age is not None and age < BOOT_SEC else None,
             }
         )
+    _apply_docker_events(out, now)
     return out
+
+
+def _apply_docker_events(out: list[dict], now: float) -> None:
+    """Docker 이벤트로 방금 멈춘 컨테이너는 Prometheus 를 기다리지 않고 바로 '멈춤' (Single)."""
+    for svc, info in docker_events.down.items():
+        note = f"멈춤 {int(now - info['at'])}초 전 (Docker 이벤트)"
+        c = next((c for c in out if c["name"] == svc), None)
+        if c is None:
+            group = next((g for g, rx in CT_GROUPS if re.search(rx, svc)), "기타")
+            c = {"name": svc, "group": group, "want": None, "limit": None}
+            out.append(c)
+        c.update(status=CRIT, note=note, running=0, cpu=None, mem=None, uptime=None, boot=None)
 
 
 _cache: dict = {"at": 0.0, "data": None}

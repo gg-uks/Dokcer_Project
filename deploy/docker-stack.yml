@@ -792,7 +792,8 @@ services:
   mongodb-exporter:
     image: ${HUB}/percona/mongodb_exporter:0.55.0
     # collstats: games · reviews 문서 수 → ES 와 비교해 Monstache 동기화 밀림 확인 (07 데이터베이스)
-    command: ["--collect-all", "--compatible-mode", "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"]
+    # 0.55 부터 direct-connect 가 기본 → 복제 세트 주소(여러 호스트)를 거부한다. 끄고 Primary 를 찾아가게 한다
+    command: ["--collect-all", "--compatible-mode", "--no-mongodb.direct-connect", "--mongodb.collstats-colls=gamenuri_raw.games,gamenuri_raw.reviews"]
     networks: [db-net, mon-net]
     environment:
       MONGODB_URI: ${MONGO_EXPORTER_URI}       # clusterMonitor 권한만 있는 계정 (deploy/.env)

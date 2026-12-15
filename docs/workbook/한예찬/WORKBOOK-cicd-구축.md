@@ -12,8 +12,8 @@ Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main
 
 | 시점 | 워크플로 | 도는 것 |
 |---|---|---|
-| PR | `deploy.yml` | 비밀 검사(항상) · 바뀐 경로만: Python 검사 · frontend 빌드 · 문법 검사 · 이미지 빌드 시험(`docker-check`) |
-| main 머지 | `deploy.yml` | `test` → `trivy-db` → `build` 7개 → Harbor push (`sha-<7자>`) |
+| PR | `ci.yml` | 비밀 검사(항상) · 바뀐 경로만: Python 검사 · frontend 빌드 · 문법 검사 · 이미지 빌드 시험(`docker-check`) |
+| main 머지 | `ci.yml` | `test` → `trivy-db` → `build` 7개 → Harbor push (`sha-<7자>`) |
 | Git 태그 `<이미지>/X.Y.Z` | `release.yml` | 그 이미지만 빌드 · Trivy · push (`X.Y.Z` · `X.Y` · `X` · `sha-<7자>`) |
 | 매일 18:00 UTC | `secret-history.yml` | git 기록 전체 비밀 정보 검사 |
 | 배포 | `release.yml` `deploy` | 릴리스 태그 → 그 이미지만 켜져 있는 환경(node0 · Swarm)에 자동 배포. 10장 |
@@ -137,7 +137,7 @@ Gitea → 레포 `docker-project` → **설정 → Actions → Secrets**
 ## 5. main 필수 검사
 
 레포 → **설정 → 브랜치 → `main` 규칙 → 상태 검사 필수**에 아래 4개를 넣는다.
-`deploy / test (pull_request)` · `deploy / frontend-check (pull_request)` · `deploy / syntax-check (pull_request)` · `deploy / secret-scan (pull_request)`
+`ci / test (pull_request)` · `ci / frontend-check (pull_request)` · `ci / syntax-check (pull_request)` · `ci / secret-scan (pull_request)` (12-15 `deploy.yml` → `ci.yml` 이름 변경 전에는 `deploy / …`)
 
 보호 규칙은 job 이름으로 찾으므로 이 job 이름은 바꾸지 않는다. `docker-check` · `build` 는 필수가 아니다.
 
@@ -200,7 +200,7 @@ git push origin backend/1.0.0
 
 - 흐름: `backend/1.0.1` push → `release.yml` `release`(빌드 · Trivy · push) → `deploy` → SSH(강제 명령) → 서버의 `gamenuri-auto-deploy backend 1.0.1` → 교체 · 확인 · 실패 시 되돌림
 - 대상: `target` job 이 켜져 있는 환경을 감지 (node0 `:8081` · Swarm `:8080` 의 `/nginx-health`) → node0 이면 `DEPLOY_HOST`, Swarm 이면 `SWARM_DEPLOY_HOST`(mgr1). 환경을 바꿔도 변수는 그대로
-- 옛 `deploy.yml` 의 `deploy` job(main 머지 → Swarm, `if: false`)은 지웠다
+- 옛 `deploy.yml`(지금 `ci.yml`) 의 `deploy` job(main 머지 → Swarm, `if: false`)은 지웠다
 - [x] 배포 설정을 실제 VM 에 맞춤 (#106 구조 · #110 이미지별 태그)
 - [x] 수동 배포 (node0 1.0.0 재배포, node0 워크북 11장)
 - [ ] 자동 배포 시험 4가지 (runbook 3장) — node0
@@ -285,6 +285,6 @@ docker builder prune                             # 빌드 캐시 전부 (다음 
 
 - Trivy 는 **수정판이 있는 CRITICAL** 만 막고, HIGH 는 보고만 한다.
 - `python-service.Dockerfile` 은 `requirements.txt` 설치 → `shared/` → 서비스 소스 순서다 (캐시). `shared` 설치에 `--no-deps` 를 쓰지 않는다.
-- 새 `COPY` 경로를 만들면 `.dockerignore` 와 `deploy.yml` 의 `paths-ignore` 를 확인한다.
+- 새 `COPY` 경로를 만들면 `.dockerignore` 와 `ci.yml` 의 `paths-ignore` 를 확인한다.
 - 이미지 7개를 `TAG` 하나로 배포하므로, 바뀐 이미지만 빌드하도록 고치지 않는다.
 - Trivy DB 문제와 속도 개선(12/9): [`ci-개선-작업기록-2026-12-09.md`](ci-개선-작업기록-2026-12-09.md)

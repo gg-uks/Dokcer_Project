@@ -2,7 +2,7 @@
 #   backend/1.0.0 → gamenuri/backend 에 1.0.0 · 1.0 · 1 · sha-<7자>  (번호는 사람이 Git 태그로 정한다. naming-convention 2장)
 #   이미지 이름: backend · collector · refiner · ai-monitor · frontend · kafka-connect · ops-tools · cadvisor · monstache
 #   (목록의 기준은 .gitea/ci/images.sh 의 image_spec. 첫 릴리스 1.0.0 = 26b4faa, 2026-12-15)
-# deploy.yml 의 on.push 에 tags 를 같이 두었더니 태그를 push 해도 실행이 만들어지지 않았다 (2026-12-13, backend/0.0.1 · 0.0.2).
+# deploy.yml(지금 ci.yml) 의 on.push 에 tags 를 같이 두었더니 태그를 push 해도 실행이 만들어지지 않았다 (2026-12-13, backend/0.0.1 · 0.0.2).
 # 그래서 태그만 보는 워크플로를 따로 둔다. 검사(test)는 돌리지 않는다: 태그는 main 에서 이미 검사된 커밋에 붙인다.
 name: release
 on:
@@ -14,7 +14,7 @@ env:
 
 jobs:
   trivy-db:
-    # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (deploy.yml · release.yml 이 같이 씀)
+    # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (ci.yml · release.yml 이 같이 씀)
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
   release:
     needs: trivy-db
     runs-on: self-hosted
-    # 빌드 · Trivy · push 는 deploy.yml 의 main 빌드와 같은 .gitea/ci/build-image.sh 를 쓴다 (버전은 images.sh 한 곳).
+    # 빌드 · Trivy · push 는 ci.yml 의 main 빌드와 같은 .gitea/ci/build-image.sh 를 쓴다 (버전은 images.sh 한 곳).
     env:
       GIT_SHA: ${{ github.sha }}
     steps:

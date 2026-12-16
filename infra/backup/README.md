@@ -184,6 +184,7 @@ Swarm(3.3 노드별 표)은 나중. node0 은 노드가 하나라 `/DATA/<이름
 | 안 옮김 | Kafka · ES · 모니터링 · Valkey | 복제 · 재생성 · 손실 허용 (1장). ES `clickstream` 은 선택(G6) |
 
 - 새 볼륨 이름은 `gamenuri-compose_<볼륨>-bind` — 옛 named volume 과 이름이 달라 **옛 것은 그대로 남는다**(되돌리기용). 1주일 뒤 사람이 지운다.
+  - **12/16 적용** → 옛 볼륨 지우는 날 **12/23 이후**: `gamenuri-compose_{mariadb-pr-data,mariadb-re-data,mongodb-pr-data,mongo-se1-data,mongo-se2-data,refiner-state,collector-state}` (그때까지 compose 가 `left untouched` 경고를 낸다)
 - 같은 날 MariaDB 에 `--binlog-expire-logs-seconds=691200`(8일, 4.3 · G3) 를 넣었다 — 어차피 재시작하므로 한 번에.
 
 ```bash
@@ -565,6 +566,8 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 |---|---|---|---|
 | 2026-12-14 | node0 (Compose) | 복원 리허설 (`restore.sh`) | MariaDB 14초 · MongoDB 83초 (971,774건 실패 0) — `docs/runbooks/backup-restore.md` |
 | 2026-12-14~15 | node0 | 복원 뒤 PC 수집분 replay | 265,916건 실패 0, 연속성 검증 통과 — node0 워크북 9장 |
+| 2026-12-16 | node0 | **DB · 상태 볼륨 7개 → `/DATA` 바인드** + binlog 보관 8일 (`node0-bind-migrate.sh --apply`, 3.6) | **63초**(9.2GB 복사 포함, 그동안 DB 멈춤). 복제 정상(MariaDB replica 연결 · Mongo PRIMARY 1 · SECONDARY 2), `binlog_expire_logs_seconds=691200`, `/api/health` 전부 ok, 새 위치에서 백업 ok |
+| 2026-12-16 | node0 | **부분 복구 훈련 (B1)** (`restore-test.sh --drill`, 버리는 컨테이너) | `wishlists` 18 → 0건(사고) → 임시 DB 경유로 18건 · 체크섬 같음 — **14초**. 같은 실행의 복구 시험 전체 61초 (MariaDB 14초 · MongoDB 24초) |
 | 2026-12-16 | node0 | **자동 복구 시험** 첫 실행 (`restore-test.sh`, 버리는 컨테이너 · 대상은 12/16 01:30 자동 백업) | 전체 50초 — MariaDB 14초 (테이블 29 · games 1,000 · users 12 · price_history 853,296) · MongoDB 26초 (960,031건) · 성공. 12/14 의 MongoDB 83초보다 빠른 것은 복제본 세트가 아닌 단독 서버라서 |
 | 2026-12-15 | node0 | 백업 (`run-job.sh compose backup`, ops-tools `sha-fcc3907`) | 약 1분 · MariaDB 19MB · MongoDB 376MB · 정제기 상태 2개 · `SNAPSHOT_AT` · 체크섬 5개 OK — node0 워크북 10장 |
 
@@ -704,7 +707,7 @@ sudo cat /srv/gamenuri/backup/.restore-test        # 마지막 결과 한 줄
 
 | 훈련 | 주기 | 내용 | 등급 |
 |---|---|---|---|
-| 부분 복구 (B1) | 첫 1회 + 큰 변경 뒤 | 시험 스택에서 "찜 테이블 삭제" → 임시 DB 복구 → 되돌림. 시간 측정 | **필수** (9장 7단계) |
+| 부분 복구 (B1) | 첫 1회 + 큰 변경 뒤 | 시험 스택에서 "찜 테이블 삭제" → 임시 DB 복구 → 되돌림. 시간 측정 | **필수** (9장 7단계) — **12/16 완료, 14초** (`restore-test.sh --drill`) |
 | 전체 복구 + 재처리 (B2) | 발표 · 큰 변경 전 1회 | 시험 스택에서 DB 비움 → Son 복구 → 오프셋 되감기 → 8.5 체크리스트 | 선택 |
 | 재구축 (C) | 1회 (탁상 훈련) | 8.6 마지막 두 줄을 문서만 보고 따라가며 빠진 준비물 찾기 | 선택 |
 

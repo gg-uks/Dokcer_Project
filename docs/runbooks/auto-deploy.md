@@ -71,6 +71,22 @@ ssh-keyscan -t ed25519 192.168.0.244 192.168.0.241 > deploy_known_hosts   # node
 > 빠지면 runner 요청이 DROP 되어 "켜진 환경 없음"으로 판단하고 배포 · ZAP 을 건너뛴다 (12/16 실행 #419).
 > devops 에서 `curl -m 5 -o /dev/null -w '%{http_code}\n' <ZAP_TARGET>/nginx-health` 가 200 인지 확인한다.
 
+**방화벽을 재부팅 뒤에도 유지하기** (node0 · Swarm app 노드 각각, 한 번). iptables 규칙은 재부팅하면 사라지므로
+`gamenuri-publish-firewall.service` 가 Docker 가 켜질 때마다 다시 건다.
+
+```bash
+cd <레포> && git pull --ff-only
+sudo install -o root -g root -m 755 deploy/targets/host-publish-firewall.sh /usr/local/sbin/gamenuri-publish-firewall
+sudo install -o root -g root -m 644 deploy/targets/gamenuri-publish-firewall.service /etc/systemd/system/
+# node0 (Swarm app 노드는 MODE=swarm-app · EDGE_IP=<gw1 IP>)
+printf 'MODE=compose\nEDGE_IP=192.168.0.244\nCI_SRC=192.168.0.240\nLAN_IF=enp0s3\n' \
+  | sudo tee /etc/game-nuri/publish-firewall.env >/dev/null
+sudo systemctl daemon-reload && sudo systemctl enable --now gamenuri-publish-firewall
+sudo iptables -S GAMENURI_PUBLISH          # .240 RETURN 줄이 DROP 보다 위에 있는지
+```
+
+스크립트를 고치면 `install` 한 줄을 다시 하고 `sudo systemctl restart gamenuri-publish-firewall`.
+
 ## 2. 서버 준비 (node0 과 mgr1 각각, 한 번)
 
 ### 2-1. 스크립트 설치 (root 소유 사본)

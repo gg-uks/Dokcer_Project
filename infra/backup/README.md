@@ -391,6 +391,82 @@ systemctl list-timers gamenuri-backup-pull.timer
 - 접속 확인: `sudo -u gamenuri-backup ssh backup-pull@node0 id` 는 `rrsync error: SSH_ORIGINAL_COMMAND does not run rsync` 로 **거절돼야 정상** (읽기 전용 rsync 만 됨).
 - node0 을 잃었을 때: devops `/srv/backup/node0/<날짜>/` 를 새 노드로 복사 → `deploy/restore.sh --live` (`docs/runbooks/backup-restore.md`).
 
+## 4.7 devops 매일 백업 (Gitea · Harbor) → node0 이 당겨 감 (12/16)
+
+4.5 의 "무엇을" 을 실제로 돌리는 절. backup VM 이 없으므로 4.6 의 **반대 방향**: devops 에서 뜨고, 다른 PC 인 node0 이 당겨 간다.
+
+```
+01:50  devops gamenuri-devops-backup.timer → devops-backup.sh
+         └ gitea dump · gitea-db pg_dump · harbor-db pg_dump · 키 tar → /srv/backup/devops/YYYY-MM-DD (devops 엔 2일만)
+02:30  node0 gamenuri-backup-pull-devops.timer → pull-node0.sh (4.6 과 같은 스크립트, 받는 곳만 바꿈)
+         └ rsync (읽기 전용 rrsync) → node0 /srv/backup/devops/YYYY-MM-DD → SHA256SUMS 확인 → 일 7 + 일요일 것 28일
+```
+
+| 파일 | 내용 | 복구에 왜 필요한가 |
+|---|---|---|
+| `gitea-dump.tar.gz` | Gitea 공식 덤프: 저장소 · 첨부 · `app.ini` · DB SQL | 저장소 + `SECRET_KEY`(없으면 Actions Secrets 를 못 푼다) |
+| `gitea-db.sql.gz` | `gitea-db` pg_dump | 이슈 · PR · 리뷰 · 보호 규칙 · Secrets. Postgres 로 바로 되살리기 쉬운 형식 |
+| `harbor-db.sql.gz` | `harbor-db` 의 `registry` pg_dump | 프로젝트 · robot 계정 · 보관/불변 정책. robot 비밀번호가 그대로여야 Gitea Secrets · 노드 로그인을 안 고친다 |
+| `keys.tar.gz` | `/data/harbor/secret` · `harbor.yml` · `/opt/harbor/cert` · `/opt/gitea/certs` · Gitea compose | Harbor 는 DB 안 자격증명을 `secretkey` 로 암호화한다 → **키 없이 DB 만 있으면 못 쓴다**. 비밀이라 밖(USB)으로는 암호화해서만 |
+| 안 넣음 | Harbor 이미지(`/data/harbor/registry`) · 프록시 캐시 · Trivy DB · Actions 로그 | 다시 빌드 · 다시 받기 가능. 릴리스 이미지는 4.5 "선택" |
+
+- **실패를 알 수 있게**: 4개 파일 모두 `gzip -t`, Harbor 덤프에 `project` 테이블이 있는지, `/data/harbor/secret` 이 있는지 확인 → 아니면 service 실패.
+- **devops 디스크**: 2일만 두고(4.6 의 node0 사본과 합쳐도 늘어나는 양이 작다), `IOSchedulingClass=idle` · `Nice=19`.
+- **node0 쪽 보관**: devops 가 2일만 두므로 다시 받을 일이 없다 → 일 7 + 주 4 (GFS).
+- 방향이 둘 다 "받는 쪽이 키를 갖고 읽기 전용으로 당긴다" — 한쪽이 털려도 다른 쪽 사본을 지우지 못한다.
+
+### 설치 — devops (root, 한 번)
+
+```bash
+sudo du -sh /opt/gitea/data /data/harbor/database      # 하루 크기 짐작
+# 1) node0 이 접속할 읽기 전용 계정 · 백업 폴더
+sudo groupadd --system backup-pull
+sudo useradd --system -g backup-pull -d /var/lib/backup-pull -m -s /bin/sh backup-pull
+sudo install -d -m 0700 -o backup-pull -g backup-pull /var/lib/backup-pull/.ssh
+sudo install -d -m 0750 -o root -g backup-pull /srv/backup/devops
+# 2) 스크립트 · 유닛 (PC 에서 scp 로 /tmp 에 보낸 뒤)
+sudo install -m 0755 /tmp/devops-backup.sh /usr/local/bin/gamenuri-devops-backup
+sudo install -m 0644 /tmp/gamenuri-devops-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start gamenuri-devops-backup.service; journalctl -u gamenuri-devops-backup -n 10 --no-pager
+sudo ls -la /srv/backup/devops/*/
+sudo systemctl enable --now gamenuri-devops-backup.timer
+# 3) node0 에서 만든 공개키 (아래 node0 2번) 를 등록. from= 으로 node0 에서 온 접속만
+echo 'restrict,from="192.168.0.244",command="/usr/bin/rrsync -ro /srv/backup/devops" <공개키>' \
+  | sudo tee /var/lib/backup-pull/.ssh/authorized_keys
+sudo chown backup-pull:backup-pull /var/lib/backup-pull/.ssh/authorized_keys
+sudo chmod 600 /var/lib/backup-pull/.ssh/authorized_keys
+```
+
+### 설치 — node0 (root, 한 번)
+
+```bash
+df -h /srv
+# 1) 받는 계정 · 폴더, devops 이름
+sudo useradd --system -d /var/lib/gamenuri-backup -m -s /usr/sbin/nologin gamenuri-backup
+sudo install -d -m 0750 -o gamenuri-backup -g gamenuri-backup /srv/backup/devops
+getent hosts devops || echo '192.168.0.240 devops' | sudo tee -a /etc/hosts
+# 2) 키 — 공개키를 위 devops 3번에
+sudo install -d -m 0700 -o gamenuri-backup -g gamenuri-backup /var/lib/gamenuri-backup/.ssh
+sudo -u gamenuri-backup ssh-keygen -t ed25519 -N '' -C gamenuri-backup@node0 -f /var/lib/gamenuri-backup/.ssh/id_ed25519
+sudo cat /var/lib/gamenuri-backup/.ssh/id_ed25519.pub
+# 3) 접속 확인 (목록이 나오면 됨) · 셸은 거절돼야 정상
+sudo -u gamenuri-backup rsync -e 'ssh -o StrictHostKeyChecking=accept-new' backup-pull@devops:/
+sudo -u gamenuri-backup ssh backup-pull@devops id
+# 4) 설치 · 켜기 (레포가 ~/game-nuri)
+cd ~/game-nuri && git pull
+sudo install -m 0755 infra/backup/devops/pull-node0.sh /usr/local/bin/gamenuri-backup-pull
+sudo install -m 0644 infra/backup/node0/gamenuri-backup-pull-devops.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start gamenuri-backup-pull-devops.service; journalctl -u gamenuri-backup-pull-devops -n 10 --no-pager
+sudo systemctl enable --now gamenuri-backup-pull-devops.timer
+```
+
+### 확인
+- devops: `journalctl -u gamenuri-devops-backup -n 3` 에 `devops backup ok <날짜>`
+- node0: `journalctl -u gamenuri-backup-pull-devops -n 3` 에 `pull ok <날짜>`
+- 복구는 4.5 "복구 순서" (Harbor 먼저, Gitea 다음). 키 묶음 풀기: `sudo tar -xzf keys.tar.gz -C /` (경로가 절대 경로로 들어 있다)
+
 ---
 
 ## 5. GFS 보관 (Grandfather–Father–Son)

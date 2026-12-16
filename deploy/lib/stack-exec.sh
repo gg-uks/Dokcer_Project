@@ -18,7 +18,9 @@ x() {                  # x <서비스> <명령...>  : 그 서비스 task 가 있
   fi
   node=$(docker service ps "$svc" -f desired-state=running --format '{{.Node}}' | head -1)
   [[ -n "$node" ]] || { echo "✗ $svc 실행 중 아님" >&2; return 1; }
-  cid=$(ssh "$node" "docker ps -qf label=com.docker.swarm.service.name=$svc | head -1")
+  # -n: 없으면 이 ssh 가 표준 입력(SQL · JS · JSON 본문)을 먼저 읽어 아래 명령이 빈 입력을 받는다
+  cid=$(ssh -n "$node" "docker ps -qf label=com.docker.swarm.service.name=$svc | head -1")
+  [[ -n "$cid" ]] || { echo "✗ $svc 컨테이너가 $node 에 없다" >&2; return 1; }
   ssh "$node" "docker exec -i $cid $(printf '%q ' "$@")"   # 원격 셸이 다시 쪼개지 않게 인용
 }
 g() { cat "$V/$1"; }

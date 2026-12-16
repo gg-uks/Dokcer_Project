@@ -479,6 +479,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     ]
     docker_events.on("down", on_container_down)
     docker_events.on("up", on_container_up)
+    # 작업(collector · backup …)을 멈춤으로 보던 때 열린 기록은 start 이벤트가 안 와서 안 닫힌다
+    for key in incidents.close_matching(
+        "docker:", docker_events.JOB_RX, "[정리] 정해진 때 돌고 끝나는 작업 — 멈춤 아님"
+    ):
+        print(f"[incidents] 작업 컨테이너 옛 장애 기록 닫음: {key}")
     await slack_ui.start()
     yield
     for t in tasks:

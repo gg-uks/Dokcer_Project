@@ -32,14 +32,14 @@ class NetworkPolicyTest(unittest.TestCase):
                 probe = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
                 self.assertEqual(
                     probe["static_configs"][0]["targets"],
-                    ["https://192.168.0.244/"] if mode == "compose" else ["https://192.168.56.126/", "https://192.168.56.254/"],
+                    ["https://192.168.0.244/"],  # compose: node0 HAProxy · swarm: app1 HAProxy
                 )
                 if mode != "compose":
                     self.assertEqual(services["ai-monitor"]["ports"][0]["published"], 8001)
                     self.assertEqual(services["ai-monitor"]["ports"][0]["mode"], "host")
                 vip = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
                 own = [c["labels"]["name"] for c in vip["static_configs"] if c["labels"]["own"] == "true"]
-                self.assertEqual(own, ["Single 입구 VIP .244" if mode == "compose" else "Swarm 입구 VIP .243"])
+                self.assertEqual(own, ["Single 입구 VIP .244" if mode == "compose" else "Swarm 입구 VIP .244"])
                 if mode == "compose":
                     self.assertNotIn("deploy", services["frontend"])
                     self.assertIn("frontend2", services)
@@ -144,10 +144,17 @@ class SingleEntryProbeTest(unittest.TestCase):
         targets = [t for c in job["static_configs"] for t in c["targets"]]
         self.assertEqual(targets, ["https://192.168.0.244/"])
 
-    def test_swarm_https_probe_keeps_gateways(self):
+    def test_swarm_https_probe_is_app1_haproxy(self):
         _, prom, _ = render("swarm")
         job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
-        self.assertEqual(len([t for c in job["static_configs"] for t in c["targets"]]), 2)
+        self.assertEqual([t for c in job["static_configs"] for t in c["targets"]], ["https://192.168.0.244/"])
+
+    def test_swarm_nodes_have_no_missing_vm(self):
+        _, prom, _ = render("swarm")
+        job = next(j for j in prom["scrape_configs"] if j["job_name"] == "node")
+        names = {c["labels"]["instance"] for c in job["static_configs"]}
+        self.assertFalse(names & {"backup", "gw-a", "gw-b"})  # 아직 없는 VM 은 감시하지 않는다
+        self.assertEqual(len(names), 10)
 
 
 class FrontProbeTest(unittest.TestCase):
@@ -179,7 +186,7 @@ class OwnVipOnlyTest(unittest.TestCase):
     """VIP 탐침은 자기 환경 것만 — 꺼진 다른 환경 VIP 를 매번 두드려 오류 로그가 쌓이지 않게."""
 
     def test_each_mode_probes_only_its_vip(self):
-        for mode, ip in (("compose", "192.168.0.244"), ("swarm", "192.168.0.243")):
+        for mode, ip in (("compose", "192.168.0.244"), ("swarm", "192.168.0.244")):  # swarm 입구 = app1 HAProxy
             _, prom, _ = render(mode)
             job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
             targets = [t for c in job["static_configs"] for t in c["targets"]]

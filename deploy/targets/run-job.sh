@@ -9,7 +9,10 @@ install -d -m 0700 /run/lock/gamenuri
 exec 9>"/run/lock/gamenuri/$job.lock"
 flock -n 9 || exit 0
 case "$mode" in
-  compose) docker compose --project-name gamenuri-compose --env-file ../.env.compose -f compose.generated.yml run --rm --no-deps "$job" ;;
+  # -T · </dev/null: 터미널을 붙이지 않는다. 손으로 `… | tail` 처럼 돌리면 compose 가 터미널을 잡으려다
+  # 일시정지(T, SIGTTIN/SIGTTOU)돼 컨테이너가 끝나도 돌아오지 않았다 — Ctrl+C · kill 도 안 먹고 kill -9 만 됨
+  # (12/16 node0-backup.sh). cron 에는 터미널이 없어 원래 괜찮았다. 여기서 부르는 job 은 모두 비대화형
+  compose) docker compose --project-name gamenuri-compose --env-file ../.env.compose -f compose.generated.yml run -T --rm --no-deps "$job" </dev/null ;;
   swarm)
     service="gamenuri_$job"
     # One scheduler host; scale from zero and identify only newly created tasks.

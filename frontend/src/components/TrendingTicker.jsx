@@ -1,10 +1,10 @@
 // 검색창 옆 실시간 검색어. 1위부터 3초마다 한 개씩 보여 주고, 누르면(또는 키보드로 열면) 10위까지 펼친다.
-// 데이터: GET /api/search/trending (최근 10분, 서버가 1분 캐시). 1분마다 다시 읽는다.
+// 데이터: GET /api/search/trending (최근 1시간 순위 · 10분 전과 비교, 서버가 1분 캐시). 1분마다 다시 읽는다.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 
-const CHANGE = { up: '▲', down: '▼', same: '–', new: 'NEW' };
+const CHANGE = { up: '▲', down: '▼', same: '-', new: 'NEW' };
 const CHANGE_TEXT = { up: '단계 올랐어요', down: '단계 내렸어요', same: '순위 변화 없음', new: '새로 들어왔어요' };
 const ROTATE_MS = 3000;
 const REFRESH_MS = 60000;
@@ -52,7 +52,7 @@ export default function TrendingTicker() {
       </button>
       {open && (
         <div className="ticker-panel">
-          <p className="ticker-title">실시간 검색어 <small>최근 10분</small></p>
+          <p className="ticker-title">실시간 검색어 <small>최근 1시간</small></p>
           <ol className="rank">
             {items.map((t) => (
               <li key={t.rank}>

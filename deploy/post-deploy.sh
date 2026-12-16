@@ -60,9 +60,9 @@ SQL
 echo "▶ 3. Elasticsearch (infra/elk/README.md 순서: 인덱스 → enrich 정책 → 파이프라인)"
 printf '{"password":"%s"}' "$(g es_kibana_password)" \
   | es -XPOST localhost:9200/_security/user/kibana_system/_password -d @- >/dev/null
-for f in games game_aliases reviews; do
-  es -XPUT "localhost:9200/$f" -d @- < "$R/infra/monstache/${f//_/-}-index.json" >/dev/null 2>&1 || true
-done
+monstache off          # 켜 둔 채 만들면 Monstache 가 먼저 써서 기본 매핑 인덱스가 생길 수 있다
+ensure_es_indices      # 실패하면 여기서 멈춘다 (monstache 는 꺼 둔 채 — 켜면 자동 생성된다. 원인을 고치고 다시 실행)
+monstache on
 es -XPUT localhost:9200/users -d @- < "$R/infra/elk/users-index.json" >/dev/null 2>&1 || true
 es -XPUT localhost:9200/_index_template/clickstream -d @- < "$R/infra/elk/clickstream-template.json" >/dev/null
 # enrich 정책 (있으면 그대로) → 실행 → 그다음 파이프라인

@@ -156,7 +156,7 @@ jobs:
       TESTS: ${{ needs.changes.outputs.tests }}
     steps:
       - uses: actions/checkout@v4
-      - name: 검사 (ruff · unittest · pytest, python:3.12 컨테이너 안에서)
+      - name: 검사 (ruff · pytest, python:3.12 컨테이너 안에서)
         run: |
           # pip·uv 내려받기 캐시를 러너 호스트 폴더에 둔다 (컨테이너는 --rm 이라 매번 PyPI 에서 새로 받았다).
           # 첫 실행은 캐시를 채우는 중이라 그대로고, 그 뒤부터 빨라진다. 폴더는 실행 사용자 소유라 --user 와 맞는다.
@@ -181,8 +181,9 @@ jobs:
               ruff check . && ruff format --check .
               reqs=""; for d in $dirs; do reqs="$reqs -r $d/requirements.txt"; done
               uv pip install -q pytest -r deploy/targets/requirements.txt -e shared $reqs
-              python -m unittest discover -s deploy/targets -p "test_*.py"
-              if [ "$sel" != none ]; then pytest -q -p no:cacheprovider --durations=8 $sel; fi
+              # 배포 도구 시험(deploy/targets)은 항상, 서비스 시험은 바뀐 것만. all(sel="") 은 pyproject 의 testpaths 전부
+              case "$sel" in none) sel=deploy/targets ;; "") ;; *) sel="$sel deploy/targets" ;; esac
+              pytest -q -p no:cacheprovider --durations=8 $sel
             '
       - name: Slack 알림 (main 검사 실패 시 · PR 은 안 보냄)
         if: failure() && github.event_name != 'pull_request'

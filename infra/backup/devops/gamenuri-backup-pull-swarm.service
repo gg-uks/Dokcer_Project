@@ -1,0 +1,24 @@
+# devops VM: Swarm(data3) 백업 당겨 오기 — node0 용 스크립트를 환경 변수만 바꿔 쓴다. 설치는 infra/backup/README.md 4.8
+[Unit]
+Description=game-nuri Swarm(data3) 백업 당겨 오기 (data3 밖 사본)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=gamenuri-backup
+Group=gamenuri-backup
+Environment=BACKUP_SRC=backup-pull@data3:/
+Environment=BACKUP_DEST=/srv/backup/swarm
+Environment=KEEP_DAILY=8
+ExecStart=/usr/local/bin/gamenuri-backup-pull
+# 디스크 · CPU 가 놀 때만 쓴다 — CI 빌드 · Harbor 가 먼저
+IOSchedulingClass=idle
+Nice=19
+TimeoutStartSec=1h
+# 받는 폴더 밖에는 쓰지 못하게
+ProtectSystem=strict
+ReadWritePaths=/srv/backup/swarm
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

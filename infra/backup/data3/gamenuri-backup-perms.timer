@@ -1,0 +1,10 @@
+# 01:30 백업과 devops 의 02:10 당겨 오기 사이
+[Unit]
+Description=game-nuri Swarm 백업 읽기 권한 열기 — 매일 01:45 KST
+
+[Timer]
+OnCalendar=*-*-* 01:45:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

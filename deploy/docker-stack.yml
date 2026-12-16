@@ -405,7 +405,7 @@ services:
   mariadb-pr:                                  # data1 · Primary (쓰기)
     image: ${HUB}/library/mariadb:10.11
     hostname: mariadb-pr
-    command: ["--server-id=1", "--log-bin=mariadb-bin", "--binlog-format=ROW",
+    command: ["--server-id=1", "--log-bin=mariadb-bin", "--binlog-format=ROW", "--binlog-expire-logs-seconds=691200",
               "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+00:00"]
     networks: [db-net]
     environment:
@@ -431,7 +431,7 @@ services:
   mariadb-re:                                  # data2 · Replica (읽기 · 백업 대상)
     image: ${HUB}/library/mariadb:10.11
     hostname: mariadb-re
-    command: ["--server-id=2", "--read-only=1", "--log-bin=mariadb-bin", "--relay-log=mariadb-relay-bin", "--binlog-format=ROW",
+    command: ["--server-id=2", "--read-only=1", "--log-bin=mariadb-bin", "--relay-log=mariadb-relay-bin", "--binlog-format=ROW", "--binlog-expire-logs-seconds=691200",
               "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+00:00"]
     networks: [db-net]
     environment:

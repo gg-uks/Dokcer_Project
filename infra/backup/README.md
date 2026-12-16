@@ -34,8 +34,8 @@
 
 | 구분 | 항목 | 막는 빈틈 | 왜 이 등급인가 |
 |---|---|---|---|
-| **필수** | 상태 서비스 **디렉터리(바인드) 마운트** `/DATA/<서비스>` (3장) | G1 | 명령 한 줄 실수로 DB 가 통째로 사라지는 경로를 없앰. 볼륨 정의만 바꾸면 됨 |
-| **필수** | MariaDB **binlog 보관 기간** 설정 (4.3 첫 줄) | G3 | 안 하면 디스크가 언젠가 찬다. 설정 한 줄 |
+| **필수** | 상태 서비스 **디렉터리(바인드) 마운트** `/DATA/<서비스>` (3장) — **node0 12/16 (3.6)**, Swarm 은 나중 | G1 | 명령 한 줄 실수로 DB 가 통째로 사라지는 경로를 없앰. 볼륨 정의만 바꾸면 됨 |
+| **필수** | ~~MariaDB **binlog 보관 기간** 설정~~ **12/16** (3.6 · 4.3 첫 줄) | G3 | 안 하면 디스크가 언젠가 찬다. 설정 한 줄 |
 | **필수** | ~~백업 시각 **03:00 → 01:30**~~ **완료 12/15** (4.6) | G5 | 라벨 한 줄 |
 | **필수** | **GFS 단순형**: 일 7 + 주 4 (하드링크) (5장) | 오래된 시점 없음 | `backup.sh` 몇 줄. 7일 넘게 지나 발견한 오염도 되돌릴 수 있음 |
 | **필수** | **외부 USB 주 1회** + 암호화 (6장 ③-a) | G7 | 이미 미해결 10번으로 남아 있는 숙제. 두 PC 동시 손실 대비가 이것뿐 |
@@ -171,6 +171,36 @@ ls -l /DATA/mariadb-re                                       # 폴더·파일 �
 ```
 
 > ③④ 는 **시험 스택**(`deploy/local/`) 에서 먼저 한다. 운영에서는 ② 까지만.
+
+### 3.6 node0(Compose) 에 적용 (12/16)
+
+Swarm(3.3 노드별 표)은 나중. node0 은 노드가 하나라 `/DATA/<이름>` 한 곳에 둔다 (`deploy/targets/render.py` `COMPOSE_BIND`).
+
+| 옮기는 볼륨 | 폴더 | 이유 |
+|---|---|---|
+| `mariadb-pr-data` · `mariadb-re-data` | `/DATA/mariadb-pr` · `/DATA/mariadb-re` | 사용자 · 가격 데이터 원본 |
+| `mongodb-pr-data` · `mongo-se1-data` · `mongo-se2-data` | `/DATA/mongodb-pr` · `/DATA/mongo-se1` · `/DATA/mongo-se2` | 원본 JSON · 리뷰 |
+| `refiner-state` · `collector-state` | `/DATA/refiner-state` · `/DATA/collector-state` | 정제기 지난 가격 · 대응표, 수집기 진행 위치 (잃으면 중복 · 누락) |
+| 안 옮김 | Kafka · ES · 모니터링 · Valkey | 복제 · 재생성 · 손실 허용 (1장). ES `clickstream` 은 선택(G6) |
+
+- 새 볼륨 이름은 `gamenuri-compose_<볼륨>-bind` — 옛 named volume 과 이름이 달라 **옛 것은 그대로 남는다**(되돌리기용). 1주일 뒤 사람이 지운다.
+- 같은 날 MariaDB 에 `--binlog-expire-logs-seconds=691200`(8일, 4.3 · G3) 를 넣었다 — 어차피 재시작하므로 한 번에.
+
+```bash
+cd ~/game-nuri && git pull && . .venv/bin/activate && python deploy/targets/render.py compose
+sudo bash infra/backup/node0-backup.sh                 # 바꾸기 직전 백업
+sudo bash infra/backup/node0-bind-migrate.sh           # 계획만 (크기 · 폴더 · 디스크)
+sudo bash infra/backup/node0-bind-migrate.sh --apply   # 멈춤 → rsync -aHAX → up -d --no-deps (그 6개 서비스만)
+```
+확인:
+```bash
+cd ~/game-nuri/deploy && C="sudo docker compose -p gamenuri-compose --env-file .env.compose -f targets/compose.generated.yml"
+$C ps mariadb-pr mariadb-re mongodb-pr mongo-se1 mongo-se2 refiner          # 모두 running (healthy)
+sudo docker inspect -f '{{.Name}} {{range .Mounts}}{{.Source}} {{end}}' $($C ps -q mariadb-pr mongodb-pr refiner)
+sudo bash -c '. lib/stack-exec.sh; COMPOSE=1 V=.secrets-compose; mdb -e "SELECT @@binlog_expire_logs_seconds"'
+curl -sk https://gamenuri.store/api/health                                     # 모두 ok
+```
+되돌리기: `git checkout <이전 커밋> -- deploy/targets/render.py` → render → `up -d --no-deps <6개>` (옛 볼륨으로 돌아간다. 그사이 쓴 데이터는 /DATA 에만 있다).
 
 ---
 
@@ -539,6 +569,15 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 | 2026-12-15 | node0 | 백업 (`run-job.sh compose backup`, ops-tools `sha-fcc3907`) | 약 1분 · MariaDB 19MB · MongoDB 376MB · 정제기 상태 2개 · `SNAPSHOT_AT` · 체크섬 5개 OK — node0 워크북 10장 |
 
 → **백업 → 복원 → 빈 구간 채우기를 컨테이너 환경에서 한 번씩 끝까지 해 봤다.** 12/16 부터 매일 자동 백업(01:30) · 다른 PC 사본(4.6 · 4.7) · 매주 자동 복구 시험(일 01:40, timer 켬)이 돈다. 아직 없는 것: 외부(USB) 암호화 사본(6장).
+
+### 부분 복구 훈련 (B1) — `restore-test.sh --drill`
+
+```bash
+sudo /usr/local/bin/gamenuri-restore-test --drill     # 설치본이 옛 것이면 먼저 install (아래)
+```
+자동 복구 시험과 같은 **버리는 컨테이너** 안에서: 백업을 되살림 → `wishlists` 를 통째로 지움(사고 흉내) → Runbook 3장 그대로
+임시 DB `gamenuri_restore` 에 풀고 `INSERT IGNORE … SELECT` 로 그 테이블만 되돌림 → 건수 · `CHECKSUM TABLE` 이 사고 전과 같은지 확인.
+운영 DB 에서는 아무것도 하지 않으므로 `DROP` 도 필요 없다(컨테이너째 지운다).
 
 ### 자동 복구 시험 설치 — node0 (root, 한 번)
 

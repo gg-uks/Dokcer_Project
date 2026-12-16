@@ -105,7 +105,8 @@ jobs:
               while IFS= read -r f; do
                 case "$f" in *.sh|*.yml|*.yaml|*.json) sx=true ;; esac       # 어디에 있든 문법 검사 대상
                 case "$f" in                                                  # 이미지 구성이 바뀌는 파일 (Dockerfile 의 COPY 와 맞출 것)
-                  .gitea/*) addi $ALL_IMG ;;
+                  # .gitea 는 빌드 방법을 바꾸는 파일만 (다른 CI 스크립트까지 9개를 빌드하면 러너 캐시만 쌓인다)
+                  .gitea/ci/images.sh|.gitea/ci/build-image.sh|.gitea/workflows/ci.yml|.dockerignore) addi $ALL_IMG ;;
                   shared/*|analysis/game_list/*|deploy/docker/python-service.Dockerfile) addi backend collector refiner ai-monitor ;;
                   deploy/docker/secrets-env.sh) addi backend collector refiner ai-monitor ops-tools ;;
                   backend/requirements.txt) addi backend ;;

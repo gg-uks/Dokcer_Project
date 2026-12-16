@@ -1,6 +1,6 @@
-# 겜누리 CI/CD 구축 워크북 (Gitea Actions, 2026-12-14 상태 기준)
+# 겜누리 CI/CD 구축 워크북 (Gitea Actions, 2026-12-16 상태 기준)
 
-Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main 머지 시 이미지 7개 build · Trivy · push → Git 태그 릴리스**까지 만드는 순서다.
+Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main 머지 시 바뀐 이미지 build · Trivy · push → Git 태그 릴리스**까지 만드는 순서다.
 앞 단계는 [`WORKBOOK-harbor-구축.md`](WORKBOOK-harbor-구축.md), [`WORKBOOK-gitea-구축.md`](WORKBOOK-gitea-구축.md)를 먼저 끝낸다.
 
 > **(재구성)** 표시: 러너를 처음 설치할 때 친 명령은 기록이 남지 않았다. 설정 · 서비스 파일은 VM 의 것을 그대로 옮겼고, 설치 · 등록 명령은 그 상태에 맞춰 다시 적었다.
@@ -13,13 +13,14 @@ Gitea 와 Harbor 가 있는 devops VM 에 러너를 붙여, **PR 검사 → main
 | 시점 | 워크플로 | 도는 것 |
 |---|---|---|
 | PR | `ci.yml` | 비밀 검사(항상) · 바뀐 경로만: Python 검사 · frontend 빌드 · 문법 검사 · 이미지 빌드 시험(`docker-check`) |
-| main 머지 | `ci.yml` | `test` → `trivy-db` → `build` 7개 → Harbor push (`sha-<7자>`) |
-| Git 태그 `<이미지>/X.Y.Z` | `release.yml` | 그 이미지만 빌드 · Trivy · push (`X.Y.Z` · `X.Y` · `X` · `sha-<7자>`) |
+| main 머지 | `ci.yml` | `test` → `trivy-db` → `build`(이 머지로 바뀐 이미지만) → Harbor push (`sha-<7자>`) |
+| Git 태그 `<이미지>/X.Y.Z` | `release.yml` | 그 이미지만 승격(main 때 만든 `sha-` 에 `X.Y.Z` · `X.Y` · `X`) · Trivy · push. `sha-` 가 없으면 그 커밋에서 빌드 |
+| 매주 월 05:00 KST | `ci.yml` | 9개 전부 베이스를 새로 받아(`--pull`) 빌드 · Trivy. push 하지 않음 |
 | 매일 18:00 UTC | `secret-history.yml` | git 기록 전체 비밀 정보 검사 |
 | 배포 | `release.yml` `deploy` | 릴리스 태그 → 그 이미지만 켜져 있는 환경(node0 · Swarm)에 자동 배포. 10장 |
 | 웹 검사 | `release.yml` `zap` · `zap.yml` | OWASP ZAP baseline — 자동 배포 직후 + 매일 04:30 KST, 켜져 있는 환경 자동 감지. `docs/runbooks/zap.md` |
 
-이미지 7개: `backend` · `collector` · `refiner` · `ai-monitor` · `frontend` · `kafka-connect` · `ops-tools`
+이미지 9개: `backend` · `collector` · `refiner` · `ai-monitor` · `frontend` · `kafka-connect` · `ops-tools` · `cadvisor` · `monstache` (목록의 기준은 `.gitea/ci/images.sh`)
 
 ## 1. 준비물 확인
 
@@ -153,15 +154,21 @@ Gitea → 레포 `docker-project` → **설정 → Actions → Secrets**
 | Python 코드 | `test` |
 | `frontend/` | `frontend-check` |
 | `.sh` · `.yml` · `.json` | `syntax-check` |
-| Dockerfile · requirements · `shared/` · `.gitea/` | `docker-check` (`.gitea/` 는 7개를 차례로 빌드해 몇 분 걸린다) |
+| Dockerfile · requirements · `shared/` · 이미지에 복사되는 스크립트 | `docker-check` (해당 이미지만) |
+| `.gitea/ci/images.sh` · `build-image.sh` · `.gitea/workflows/ci.yml` · `.dockerignore` | `docker-check` 9개 전부 (몇 분 걸린다). `.gitea/` 의 다른 파일은 빌드하지 않는다 |
+
+`test` 잡이 하는 일: `ruff check .` → `ruff format --check .` → `pytest`(배포 도구 시험 `deploy/targets` 는 항상, 서비스 시험은 바뀐 것만).
+
+- `ruff` 두 명령은 **줄을 나눠** 적는다. `set -e` 는 `A && B` 의 A 가 실패해도 멈추지 않아, 12/16 까지 오류 45건이 통과했다.
+- 시험 도구는 `pytest` 하나다 (12/16 에 `unittest` 와 합침).
 
 ## 7. main 머지 확인
 
 코드가 바뀐 PR 을 머지한다. (`docs/**` 만 바뀐 머지는 빌드하지 않는다)
 
 **확인**
-1. Actions 에서 `test` → `trivy-db` → `build` 7개가 초록, `deploy` 는 건너뜀
-2. Harbor `gamenuri/<이미지>` 에 `sha-<머지 커밋 7자>` 가 있다
+1. Actions 에서 `test` → `trivy-db` → `build` 9개가 초록, `deploy` 는 건너뜀. 바뀌지 않은 이미지의 `build` 는 초록이지만 첫 단계에서 건너뛴 것이다
+2. Harbor `gamenuri/<바뀐 이미지>` 에 `sha-<머지 커밋 7자>` 가 있다 (이미지에 들어가는 파일이 안 바뀐 머지는 `sha-` 가 생기지 않는다)
 
 ## 8. 릴리스 태그 확인
 
@@ -172,7 +179,7 @@ git pull --rebase origin main
 git tag backend/1.0.0
 git push origin backend/1.0.0
 ```
-**확인**: `release.yml` 실행이 생기고, Harbor 의 한 이미지에 `1.0.0` · `1.0` · `1` · `sha-<7자>` 가 붙는다.
+**확인**: `release.yml` 실행이 생기고, Harbor 의 한 이미지에 `1.0.0` · `1.0` · `1` · `sha-<7자>` 가 붙는다. 태그는 **main 의 머지 커밋**에 붙인다 (PR 브랜치 커밋에 붙이면 승격하지 못하고 새로 빌드한다).
 ⚠️ 9장의 불변 규칙 때문에 **`X.Y.Z` 태그가 붙은 이미지는 지울 수 없다.** 시험 삼아 만들지 않는다.
 자세한 사용법: [`docs/runbooks/release-tags.md`](../../runbooks/release-tags.md)
 
@@ -213,7 +220,7 @@ git push origin backend/1.0.0
 
 결정(12/15, `docs/decisions.md`): **릴리스 태그만, 그 이미지 하나만, 켜져 있는 환경 하나에** 자동 배포한다. 설정 · 시험 순서는 [`docs/runbooks/auto-deploy.md`](../../runbooks/auto-deploy.md).
 
-- 흐름: `backend/1.0.1` push → `release.yml` `release`(빌드 · Trivy · push) → `deploy` → SSH(강제 명령) → 서버의 `gamenuri-auto-deploy backend 1.0.1` → 교체 · 확인 · 실패 시 되돌림
+- 흐름: `backend/1.0.1` push → `release.yml` `release`(승격 · Trivy · push) → `deploy` → SSH(강제 명령) → 서버의 `gamenuri-auto-deploy backend 1.0.1` → 교체 · 확인 · 실패 시 되돌림
 - 대상: `target` job 이 켜져 있는 환경을 감지 (node0 `:8081` · Swarm `:8080` 의 `/nginx-health`) → node0 이면 `DEPLOY_HOST`, Swarm 이면 `SWARM_DEPLOY_HOST`(mgr1). 환경을 바꿔도 변수는 그대로
 - 옛 `deploy.yml`(지금 `ci.yml`) 의 `deploy` job(main 머지 → Swarm, `if: false`)은 지웠다
 - [x] 배포 설정을 실제 VM 에 맞춤 (#106 구조 · #110 이미지별 태그)
@@ -324,12 +331,12 @@ docker builder prune                             # 빌드 캐시 전부 (다음 
 | 파일 (`.gitea/ci/`) | 하는 일 |
 |---|---|
 | `images.sh` | 베이스 이미지 · Trivy 버전 · 이미지 ↔ Dockerfile 목록. **버전은 여기서만 올린다** |
-| `build-image.sh` | `login` · `build` · `trivy-report` · `trivy-gate` · `push` · `check` · `parse-tag` |
+| `build-image.sh` | `login` · `build` · `promote` · `trivy-report` · `trivy-gate` · `push` · `check` · `parse-tag` |
 | `trivy-db.sh` | Trivy DB 를 받고, 취약한 이미지로 DB 가 비어 있지 않은지 확인 |
 | `check_syntax.py` · `check_secrets.py` | PR 의 문법 · 비밀 검사 |
 
 - Trivy 는 **수정판이 있는 CRITICAL** 만 막고, HIGH 는 보고만 한다.
 - `python-service.Dockerfile` 은 `requirements.txt` 설치 → `shared/` → 서비스 소스 순서다 (캐시). `shared` 설치에 `--no-deps` 를 쓰지 않는다.
 - 새 `COPY` 경로를 만들면 `.dockerignore` 와 `ci.yml` 의 `paths-ignore` 를 확인한다.
-- 이미지 7개를 `TAG` 하나로 배포하므로, 바뀐 이미지만 빌드하도록 고치지 않는다.
+- main 머지는 **바뀐 이미지만** 빌드한다 (배포 태그는 이미지별: `BACKEND_TAG` · `FRONTEND_TAG` …). Dockerfile 에 새 `COPY` 경로를 넣으면 `ci.yml` 의 `changes` 판정에도 넣는다. 빠뜨리면 그 머지에서 `sha-` 가 생기지 않는다.
 - Trivy DB 문제와 속도 개선(12/9): [`ci-개선-작업기록-2026-12-09.md`](ci-개선-작업기록-2026-12-09.md)

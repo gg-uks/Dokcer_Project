@@ -140,10 +140,6 @@ groups:
     labels:
       service: review-svc
   - record: gamenuri:service_replicas_expected
-    expr: vector(1)
-    labels:
-      service: swarm-cronjob
-  - record: gamenuri:service_replicas_expected
     expr: vector(2)
     labels:
       service: user-svc

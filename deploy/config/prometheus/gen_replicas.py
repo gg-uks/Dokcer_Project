@@ -3,7 +3,8 @@
     python3 deploy/config/prometheus/gen_replicas.py   # docker-stack.yml 을 바꾸면 다시 실행
 
 ServiceReplicasMissing 경보가 이 값과 cAdvisor 가 본 실행 중 컨테이너 수를 비교한다.
-빼는 것: 노드마다 1개(global) · swarm-cronjob 이 돌리는 1회성 작업(replicas 0).
+빼는 것: 노드마다 1개(global) · swarm-cronjob 이 돌리는 1회성 작업(replicas 0) ·
+render.py 가 배포 때 지우는 서비스(swarm-cronjob — 예약은 호스트 크론탭이 대신한다).
 작업(replicas 0 + swarm.cronjob.schedule)은 '실행 간격의 최댓값(초)'을 따로 남긴다 → JobMissed 경보 · 관제상황판.
 """
 
@@ -15,6 +16,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]  # deploy/
 OUT = Path(__file__).parent / "rules" / "replicas.rules.yml"
+# deploy/targets/render.py 가 스택에서 지우는 서비스 — 안 뜨는 게 정상이라 '모자람' 경보 기준에서 뺀다
+NOT_DEPLOYED = {"swarm-cronjob"}
 
 
 def expected() -> dict[str, int]:
@@ -22,7 +25,7 @@ def expected() -> dict[str, int]:
     out = {}
     for name, svc in services.items():
         dep = svc.get("deploy") or {}
-        if dep.get("mode") == "global":
+        if dep.get("mode") == "global" or name in NOT_DEPLOYED:
             continue
         n = dep.get("replicas", 1)
         if n > 0:

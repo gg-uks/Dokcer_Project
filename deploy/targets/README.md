@@ -27,7 +27,7 @@
 ```sh
 python deploy/targets/render.py compose
 python deploy/targets/render.py swarm
-python -m unittest discover -s deploy/targets -p 'test_*.py'
+pytest deploy/targets
 ```
 
 ## Compose (node0: 192.168.0.244 · app1 과 같은 IP — 둘 중 하나만 켠다)

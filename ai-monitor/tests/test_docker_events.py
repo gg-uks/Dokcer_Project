@@ -224,3 +224,18 @@ def test_incident_report_is_short_and_skips_tests(monkeypatch: pytest.MonkeyPatc
     assert len(sent) == 1 and "요약" in sent[0] and "타임라인" not in sent[0]
     asyncio.run(main.post_incident_report({**inc, "title": "⚠️ SlackTest2 · 시험"}))
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "svc",
+    ["collector-igdb", "collector-steam-players", "backup", "connect-apply", "backend-alerts"],
+)
+def test_job_containers_finishing_is_not_down(svc: str) -> None:
+    # compose run --rm 으로 띄운 작업은 끝나면 멈추는 게 정상 → 멈춤 알림 · 장애 기록 안 함
+    for kind in ("kill", "die", "start", "oom"):
+        assert docker_events.parse(_ev(kind, svc, code="0"), PROJECT) is None
+
+
+def test_backup_prefix_service_is_still_watched() -> None:
+    # backup 으로 시작해도 작업이 아닌 서비스(정확히 backup 이 아님)는 계속 본다
+    assert docker_events.parse(_ev("die", "backup-agent"), PROJECT) is not None

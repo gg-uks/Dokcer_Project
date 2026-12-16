@@ -286,15 +286,15 @@ def render(mode):
             docker_gid = os.stat("/var/run/docker.sock").st_gid  # node0 의 docker 그룹 번호
         except OSError:
             docker_gid = 0  # 소켓이 없는 곳에서 render 만 할 때
-        api = r"^/(v1\.[0-9]+/)?"
+        api = r"^/(v1\.[0-9]+/)?"  # 아래 끝의 $$ 는 $ 하나 — docker stack 은 $ 하나를 변수로 읽다 실패한다
         services["socket-proxy"] = {
             "image": SOCKET_PROXY_IMAGE,
             "command": [
                 "-listenip=0.0.0.0",
                 "-allowfrom=ai-monitor",
-                f"-allowGET={api}(_ping|version|events|containers/json|containers/[a-zA-Z0-9_.-]+/json)$",
-                f"-allowHEAD={api}_ping$",
-                f"-allowPOST={api}containers/[a-zA-Z0-9_.-]+/(restart|start)$",
+                f"-allowGET={api}(_ping|version|events|containers/json|containers/[a-zA-Z0-9_.-]+/json)$$",
+                f"-allowHEAD={api}_ping$$",
+                f"-allowPOST={api}containers/[a-zA-Z0-9_.-]+/(restart|start)$$",
             ],
             "user": f"65534:{docker_gid}",
             "read_only": True,
@@ -380,14 +380,14 @@ def render(mode):
             docker_gid = os.stat("/var/run/docker.sock").st_gid  # render 를 돌린 manager 의 docker 그룹 번호
         except OSError:
             docker_gid = 0  # 소켓이 없는 곳에서 render 만 할 때
-        api = r"^/(v1\.[0-9]+/)?"
+        api = r"^/(v1\.[0-9]+/)?"  # 아래 끝의 $$ 는 $ 하나 — docker stack 은 $ 하나를 변수로 읽다 실패한다
         services["socket-proxy"] = {
             "image": SOCKET_PROXY_IMAGE,
             "command": [
                 "-listenip=0.0.0.0",
                 f"-allowfrom={SWARM_SOCK_SUBNET}",  # sock-net 에는 이 프록시와 ai-monitor 둘뿐
-                f"-allowGET={api}(_ping|version|services|tasks)$",
-                f"-allowHEAD={api}_ping$",
+                f"-allowGET={api}(_ping|version|services|tasks)$$",
+                f"-allowHEAD={api}_ping$$",
             ],
             "user": f"65534:{docker_gid}",
             "read_only": True,

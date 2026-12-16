@@ -296,3 +296,23 @@ docker compose --project-name gamenuri-compose --env-file ../.env.compose -f com
 - 노출 포트 방화벽(`GAMENURI_PUBLISH`)은 `gamenuri-publish-firewall.service` 가 Docker 와 같이 켜져 다시 건다 (12/16 설치, `docs/runbooks/auto-deploy.md`). devops 에서 `curl -m 5 -o /dev/null -w '%{http_code}\n' http://192.168.0.244:8081/nginx-health` 가 200 이면 자동 배포 대상으로 잡힌다.
 - 꺼져 있는 동안: node0 01:30 백업 · 02:30 devops 당겨 오기는 안 돈다 (02:30 timer 는 `Persistent` 라 켜면 바로 한 번). devops 02:00 node0 당겨 오기는 접속 실패로 남는다 — 예상된 실패.
 - 수집 cron 은 지우지 않았다. 다시 켜면 node0 자기 DB 에만 쌓인다 (`인프라-변경기록-2026-12-16.md` 2장).
+
+### 13.1 다시 올리기 시험 (12/16 17:0x)
+
+| 항목 | 결과 |
+|---|---|
+| 방화벽 | 부팅 뒤 `gamenuri-publish-firewall` active, `.240` RETURN 2줄 (8081 · 8082) — 손대지 않아도 걸림 |
+| `up -d` | 28초. 1분 안에 모두 healthy (ES 가 가장 늦음) |
+| API | `/api/health` · `/api/games/popular` → 200 |
+| 커넥터 | 상태 56개 모두 RUNNING (커넥터 + task) |
+| 자동 배포 감지 | devops → `:8081/nginx-health` 200 |
+| **haproxy** | **처음엔 실패** — 아래 두 문제를 고친 뒤 `https://gamenuri.store/api/health` → 200 |
+
+겪은 문제 (한 번만 고치면 된다):
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| `haproxy` 컨테이너 `failed to bind host port 192.168.0.244:80: address already in use` | VM 에 직접 설치한 haproxy(`haproxy.service`)가 `enabled` 라 부팅 때 먼저 80 · 443 을 잡음. 그동안 입구는 이 VM haproxy 가 맡고 있었고 컨테이너 haproxy 는 node0 에서 한 번도 뜬 적이 없었다 | `sudo systemctl disable --now haproxy` |
+| 그 뒤 `haproxy` 가 `Restarting (1)` 반복, 로그 `no SSL certificate specified for bind ':443'` | `deploy/.tls/gamenuri.store.pem` 파일이 없어 **Docker 가 같은 이름의 빈 폴더를 만들어** 넣음 | `sudo rmdir ../.tls/gamenuri.store.pem` → VM haproxy 가 쓰던 `/etc/haproxy/certs/gamenuri.store.pem` 을 `install -m 644` 로 복사, `.tls` 는 700 (`deploy/targets/README.md` 1단계) → `up -d --force-recreate haproxy` |
+
+Swarm 의 입구는 gw1 의 HAProxy 라 이 두 문제와 상관없다.

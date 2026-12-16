@@ -7,7 +7,10 @@
 #   운영 DB 는 건드리지 않는다: deploy/restore.sh(임시 DB 도 운영 DB 서버 안)와 달리 서버 자체가 따로다.
 #   이미지는 지금 돌고 있는 mariadb-pr · mongodb-pr 와 같은 것 (같은 버전에서 되살아나야 의미가 있다)
 #   결과: 로그 + $STORE/.restore-test (마지막 결과 한 줄 · 사람이 볼 때)
+#   --drill : 부분 복구 훈련(README 8.6 B1)도 한다 — 같은 버리는 DB 안에서 찜 테이블을 지우고(사고 흉내)
+#             Runbook 대로 임시 DB(gamenuri_restore) → 그 테이블만 INSERT … SELECT 로 되돌려 체크섬이 같은지 본다
 set -euo pipefail
+DRILL=0; [[ ${1:-} == --drill ]] && DRILL=1
 STORE=${BACKUP_STORE:-/srv/gamenuri/backup}
 PROJECT=${COMPOSE_PROJECT:-gamenuri-compose}
 MAX_LAG_DAYS=${MAX_LAG_DAYS:-2}     # 마지막 가격 수집이 백업 시각보다 이만큼 넘게 오래되면 경고
@@ -89,6 +92,26 @@ if [[ $SNAP != "?" && -n $LAST_PRICE && $LAST_PRICE != NULL ]]; then
   (( lag <= MAX_LAG_DAYS )) || echo "  ⚠ 마지막 가격이 백업 시각보다 ${lag}일 이르다 — 수집이 멈췄는지 확인 (복구 자체는 성공)"
 fi
 
+DRILL_MSG=""
+if [[ $DRILL == 1 ]]; then
+  # 부분 복구 훈련 (B1) — 모두 버리는 컨테이너 안. 운영 DB 와 무관
+  echo "▶ 부분 복구 훈련: 찜(wishlists) 테이블을 지웠다고 치고 그 테이블만 되돌린다"
+  N0=$(q "SELECT COUNT(*) FROM wishlists"); C0=$(q "CHECKSUM TABLE wishlists" | cut -f2)
+  (( N0 > 0 )) || echo "  ⚠ wishlists 가 0건이라 훈련 의미가 작다 (절차 · 시간만 확인)"
+  q "DELETE FROM wishlists"                                    # 사고
+  echo "  사고: wishlists $N0 → $(q "SELECT COUNT(*) FROM wishlists")건"
+  t=$SECONDS
+  docker exec "$NAME-mariadb" mariadb -e "CREATE DATABASE gamenuri_restore"
+  gzip -dc "$DIR/mariadb.sql.gz" | docker exec -i "$NAME-mariadb" mariadb gamenuri_restore   # Runbook 3장 (임시 DB)
+  q "INSERT IGNORE INTO gamenuri.wishlists SELECT * FROM gamenuri_restore.wishlists"         # Runbook 3장 (R3)
+  T_DRILL=$((SECONDS - t))
+  N1=$(q "SELECT COUNT(*) FROM wishlists"); C1=$(q "CHECKSUM TABLE wishlists" | cut -f2)
+  [[ $N1 == "$N0" && $C1 == "$C0" ]] \
+    || { echo "restore-test FAILED: 부분 복구 뒤 wishlists 가 다르다 ($N0 → $N1, 체크섬 $C0 → $C1)" >&2; exit 1; }
+  echo "  되돌림: wishlists $N1건 · 체크섬 같음 — ${T_DRILL}초 (임시 DB 복원 포함)"
+  DRILL_MSG=" drill_wishlists $N1 drill ${T_DRILL}s"
+fi
+
 TOTAL=$((SECONDS - T0))
-result OK "mariadb ${T_MARIADB}s mongo ${T_MONGO}s total ${TOTAL}s games $GAMES users $USERS mongo_docs $MONGO_DOCS"
+result OK "mariadb ${T_MARIADB}s mongo ${T_MONGO}s total ${TOTAL}s games $GAMES users $USERS mongo_docs $MONGO_DOCS$DRILL_MSG"
 echo "restore-test ok ${DIR##*/} — 데이터 복구 MariaDB ${T_MARIADB}초 · MongoDB ${T_MONGO}초 · 전체 ${TOTAL}초 (시험 DB 기동 포함)"

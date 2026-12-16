@@ -53,6 +53,13 @@ DEVOPS_PROBES = {
     "Gitea": "https://192.168.0.240:3000/api/healthz",
     "Harbor": "https://192.168.0.240:8443/api/v2.0/health",
 }
+# node0(Compose) 에서 호스트 폴더 /DATA/<이름> 으로 옮긴 볼륨 (12/16). Swarm 은 노드마다 따로 (README 3.3, 나중)
+COMPOSE_BIND = (
+    "mariadb-pr-data", "mariadb-re-data",
+    "mongodb-pr-data", "mongo-se1-data", "mongo-se2-data",
+    "refiner-state", "collector-state",
+)
+
 PIN = {
     "kafka1": "data1",
     "kafka2": "data2",
@@ -342,6 +349,16 @@ def render(mode):
         "driver": "local",
         "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},
     }
+    if compose:
+        # 다시 만들 수 없는 상태 데이터는 node0 호스트 폴더 /DATA/<이름> 에 둔다 (infra/backup/README.md 3장, G1).
+        # named volume 은 `docker volume rm` · `prune` 한 번에 사라진다. bind 볼륨은 지워도 폴더가 남는다.
+        # 이름을 바꿔(…-bind) 옛 named volume 과 부딪히지 않게 한다 → 옛 것은 되돌리기용으로 1주일 둔 뒤 사람이 지운다
+        for vol in COMPOSE_BIND:
+            out["volumes"][vol] = {
+                "name": "gamenuri-compose_" + vol + "-bind",
+                "driver": "local",
+                "driver_opts": {"type": "none", "o": "bind", "device": "/DATA/" + vol.removesuffix("-data")},
+            }
     for config in out["configs"].values():
         config["file"] = "../" + config["file"].removeprefix("./")
     # Prometheus targets must match the target topology; DNS tasks.* only for Swarm.

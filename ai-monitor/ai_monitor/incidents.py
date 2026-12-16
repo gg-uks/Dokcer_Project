@@ -106,6 +106,26 @@ def close(key: str, text: str) -> dict | None:
     return inc
 
 
+def close_matching(prefix: str, job_rx: str, text: str) -> list[str]:
+    """열린 장애 중 key 가 `prefix + 서비스` 이고 서비스가 job_rx 에 맞는 것을 조용히 닫는다.
+
+    정해진 때만 돌고 끝나는 작업은 이제 멈춤으로 안 보지만, 그 전에 열린 기록은 start 이벤트가
+    안 와서 영원히 '처리 중'으로 남는다. 시작할 때 한 번 정리한다 (Slack · 보고서 없음).
+    """
+    data = _all()
+    closed = []
+    keys = [k for k in data["open"] if k.startswith(prefix) and re.search(job_rx, k[len(prefix) :])]
+    for key in keys:
+        iid = data["open"].pop(key)
+        if inc := data["items"].get(iid):
+            inc["ended_at"] = time.time()
+            inc["events"].append({"t": inc["ended_at"], "kind": "복구", "text": text[:300]})
+        closed.append(key)
+    if closed:
+        _save()
+    return closed
+
+
 def get(iid: str) -> dict | None:
     return _all()["items"].get(iid)
 

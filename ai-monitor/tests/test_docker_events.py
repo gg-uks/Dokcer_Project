@@ -239,3 +239,15 @@ def test_job_containers_finishing_is_not_down(svc: str) -> None:
 def test_backup_prefix_service_is_still_watched() -> None:
     # backup 으로 시작해도 작업이 아닌 서비스(정확히 backup 이 아님)는 계속 본다
     assert docker_events.parse(_ev("die", "backup-agent"), PROJECT) is not None
+
+
+def test_close_matching_closes_only_old_job_incidents(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(incidents.store, "_cache", {})
+    monkeypatch.setattr(incidents.store, "save", lambda *_: None)
+    for svc in ("collector-igdb", "backup", "refiner", "backup-agent"):
+        incidents.open_incident(f"docker:{svc}", f"{svc} 멈춤", [], None)
+    incidents.open_incident("alert:abc", "경보", [], None)  # docker: 가 아닌 key 는 건드리지 않음
+    closed = incidents.close_matching("docker:", docker_events.JOB_RX, "정리")
+    assert sorted(closed) == ["docker:backup", "docker:collector-igdb"]
+    assert set(incidents._all()["open"]) == {"docker:backup-agent", "docker:refiner", "alert:abc"}
+    assert incidents.open_count() == 3

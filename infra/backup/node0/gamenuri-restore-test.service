@@ -1,0 +1,15 @@
+# node0: 매주 자동 복구 시험 (restore-test.sh). 설치는 infra/backup/README.md 7장
+#   스크립트는 /usr/local/bin/gamenuri-restore-test 로 복사 (레포 위치와 무관)
+[Unit]
+Description=game-nuri 자동 복구 시험 (최신 백업을 버리는 DB 에 되살려 확인)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gamenuri-restore-test
+# 걸린 시간을 RTO 실측으로 쓰므로 idle 까지 낮추지는 않는다 (조용한 일요일 새벽에 돈다)
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=1h

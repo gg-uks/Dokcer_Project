@@ -174,7 +174,7 @@ ls -l /DATA/mariadb-re                                       # 폴더·파일 �
 
 ### 3.6 node0(Compose) 에 적용 (12/16)
 
-Swarm(3.3 노드별 표)은 나중. node0 은 노드가 하나라 `/DATA/<이름>` 한 곳에 둔다 (`deploy/targets/render.py` `COMPOSE_BIND`).
+node0 은 노드가 하나라 `/DATA/<이름>` 한 곳에 둔다 (`deploy/targets/render.py` `COMPOSE_BIND`). Swarm 은 아래 3.7.
 
 | 옮기는 볼륨 | 폴더 | 이유 |
 |---|---|---|
@@ -202,6 +202,21 @@ sudo bash -c '. lib/stack-exec.sh; COMPOSE=1 V=.secrets-compose; mdb -e "SELECT 
 curl -sk https://gamenuri.store/api/health                                     # 모두 ok
 ```
 되돌리기: `git checkout <이전 커밋> -- deploy/targets/render.py` → render → `up -d --no-deps <6개>` (옛 볼륨으로 돌아간다. 그사이 쓴 데이터는 /DATA 에만 있다).
+
+### 3.7 Swarm — 처음부터 바인드로 (12/16 준비, 구축 전)
+
+Swarm 은 아직 구축 전이라 **옮길 데이터가 없다** → 첫 배포부터 `/DATA` 바인드로 시작한다 (`render.py` `SWARM_BIND`).
+
+| 노드 | 폴더 | 서비스 |
+|---|---|---|
+| data1 | `/DATA/mariadb-pr` · `/DATA/mongodb-pr` | Primary 둘 |
+| data2 | `/DATA/mongo-se1` | Mongo 사본 |
+| data3 | `/DATA/mariadb-re` · `/DATA/mongo-se2` · `/DATA/refiner-state` | 사본 둘 · 정제기 (backup 과 같은 노드) |
+
+- 폴더는 첫 배포 전에 manager 에서 `./deploy/targets/prepare-data-dirs.sh swarm` (노드마다 ssh + root 컨테이너로 만든다 — 노드 sudo 불필요). 노드는 `PIN` 표에서 자동으로 정해진다.
+- 소유자: MariaDB · Mongo 는 이미지가 root 로 시작하며 스스로 맞춘다. refiner 는 `app` 계정으로 돌아 미리 맞춘다 (스크립트 `APP_OWNER`).
+- **collector-state 는 Swarm 에서 named volume 그대로**: 수집기가 app1 · app2 중 아무 데서나 떠 상태가 노드마다 따로 생긴다 — `/DATA` 로 옮겨도 안 풀리는 별개 문제 (수집기를 한 노드에 고정하거나 상태를 DB 로 옮겨야 함).
+- Kafka · ES · 모니터링은 node0 과 같은 이유로 named volume (3.6 표).
 
 ---
 

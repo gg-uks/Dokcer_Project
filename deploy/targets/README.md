@@ -84,6 +84,7 @@ curl -sI https://gamenuri.store | grep -iE 'HTTP/|x-served-by'
 비밀 생성: `sudo python3 deploy/targets/prepare-compose-secrets.py` (PyYAML 불필요). `deploy/.secrets-compose/` 아래에 기존 `deploy/setup-swarm.sh`가 정의하는 같은 이름의 비밀 파일 26개와 초기화 계정 비밀번호를 준비한다. Compose는 Swarm secret과 달리 호스트 파일 bind mount이므로 호스트 디스크 암호화 및 파일 ACL이 필요하다. 일반 secret은 컨테이너의 비root 사용자도 읽을 수 있게 모드 0444, 상위 디렉터리는 0700. Mongo keyfile 복제본 `mongo_keyfile_restricted`은 UID:GID 999:999 / 0400, ES 비밀번호 복제본 `es_elastic_password_restricted`은 1000:0 / 0400. 원본 `mongo_keyfile` 및 ES 원본은 초기화 및 다른 서비스에 필요. 사용자 namespace remap 환경은 UID 매핑 검증 필요. `prepare-compose-secrets.py` 참고. 비밀을 CLI/로그에 출력하지 않는다. 기존 post-deploy.sh 및 exporter 환경변수의 자격증명 노출 가능성은 후속 개선 대상.
 - frontend 2개는 8081/8082; HAProxy만 접근 허용. Grafana/Kibana는 루프백 포트 + SSH 터널.
 - 기존 Compose 프로젝트와 이름이 겹치지 않게 별도 project name/volume 사용.
+- 새로 설치할 때 첫 `up -d` 전에 `./deploy/targets/prepare-data-dirs.sh compose` (`/DATA/<이름>` 7개, node0 은 12/16 에 `infra/backup/node0-bind-migrate.sh` 로 옮겼다).
 - backup-store 볼륨에 .backup-store 표식 생성 후 백업 실행 및 별도 서버로 전송.
 - 운영 초기화 성공 이후에만 생성된 cron을 root 또는 승인된 Docker 운영 계정의 crontab에 등록 (Compose 비밀 경로는 root 전용). 수집기 및 백업은 `run-job.sh compose <service>`로 수동 검증.
 
@@ -94,6 +95,7 @@ curl -sI https://gamenuri.store | grep -iE 'HTTP/|x-served-by'
 - Swarm secrets 26개는 위 TARGET_V2 모드로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
 - data3에서 /srv/gamenuri/backup 생성 및 .backup-store 표식, 디스크 마운트 확인. 호스트 rsync는 별도 제한된 SSH 계정으로 backup VM에 전송. NFS 사용하지 않음.
 - 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
+- **첫 배포 전에** DB · 정제기 데이터 폴더 `/DATA/<이름>` 을 노드별로 만든다 (bind 볼륨은 폴더가 없으면 task 가 뜨지 않는다): `python deploy/targets/render.py swarm && ./deploy/targets/prepare-data-dirs.sh swarm` — manager 에서, 노드마다 ssh (data1: mariadb-pr · mongodb-pr, data2: mongo-se1, data3: mariadb-re · mongo-se2 · refiner-state). 여러 번 돌려도 같다. `infra/backup/README.md` 3장
 - `TARGET_V2=1 ./deploy/deploy.sh <sha-7자>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
 - HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
 - manager drain으로 cAdvisor는 worker에서만 실행; manager node-exporter는 호스트에서 제공.

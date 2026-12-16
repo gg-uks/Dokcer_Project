@@ -138,7 +138,7 @@ TARGET_V2=1 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 
   ```
   우선순위는 명령줄 → `.env` 의 `<이미지>_TAG` → 인자 태그. `deploy.sh` 가 시작할 때 이미지마다 쓸 태그를 출력한다. 버전 번호 붙이는 법: `docs/runbooks/release-tags.md`
   (`docker stack` 은 `${A:-${B}}` 같은 중첩 기본값을 못 읽어서 `deploy.sh` 가 변수를 채운다. 그래서 Swarm 은 반드시 `deploy.sh` 로 배포한다)
-- 발표까지는 수집 일정(4번)을 켜지 않는다 — 데이터는 백업 복원 + PC 수집분 replay 로 채운다 (`infra/backup/README.md` 8.9).
+- 수집 일정(4번)은 **켜져 있는 환경 한 곳**에 설치한다 (12/16 결정). 환경을 바꿀 때는 옛 환경 백업 → 새 환경 `restore.sh --live` → 새 환경 수집 일정 순서로 옮긴다 (`infra/backup/README.md` 8.9).
 
 ## 7. 운영 명령
 

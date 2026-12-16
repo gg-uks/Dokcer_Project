@@ -67,7 +67,7 @@ $C exec -T elasticsearch sh -c 'f=$(mktemp); printf "machine localhost login ela
 
 ### 복원 뒤 (R6 · R7)
 - **빈 구간 메우기** — 백업 시각 ~ 지금 사이의 데이터는 Kafka(`raw.*` 7일 · `refined.*` 3일)에서 재처리.
-  마이그레이션 · 시연 환경이면 PC 수집분 replay: `replay.py --since <SNAPSHOT_AT>` (`restore.sh` 가 끝에 출력, `infra/backup/README.md` 8.9).
+  환경 전환이면 옛 환경의 마지막 백업으로 복원했으므로 보통 채울 구간이 없다. 전환 사이에 빠진 회차만 PC 수집분 replay: `replay.py --since <SNAPSHOT_AT>` (`restore.sh` 가 끝에 출력, 환경이 직접 받은 구간은 넣지 않는다 — `infra/backup/README.md` 8.9).
   12/15 이전 백업은 `SNAPSHOT_AT` · 상태 파일이 없다 → 정제기 상태 파일을 먼저 손으로 넣는다.
 - **확인** — `/api/health` 가 모두 `ok`, 화면에 목록 · 검색, 경보 없음.
 - **캐시** — Valkey 에 옛 응답이 남아 있을 수 있다. TTL 이 지나면 사라진다 (급하면 담당자와 상의 후 비운다).

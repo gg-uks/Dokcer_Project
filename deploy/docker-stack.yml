@@ -317,6 +317,7 @@ services:
     command: ["python", "-m", "collector.main", "--source", "itad", "--kind", "price"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 256M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=5 0,6,12,18 * * *", "swarm.cronjob.skip-running=true"]
   collector-itad-history:
@@ -324,6 +325,7 @@ services:
     command: ["python", "-m", "collector.main", "--source", "itad", "--kind", "price_history", "--since-days", "14"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 512M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 2 * * 0", "swarm.cronjob.skip-running=true"]
   collector-igdb:
@@ -331,6 +333,7 @@ services:
     command: ["python", "-m", "collector.main", "--source", "igdb"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 512M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 3 * * *", "swarm.cronjob.skip-running=true"]
   collector-steam-details:
@@ -338,6 +341,7 @@ services:
     command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "app_details"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 512M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 4 * * *", "swarm.cronjob.skip-running=true"]
   collector-steam-players:
@@ -345,6 +349,7 @@ services:
     command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "player_count"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 256M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=20 * * * *", "swarm.cronjob.skip-running=true"]
   collector-steam-review-summary:
@@ -352,6 +357,7 @@ services:
     command: ["python", "-m", "collector.main", "--source", "steam", "--kind", "review_summary"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 512M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=30 4 * * *", "swarm.cronjob.skip-running=true"]
   collector-steam-reviews:
@@ -360,6 +366,7 @@ services:
               "--state-file", "/state/steam_reviews.json"]
     deploy:
       <<: *job
+      resources: { limits: { memory: 512M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=0 5 * * *", "swarm.cronjob.skip-running=true"]
   collector-danawa:
@@ -371,6 +378,7 @@ services:
       DANAWA_REQUEST_DELAY_SEC: 3
     deploy:
       <<: *job
+      resources: { limits: { memory: 512M } }   # steam-players 최대 약 40MB 측정 · 나머지는 기록 없어 512M 로 시작
       placement: { constraints: [node.labels.collector == true] }
       labels: ["swarm.cronjob.enable=true", "swarm.cronjob.schedule=30 0,6,12,18 * * *", "swarm.cronjob.skip-running=true"]
 
@@ -584,6 +592,7 @@ services:
     logging: *logging
     deploy:
       replicas: 1
+      resources: { limits: { memory: 128M } }   # 측정: 평상시 10MB · 최대 21MB
       placement: { constraints: [node.labels.tier == data] }
 
   backup:                                      # 매일 01:30 KST(수집이 쉬는 시간) · Replica/Secondary 에서 덤프 → backup VM
@@ -683,6 +692,7 @@ services:
     logging: *logging
     deploy:
       <<: *pinned                              # 장애 기록 볼륨이 있어 노드 고정
+      resources: { limits: { memory: 256M } }   # 측정: 평상시 71MB · 최대 83MB (제한이 없어 호스트 전체가 한계였음)
       placement: { constraints: [node.labels.tier == ops] }
 
   loki:                                        # 로그 저장소 (7일) — Alloy 가 보내고 ai-monitor(NOC 로그 탭) 가 읽는다
@@ -828,7 +838,7 @@ services:
     logging: *logging
     deploy:
       mode: global
-      resources: { limits: { memory: 256M } }
+      resources: { limits: { memory: 384M } }   # 측정: 평상시 247MB · 최대 256MB 로 한계에 붙어 있었음
 
   swarm-cronjob:                               # 수집기 · 알림 메일 · 백업 스케줄러 (manager 에서만)
     image: ${HUB}/crazymax/swarm-cronjob:${SWARM_CRONJOB_VERSION}

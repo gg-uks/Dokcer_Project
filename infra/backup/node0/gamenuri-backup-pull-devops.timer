@@ -1,0 +1,11 @@
+# 매일 02:30 KST — devops 백업(01:50) 40분 뒤
+[Unit]
+Description=game-nuri devops 백업 당겨 오기 — 매일 02:30 KST
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Seoul
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

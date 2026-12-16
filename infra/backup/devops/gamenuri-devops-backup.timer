@@ -1,0 +1,10 @@
+# 매일 01:50 KST — node0 이 02:30 에 당겨 간다. 꺼져 있다 켜지면 놓친 회차를 바로 한 번(Persistent)
+[Unit]
+Description=game-nuri devops 백업 — 매일 01:50 KST
+
+[Timer]
+OnCalendar=*-*-* 01:50:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

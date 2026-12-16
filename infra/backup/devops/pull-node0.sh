@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# devops VM 이 node0 의 매일 백업을 당겨 온다 — node0 밖 사본 (infra/backup/README.md 4.6).
-#   gamenuri-backup-pull.timer 가 매일 02:00 KST 에 부른다. node0 백업(01:30)이 끝난 뒤다.
+# 다른 서버의 매일 백업을 읽기 전용으로 당겨 온다 — 밖 사본 (infra/backup/README.md 4.6 · 4.7).
+#   devops: gamenuri-backup-pull.timer 02:00 → node0 백업(01:30)을 /srv/backup/node0 으로
+#   node0 : gamenuri-backup-pull-devops.timer 02:30 → devops 백업(01:50)을 /srv/backup/devops 로
+#           (같은 스크립트, service 의 Environment 로 BACKUP_SRC · BACKUP_DEST · KEEP_DAILY 만 바꾼다)
 #   - 당겨 오기(pull): devops 가 키를 갖고 node0 에 읽기 전용(rrsync -ro)으로 접속한다.
 #     node0 은 devops 에 접속할 수 없으므로 node0 이 털려도 이 사본은 못 지운다.
 #   - 디스크 부담: 하루 약 255MB 를 한 번. service 의 IOSchedulingClass=idle · Nice=19 에 더해
@@ -8,7 +10,7 @@
 #   - 보관: 날짜 폴더 KEEP_DAILY 일 + 일요일 것은 KEEP_WEEKLY 일 (GFS 의 일 · 주, README 5장).
 #     node0 쪽 보관(7일)보다 길어야 지운 폴더를 다음 날 다시 받아 오지 않는다.
 set -euo pipefail
-SRC=${NODE0_BACKUP_SRC:-backup-pull@node0:/}      # rrsync 가 / 를 node0 의 /srv/gamenuri/backup 으로 묶는다
+SRC=${BACKUP_SRC:-${NODE0_BACKUP_SRC:-backup-pull@node0:/}}   # rrsync 가 / 를 상대의 백업 폴더로 묶는다
 DEST=${BACKUP_DEST:-/srv/backup/node0}
 BWLIMIT=${BWLIMIT:-20m}
 KEEP_DAILY=${KEEP_DAILY:-10}
@@ -22,7 +24,7 @@ rsync -a --bwlimit="$BWLIMIT" --include='/20??-??-??/***' --exclude='*' "$SRC" "
 # 오늘(KST) 폴더가 와야 성공. 체크섬으로 복사본이 원본과 같은지 확인 (restore.sh 도 같은 파일을 본다)
 today=$(TZ=Asia/Seoul date +%F)
 [[ -f "$DEST/$today/SHA256SUMS" ]] || {
-  echo "pull FAILED: $today 백업이 없다 (node0 01:30 백업 실패? root crontab · /var/log/gamenuri-backup.log)" >&2
+  echo "pull FAILED: $SRC 에 $today 백업이 없다 (상대 쪽 백업 실패? node0: /var/log/gamenuri-backup.log · devops: journalctl -u gamenuri-devops-backup)" >&2
   exit 1
 }
 (cd "$DEST/$today" && sha256sum --quiet -c SHA256SUMS)

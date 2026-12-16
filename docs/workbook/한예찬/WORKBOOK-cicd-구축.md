@@ -252,13 +252,14 @@ git push origin backend/1.0.0
 | 쌓이는 것 | 정리 | 언제 |
 |---|---|---|
 | CI 가 push 한 `sha-` 이미지 | 이미지마다 최신 3개만 남김 (`.gitea/ci/build-image.sh` 의 push) | 빌드할 때마다 |
-| 태그 없는 이미지(72시간) · 빌드 캐시(7일 안 씀) | 아래 타이머 | 6시간마다, 항상 |
-| 러너에 남은 옛 릴리스 이미지 `X.Y.Z` · `X.Y` · `X` | 아래 타이머 (이미지마다 최신 3개 버전만 남김) | 6시간마다, 항상 |
+| 태그 없는 이미지(24시간) · 빌드 캐시(72시간 안 씀, 최대 6GB) | 아래 타이머 | 3시간마다, 항상 |
+| 러너에 남은 옛 릴리스 이미지 `X.Y.Z` · `X.Y` · `X` | 아래 타이머 (이미지마다 최신 3개 버전만 남김) | 3시간마다, 항상 |
 | Harbor 저장소 | 보관 규칙 → GC (9장) | 매주 목 06:00 보관 · 07:00 GC (KST) |
 
 최근 캐시는 다음 빌드를 빠르게 하므로 남긴다 (12/16 에 로컬 이미지를 한꺼번에 지웠더니 다음 빌드가 5분 넘게 걸렸다).
-70% 이상이면 72시간 지난 것, 그래도 90% 이상이면 24시간 지난 것까지 지운다. 그 뒤에도 90% 이상이면 타이머가 실패로 끝난다.
-(12/14~15 는 매일 04:00 · 80% 이상일 때만이었는데, 그 전까지 옛것이 쌓여 12/16 에 82% 가 돼 바꿨다)
+70% 이상이면 캐시는 24시간 · 이미지는 1시간 지난 것까지, 90% 이상이면 안 쓰는 것 전부를 지운다. 그 뒤에도 90% 이상이면 타이머가 실패로 끝난다.
+(12/14~15 는 매일 04:00 · 80% 이상일 때만이었는데 12/16 에 82% 가 됐다. 같은 날 나이 기준만으로 바꿨더니,
+하루에 몰아 빌드한 캐시 15GB 는 하나도 안 걸려 89% 가 됐다 → 크기 상한 6GB 를 더했다. 손으로 비우니 63%)
 
 ### 12-1. 설치
 레포의 `devops/maintenance/` 세 파일을 devops VM 으로 옮긴 뒤:
@@ -271,7 +272,7 @@ sudo systemctl enable --now docker-cache-gc.timer
 
 ### 12-2. 확인
 ```bash
-systemctl list-timers docker-cache-gc.timer        # NEXT 가 다음 04 · 10 · 16 · 22시
+systemctl list-timers docker-cache-gc.timer        # NEXT 가 다음 01 · 04 · … · 22시
 sudo systemctl start docker-cache-gc.service        # 지금 한 번 (끝에 "사용률 …% → …%")
 journalctl -u docker-cache-gc -n 20 --no-pager
 ```
@@ -290,7 +291,7 @@ docker builder prune                             # 빌드 캐시 전부 (다음 
   ```
 - `docker image prune -a` 는 쓰지 않는다. CI 가 쓰는 기반 이미지까지 지워진다.
 - `docker volume prune` · `docker system prune --volumes` 는 쓰지 않는다. 컨테이너에 안 붙은 볼륨의 데이터가 지워진다.
-- 기준(70% · 90% · 72시간 · 7일 · 3개)은 판단으로 정했다. 2~3주 journal 을 보고 조정한다 (`CACHE_GC_WARN` · `CACHE_GC_CRIT` · `CACHE_GC_KEEP_RELEASES`).
+- 기준(70% · 90% · 24시간 · 72시간 · 6GB · 3개)은 판단으로 정했다. 2~3주 journal 을 보고 조정한다 (`CACHE_GC_WARN` · `CACHE_GC_CRIT` · `CACHE_GC_KEEP_RELEASES` · `CACHE_GC_CACHE_MAX`).
 
 ## 13. Slack 알림 (#ci-cd)
 

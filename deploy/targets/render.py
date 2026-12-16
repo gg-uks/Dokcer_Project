@@ -16,21 +16,35 @@ NAMES = ("front", "back", "kafka", "db", "mon", "egress")
 # VM 주소: 강의실 LAN 192.168.0.240~249 (12/11 구성, docs/workbook/김준영/WORKBOOK-vm-구축.md)
 # node0 = Compose(Single) 전용. app1 과 IP 가 같아 둘 중 하나만 켠다
 NODE0 = "192.168.0.244"
-# node0 의 node_exporter 는 egress-net 게이트웨이(172.20.<egress 순번>.1)에만 연다 → LAN 에 9100 노출 안 됨.
-# Prometheus 컨테이너가 egress-net 에 있어 여기로 닿는다. 아래 networks 의 subnet · gateway 규칙과 같은 계산.
+# node0 의 node_exporter 는 egress-net 게이트웨이(172.20.<egress 순번>.1)에만 연다 → LAN 에 9100
+# 노출 안 됨.
+# Prometheus 컨테이너가 egress-net 에 있어 여기로 닿는다. 아래 networks 의 subnet · gateway 규칙과
+# 같은 계산.
 NODE0_EXPORTER = f"172.20.{NAMES.index('egress')}.1"
 # Single 의 Slack 조치(재시작) — ai-monitor 는 Docker 소켓을 직접 갖지 않고 이 프록시를 거친다.
-# 지문(digest)으로 고정: 같은 태그로 다른 이미지가 들어오지 못하게. 바꿀 때는 Harbor 취약점 결과 확인 후
+# 지문(digest)으로 고정: 같은 태그로 다른 이미지가 들어오지 못하게. 바꿀 때는 Harbor 취약점 결과
+# 확인 후
 SOCKET_PROXY_IMAGE = (
-    "${REGISTRY}/gamenuri/socket-proxy:1.0.0"  # dockerhub 에서 받아 gamenuri 로 옮김 (자동 검사 · 차단 적용)
+    # dockerhub 에서 받아 gamenuri 로 옮김 (자동 검사 · 차단 적용)
+    "${REGISTRY}/gamenuri/socket-proxy:1.0.0"
     "@sha256:61e9b90f544813b7f2d5b63ecc927679a4e5da06a2929d092843c6ee5ff3c0c1"
 )
-# Swarm 의 컨테이너 멈춤 감지용 프록시 망 (render 가 overlay 로 만든다). Single 의 sock-net 은 172.20.9.0/24
+# Swarm 의 컨테이너 멈춤 감지용 프록시 망 (render 가 overlay 로 만든다). Single 의 sock-net 은
+# 172.20.9.0/24
 SWARM_SOCK_SUBNET = "10.11.9.0/24"
 # Slack 버튼으로 재시작해도 되는 서비스 (DB · Kafka 브로커 · 모니터링은 뺀다)
 ACTION_SERVICES_SINGLE = (
-    "user-svc", "game-svc", "price-svc", "review-svc", "event-svc",
-    "frontend", "frontend2", "refiner", "kafka-connect", "es-users-sync", "monstache",
+    "user-svc",
+    "game-svc",
+    "price-svc",
+    "review-svc",
+    "event-svc",
+    "frontend",
+    "frontend2",
+    "refiner",
+    "kafka-connect",
+    "es-users-sync",
+    "monstache",
 )
 NODES = {
     "mgr1": "192.168.0.241",
@@ -43,7 +57,8 @@ NODES = {
     "data3": "192.168.0.248",
     "mon1": "192.168.0.249",
     "devops": "192.168.0.240",
-    # v2 설계의 게이트웨이(gw-a 192.168.56.126 · gw-b .254) · 백업 VM(backup .56.20)은 12/11 구성에 아직 없다.
+    # v2 설계의 게이트웨이(gw-a 192.168.56.126 · gw-b .254) · 백업 VM(backup .56.20)은 12/11 구성에
+    # 아직 없다.
     # 목록에 두면 NodeDown 이 영원히 떠서 뺐다 — 실제로 만들 때 여기에 다시 넣는다.
 }
 # 사용자 입구 VIP (강의실 LAN · keepalived) — 1. 인프라 설계도
@@ -59,16 +74,23 @@ DEVOPS_PROBES = {
 #   Swarm 은 서비스가 PIN 으로 고정된 노드에만 만든다. collector-state 는 수집기가 app1 · app2 중
 #   아무 데서나 떠 노드마다 따로 생기므로 Swarm 에서는 named volume 그대로 둔다
 SWARM_BIND = (
-    "mariadb-pr-data", "mariadb-re-data",
-    "mongodb-pr-data", "mongo-se1-data", "mongo-se2-data",
+    "mariadb-pr-data",
+    "mariadb-re-data",
+    "mongodb-pr-data",
+    "mongo-se1-data",
+    "mongo-se2-data",
     "refiner-state",
 )
 COMPOSE_BIND = SWARM_BIND + ("collector-state",)
 # 볼륨 → 그 볼륨을 쓰는 (노드 고정) 서비스 — prepare-data-dirs.sh 가 노드별 폴더를 정할 때 쓴다
 BIND_SERVICE = {
-    "mariadb-pr-data": "mariadb-pr", "mariadb-re-data": "mariadb-re",
-    "mongodb-pr-data": "mongodb-pr", "mongo-se1-data": "mongo-se1", "mongo-se2-data": "mongo-se2",
-    "refiner-state": "refiner", "collector-state": "collector",
+    "mariadb-pr-data": "mariadb-pr",
+    "mariadb-re-data": "mariadb-re",
+    "mongodb-pr-data": "mongodb-pr",
+    "mongo-se1-data": "mongo-se1",
+    "mongo-se2-data": "mongo-se2",
+    "refiner-state": "refiner",
+    "collector-state": "collector",
 }
 
 PIN = {
@@ -273,7 +295,8 @@ def render(mode):
         services["frontend"]["ports"] = [NODE0 + ":8081:80"]
         services["frontend2"] = copy.deepcopy(services["frontend"])
         services["frontend2"]["ports"] = [NODE0 + ":8082:80"]
-        # Slack 조치: ai-monitor ─(sock-net: 둘만, 인터넷 안 됨)─▶ socket-proxy ─▶ docker.sock(읽기 전용)
+        # Slack 조치: ai-monitor ─(sock-net: 둘만, 인터넷 안 됨)─▶ socket-proxy ─▶ docker.sock(읽기
+        # 전용)
         # 프록시가 통과시키는 것: 버전 · 컨테이너 목록/상세(읽기) · 컨테이너 재시작. 나머지는 거절.
         # 어떤 서비스를 재시작할지는 ai-monitor 가 ACTION_SERVICES 로 다시 막는다.
         out["networks"]["sock-net"] = {
@@ -285,7 +308,8 @@ def render(mode):
             docker_gid = os.stat("/var/run/docker.sock").st_gid  # node0 의 docker 그룹 번호
         except OSError:
             docker_gid = 0  # 소켓이 없는 곳에서 render 만 할 때
-        api = r"^/(v1\.[0-9]+/)?"  # 아래 끝의 $$ 는 $ 하나 — docker stack 은 $ 하나를 변수로 읽다 실패한다
+        # 아래 끝의 $$ 는 $ 하나 — docker stack 은 $ 하나를 변수로 읽다 실패한다
+        api = r"^/(v1\.[0-9]+/)?"
         services["socket-proxy"] = {
             "image": SOCKET_PROXY_IMAGE,
             "command": [
@@ -304,10 +328,13 @@ def render(mode):
             "mem_limit": "32m",
             "restart": "unless-stopped",
         }
-        # 컨테이너 안 PID 1 은 종료 신호(SIGTERM)를 무시한다 → docker stop · 배포마다 10초 기다렸다 강제 종료.
+        # 컨테이너 안 PID 1 은 종료 신호(SIGTERM)를 무시한다 → docker stop · 배포마다 10초 기다렸다
+        # 강제 종료.
         # 우리 Python 이미지는 작은 init 을 PID 1 로 두어 신호를 넘긴다 (멈추는 데 1초 안팎)
         for svc in services.values():
-            if re.search(r"/gamenuri/(backend|refiner|ai-monitor|collector|ops-tools):", svc.get("image", "")):
+            if re.search(
+                r"/gamenuri/(backend|refiner|ai-monitor|collector|ops-tools):", svc.get("image", "")
+            ):
                 svc["init"] = True
         add_net(services["ai-monitor"], "sock-net")
         services["ai-monitor"]["environment"].update(
@@ -325,7 +352,8 @@ def render(mode):
             }
         )
         # 사용자 입구(HTTPS) — 사용자 → haproxy → frontend · frontend2. 설정은 haproxy.compose.cfg,
-        # 인증서는 deploy/.tls/gamenuri.store.pem (git 제외). 같은 80 · 443 을 쓰는 VM 의 haproxy 는 먼저 멈춘다.
+        # 인증서는 deploy/.tls/gamenuri.store.pem (git 제외). 같은 80 · 443 을 쓰는 VM 의 haproxy 는
+        # 먼저 멈춘다.
         services["haproxy"] = {
             "image": "${HUB}/library/haproxy:3.2.28-alpine",
             "ports": [NODE0 + ":80:80", NODE0 + ":443:443"],
@@ -341,7 +369,9 @@ def render(mode):
             "mem_limit": "64m",
             "logging": copy.deepcopy(services["frontend"]["logging"]),
         }
-        services["ai-monitor"]["ports"] = ["127.0.0.1:8001:8000"]  # 관제상황판 (node0 에서 SSH 터널)
+        services["ai-monitor"]["ports"] = [
+            "127.0.0.1:8001:8000"
+        ]  # 관제상황판 (node0 에서 SSH 터널)
         services["kibana"]["ports"] = ["127.0.0.1:5601:5601"]
         services["portainer"]["ports"] = ["127.0.0.1:9443:9443"]
         out.pop("version", None)
@@ -361,13 +391,17 @@ def render(mode):
             services[name]["ports"] = [
                 {"target": port, "published": port, "protocol": "tcp", "mode": "host"}
             ]
-        # 관제상황판 http://<mon1>:8001/noc (관리자 대역만 · 쓰기 요청은 ai-monitor 가 내부망만 받음)
+        # 관제상황판 http://<mon1>:8001/noc (관리자 대역만 · 쓰기 요청은 ai-monitor 가 내부망만
+        # 받음)
         services["ai-monitor"]["ports"] = [
             {"target": 8000, "published": 8001, "protocol": "tcp", "mode": "host"}
         ]
-        # 컨테이너(task)가 멈추는 순간을 1초 안에 알기 위한 읽기 전용 프록시 (ai-monitor/ai_monitor/swarm_events.py)
-        # ai-monitor(mon1, worker) ─(sock-net: 둘만 · 암호화 · 인터넷 안 됨)─▶ socket-proxy(manager) ─▶ docker.sock(읽기 전용)
-        # Swarm 의 task 목록은 manager 에게만 묻는다. 통과시키는 것은 GET 몇 개뿐이고 쓰기(POST · DELETE)는 없다.
+        # 컨테이너(task)가 멈추는 순간을 1초 안에 알기 위한 읽기 전용 프록시
+        # (ai-monitor/ai_monitor/swarm_events.py)
+        # ai-monitor(mon1, worker) ─(sock-net: 둘만 · 암호화 · 인터넷 안 됨)─▶ socket-proxy(manager)
+        # ─▶ docker.sock(읽기 전용)
+        # Swarm 의 task 목록은 manager 에게만 묻는다. 통과시키는 것은 GET 몇 개뿐이고 쓰기(POST ·
+        # DELETE)는 없다.
         # 재시작 같은 조치(ACTION_MODE=swarm)는 이 프록시로 하지 않는다 (별도 결정).
         out["networks"]["sock-net"] = {
             "driver": "overlay",
@@ -376,10 +410,13 @@ def render(mode):
             "driver_opts": {"com.docker.network.driver.mtu": "1400", "encrypted": "true"},
         }
         try:
-            docker_gid = os.stat("/var/run/docker.sock").st_gid  # render 를 돌린 manager 의 docker 그룹 번호
+            docker_gid = os.stat(
+                "/var/run/docker.sock"
+            ).st_gid  # render 를 돌린 manager 의 docker 그룹 번호
         except OSError:
             docker_gid = 0  # 소켓이 없는 곳에서 render 만 할 때
-        api = r"^/(v1\.[0-9]+/)?"  # 아래 끝의 $$ 는 $ 하나 — docker stack 은 $ 하나를 변수로 읽다 실패한다
+        # 아래 끝의 $$ 는 $ 하나 — docker stack 은 $ 하나를 변수로 읽다 실패한다
+        api = r"^/(v1\.[0-9]+/)?"
         services["socket-proxy"] = {
             "image": SOCKET_PROXY_IMAGE,
             "command": [
@@ -406,20 +443,26 @@ def render(mode):
             {"DOCKER_HOST": "tcp://socket-proxy:2375", "SWARM_EVENTS": "true"}
         )
     # 백업은 두 환경 모두 호스트 폴더에 쌓는다 → 호스트에서 바로 다른 서버로 복사할 수 있다
-    # (node0: devops 가 당겨 감 · infra/backup/devops/). 폴더 · .backup-store 표식은 사람이 먼저 만든다
+    # (node0: devops 가 당겨 감 · infra/backup/devops/). 폴더 · .backup-store 표식은 사람이 먼저
+    # 만든다
     out["volumes"]["backup-store"] = {
         "driver": "local",
         "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},
     }
-    # 상태 데이터는 호스트 폴더 /DATA/<이름> (G1). named volume 은 `docker volume rm` · `prune` 한 번에 사라지지만
-    # bind 볼륨은 지워도 폴더가 남는다. node0 은 이름을 바꿔(…-bind) 옛 named volume 과 부딪히지 않게 했다 (12/16 이전)
+    # 상태 데이터는 호스트 폴더 /DATA/<이름> (G1). named volume 은 `docker volume rm` · `prune` 한
+    # 번에 사라지지만
+    # bind 볼륨은 지워도 폴더가 남는다. node0 은 이름을 바꿔(…-bind) 옛 named volume 과 부딪히지
+    # 않게 했다 (12/16 이전)
     for vol in COMPOSE_BIND if compose else SWARM_BIND:
         out["volumes"][vol] = {
             "driver": "local",
             "driver_opts": {"type": "none", "o": "bind", "device": data_dir(vol)},
         }
         if compose:
-            out["volumes"][vol] = {"name": "gamenuri-compose_" + vol + "-bind", **out["volumes"][vol]}
+            out["volumes"][vol] = {
+                "name": "gamenuri-compose_" + vol + "-bind",
+                **out["volumes"][vol],
+            }
     for config in out["configs"].values():
         config["file"] = "../" + config["file"].removeprefix("./")
     # Prometheus targets must match the target topology; DNS tasks.* only for Swarm.
@@ -431,11 +474,16 @@ def render(mode):
                 {"targets": [ip + ":9100"], "labels": {"instance": name}}
                 for name, ip in hosts.items()
             ]
-        if job["job_name"] == "blackbox-https":  # HAProxy 입구 — Swarm: app1 의 HAProxy, Single: node0 의 HAProxy
-            gws = [NODE0] if compose else [NODES["app1"]]  # Swarm: 게이트웨이 VM 이 없어 app1 의 HAProxy
+        if (
+            job["job_name"] == "blackbox-https"
+        ):  # HAProxy 입구 — Swarm: app1 의 HAProxy, Single: node0 의 HAProxy
+            gws = (
+                [NODE0] if compose else [NODES["app1"]]
+            )  # Swarm: 게이트웨이 VM 이 없어 app1 의 HAProxy
             job["static_configs"] = [{"targets": ["https://" + ip + "/" for ip in gws]}]
         if job["job_name"] in ("blackbox-front", "blackbox-router"):  # 프론트 nginx 2대
-            # Single: node0 의 frontend · frontend2 (8081 · 8082), Swarm: app 노드의 frontend (8080, host 모드)
+            # Single: node0 의 frontend · frontend2 (8081 · 8082), Swarm: app 노드의 frontend (8080,
+            # host 모드)
             path = "/nginx-health" if job["job_name"] == "blackbox-front" else "/api/health"
             if compose:
                 fronts = [f"{NODE0}:{p}" for p in (8081, 8082)]
@@ -448,7 +496,9 @@ def render(mode):
                 {
                     "targets": ["https://" + ip + "/"],
                     "labels": {
-                        "name": ("Swarm" if k == "swarm" else "Single") + " 입구 VIP ." + ip.split(".")[-1],
+                        "name": ("Swarm" if k == "swarm" else "Single")
+                        + " 입구 VIP ."
+                        + ip.split(".")[-1],
                         "own": str(k == own).lower(),
                     },
                 }
@@ -466,7 +516,8 @@ def render(mode):
             job.pop("dns_sd_configs", None)
             job.pop("relabel_configs", None)
             job["static_configs"] = [
-                {"targets": [d + "-svc:8000"], "labels": {"service": d, "env": "single"}} for d in DOMAIN
+                {"targets": [d + "-svc:8000"], "labels": {"service": d, "env": "single"}}
+                for d in DOMAIN
             ]
     prom_file = TARGET / ("prometheus-" + mode + ".generated.yml")
     out["configs"]["prometheus_yml"]["file"] = "./" + prom_file.name
@@ -486,13 +537,12 @@ def main():
     cron = [
         "# Install in the designated host's crontab only after initialization.",
         "# Set host timezone to Asia/Seoul; use a single scheduler host.",
-        "# 경로는 render.py 를 실행한 레포 위치 (node0: ~/game-nuri, 12/15 전에는 /opt/game-nuri/repo 고정).",
+        "# 경로는 render.py 를 실행한 레포 위치 "
+        "(node0: ~/game-nuri, 12/15 전에는 /opt/game-nuri/repo 고정).",
         "# node0 의 backup 은 이 줄 대신 infra/backup/node0-backup.sh (권한 정리까지 함).",
     ]
     for name, spec in jobs.items():
-        cron.append(
-            spec + " " + (TARGET / "run-job.sh").as_posix() + " " + args.mode + " " + name
-        )
+        cron.append(spec + " " + (TARGET / "run-job.sh").as_posix() + " " + args.mode + " " + name)
     (TARGET / (args.mode + ".generated.cron")).write_text("\n".join(cron) + "\n")
     # 노드별로 만들 /DATA 폴더 (prepare-data-dirs.sh 가 읽는다): "<노드> <폴더> <서비스>"
     (TARGET / (args.mode + ".data-dirs")).write_text(

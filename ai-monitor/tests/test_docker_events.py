@@ -4,7 +4,6 @@ import asyncio
 import json
 
 import pytest
-
 from ai_monitor import diagnose, docker_events, incidents, main, noc, slack_ui
 from ai_monitor.diagnose import Diagnosis
 

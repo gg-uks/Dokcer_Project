@@ -51,13 +51,18 @@ def _env_names(env) -> list[str]:  # noqa: ANN001
 
 
 def check(name: str, svc: dict, swarm: bool) -> dict[str, bool | None]:
-    vols = [str(v.get("source", "")) if isinstance(v, dict) else str(v) for v in svc.get("volumes") or []]
+    vols = [
+        str(v.get("source", "")) if isinstance(v, dict) else str(v)
+        for v in svc.get("volumes") or []
+    ]
     dep = svc.get("deploy") or {}
     limits = (dep.get("resources") or {}).get("limits") or {}
     sec = [str(x) for x in svc.get("security_opt") or []]
     image = str(svc.get("image", ""))
     plain_secret = [
-        n for n in _env_names(svc.get("environment")) if SECRET_NAME.search(n) and not n.endswith("_FILE")
+        n
+        for n in _env_names(svc.get("environment"))
+        if SECRET_NAME.search(n) and not n.endswith("_FILE")
     ]
     own = re.search(r"/gamenuri/([a-z0-9-]+):", image)
     if svc.get("user"):
@@ -75,7 +80,8 @@ def check(name: str, svc: dict, swarm: bool) -> dict[str, bool | None]:
         "no_docker_sock": not any("docker.sock" in v for v in vols),
         "not_privileged": not svc.get("privileged"),
         "limits": bool(limits.get("memory")) or bool(svc.get("mem_limit")),
-        "healthcheck": bool(svc.get("healthcheck")) and not (svc.get("healthcheck") or {}).get("disable"),
+        "healthcheck": bool(svc.get("healthcheck"))
+        and not (svc.get("healthcheck") or {}).get("disable"),
         "no_plain_secret_env": not plain_secret,
         "image_digest": "@sha256:" in image,
         "no_publish": not svc.get("ports"),
@@ -105,7 +111,9 @@ def dockerfiles() -> list[tuple[str, str, str]]:
         text = f.read_text(encoding="utf-8", errors="replace")
         users = re.findall(r"^\s*USER\s+(\S+)", text, re.M)
         base = re.findall(r"^\s*FROM\s+(\S+)", text, re.M)
-        rows.append((str(f.relative_to(ROOT)), users[-1] if users else "", base[-1] if base else ""))
+        rows.append(
+            (str(f.relative_to(ROOT)), users[-1] if users else "", base[-1] if base else "")
+        )
     return rows
 
 
@@ -125,7 +133,11 @@ def main() -> None:
         vals = {n: r[key] for n, r in res.items()}
         known = {n: v for n, v in vals.items() if v is not None}
         if not known:
-            note = "Swarm 은 서비스 단위로 못 씀 → 노드 daemon.json" if key == "no_new_priv" else "이미지 USER 확인"
+            note = (
+                "Swarm 은 서비스 단위로 못 씀 → 노드 daemon.json"
+                if key == "no_new_priv"
+                else "이미지 USER 확인"
+            )
             print(f"| {label} | - | - | {note} |")
             continue
         ok = sum(1 for v in known.values() if v)

@@ -393,6 +393,9 @@ systemctl list-timers gamenuri-backup-pull.timer
 
 ## 4.7 devops 매일 백업 (Gitea · Harbor) → node0 이 당겨 감 (12/16)
 
+> **설치됨 12/16:** devops 손 실행 `devops backup ok` 52MB 4초 (gitea-dump 47MB · gitea-db 4MB · harbor-db 2.3MB · keys 12KB) → node0 손 실행 `pull ok 2026-12-16 (52M)` 4초. 두 timer 켬 (devops 01:50 · node0 02:30). node0 · devops 의 셸 접속은 rrsync 가 거절함을 확인.
+> 첫 실행에서 고친 것: ① `zcat | grep -q` 가 pipefail 로 거짓 실패 → `grep -c` ② `harbor.yml` 은 `/opt/harbor/harbor/` 에 있었다.
+
 4.5 의 "무엇을" 을 실제로 돌리는 절. backup VM 이 없으므로 4.6 의 **반대 방향**: devops 에서 뜨고, 다른 PC 인 node0 이 당겨 간다.
 
 ```

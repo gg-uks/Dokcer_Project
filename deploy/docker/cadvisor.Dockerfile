@@ -25,6 +25,9 @@ RUN set -eux; apk add --no-cache curl git; \
 
 FROM ${ALPINE_IMAGE}
 # findutils: 컨테이너 디스크 사용량 계산(du · find). 공식 이미지와 같은 이유
+# APK_REFRESH: CI 가 UTC 날짜를 넘긴다 → 날마다 첫 빌드는 아래 apk upgrade 를 캐시 없이 다시 실행
+# (12/16 ai-monitor 1.0.9 · 1.0.10: 캐시된 옛 libcurl 이 남아 Harbor 가 pull 을 412 로 막음)
+ARG APK_REFRESH
 RUN apk upgrade --no-cache && apk add --no-cache findutils
 COPY --from=build /out/cadvisor /usr/bin/cadvisor
 EXPOSE 8080

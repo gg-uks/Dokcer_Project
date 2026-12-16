@@ -12,6 +12,9 @@ ARG TRANSFORMS_VER=1.6.2
 ARG HUB=https://api.hub.confluent.io/api/plugins/confluentinc
 ARG MAVEN=https://repo1.maven.org/maven2
 # 기반 이미지가 나온 뒤 고쳐진 Alpine 패키지 반영 (openssl · gnutls · brotli 의 Trivy 'fixed' 항목)
+# APK_REFRESH: CI 가 UTC 날짜를 넘긴다 → 날마다 첫 빌드는 아래 apk upgrade 를 캐시 없이 다시 실행
+# (12/16 ai-monitor 1.0.9 · 1.0.10: 캐시된 옛 libcurl 이 남아 Harbor 가 pull 을 412 로 막음)
+ARG APK_REFRESH
 RUN set -eux; apk upgrade --no-cache; apk add --no-cache curl unzip; P=/opt/kafka-plugins; mkdir -p $P/mongo-kafka-connect; cd /tmp; \
     for x in "kafka-connect-jdbc:${JDBC_VER}" "kafka-connect-elasticsearch:${ES_SINK_VER}" "connect-transforms:${TRANSFORMS_VER}"; do \
       n=${x%%:*}; v=${x##*:}; \

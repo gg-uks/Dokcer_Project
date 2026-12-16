@@ -64,6 +64,7 @@ CI 설정은 `.gitea/workflows/release.yml` (infra 파트, 한예찬).
 
 - 이미지 9개 모두 릴리스 태그로 한 번씩 올려 봤습니다 (2026-12-15, `1.0.0`, 아래 기록). 새 이미지를 추가하면 첫 릴리스 때 실행 결과를 꼭 확인하세요.
 - Trivy 스캔은 **수정판이 있는 CRITICAL** 이 있으면 push 전에 멈춥니다 (HIGH 는 보고만 하고 멈추지 않습니다). 새 취약점이 생기면 이미지가 어느 날 갑자기 막힐 수 있습니다.
+- Harbor 프로젝트의 **취약한 이미지 pull 차단** 정책은 CI 의 Trivy 기준과 따로입니다. 걸린 이미지는 `docker pull` 이 `412 Precondition Failed` 로 막히고, 릴리스는 승격 단계에서 `sha-` 를 못 받아 다시 빌드한 뒤 push 단계의 `sha-` 확인에서 412 로 실패합니다 (12/16 ai-monitor `1.0.9` · `1.0.10`). 번호를 올려도 같으므로, Harbor 에서 그 `sha-` 의 취약점 탭을 보고 이미지를 새로 빌드해 고친 뒤 다시 머지 → 릴리스합니다. 빌드 캐시에 묵은 패키지가 남지 않도록 `build-image.sh` 가 날마다 `APK_REFRESH`(UTC 날짜)를 넘겨 `apk upgrade` 단계를 다시 실행합니다.
 - 릴리스 실행은 `test` 잡을 돌리지 않습니다. 태그는 main 에서 이미 검사를 통과한 커밋에 붙이세요.
 - 태그는 `release.yml` 이 들어 있는 커밋(main 의 `577f100` 이후) 이후의 커밋에만 쓸 수 있습니다.
 - 릴리스가 성공하면 **켜져 있는 환경(node0 또는 Swarm)에 그 이미지가 자동 배포**됩니다. 켜져 있는 환경이 없으면 Harbor 에 올리기까지만 합니다. 설정 · 되돌리기: `docs/runbooks/auto-deploy.md`. 배포 뒤에는 OWASP ZAP 이 화면을 검사합니다 (`docs/runbooks/zap.md`).

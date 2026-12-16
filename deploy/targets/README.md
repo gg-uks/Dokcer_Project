@@ -97,8 +97,27 @@ curl -sI https://gamenuri.store | grep -iE 'HTTP/|x-served-by'
 - 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
 - **첫 배포 전에** DB · 정제기 데이터 폴더 `/DATA/<이름>` 을 노드별로 만든다 (bind 볼륨은 폴더가 없으면 task 가 뜨지 않는다): `python deploy/targets/render.py swarm && ./deploy/targets/prepare-data-dirs.sh swarm` — manager 에서, 노드마다 ssh (data1: mariadb-pr · mongodb-pr, data2: mongo-se1, data3: mariadb-re · mongo-se2 · refiner-state). 여러 번 돌려도 같다. `infra/backup/README.md` 3장
 - `TARGET_V2=1 ./deploy/deploy.sh <sha-7자>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
-- HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
+- **지금 구성(게이트웨이 VM 없음)의 입구는 app1 의 HAProxy 다** — 아래 "Swarm 입구". targets/haproxy.cfg 는 게이트웨이를 둘 때의 후보.
+- (게이트웨이를 둘 때) HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
 - manager drain으로 cAdvisor는 worker에서만 실행; manager node-exporter는 호스트에서 제공.
+
+### Swarm 입구 (app1 의 HAProxy)
+
+```sh
+# mgr1 에서 설정 · 인증서를 app1 으로 보낸다 (인증서 내용은 화면에 내지 않는다)
+cd /opt/game-nuri/repo/deploy
+scp targets/haproxy.app1.cfg .tls/gamenuri.store.pem app1:/tmp/
+
+# app1 에서
+grep -q ' app2$' /etc/hosts || echo '192.168.0.245 app2' | sudo tee -a /etc/hosts
+grep -q ' app1$' /etc/hosts || echo '192.168.0.244 app1' | sudo tee -a /etc/hosts
+sudo apt-get install -y haproxy
+sudo install -d -m 700 /etc/haproxy/certs
+sudo install -m 600 /tmp/gamenuri.store.pem /etc/haproxy/certs/ && rm /tmp/gamenuri.store.pem
+sudo install -m 644 /tmp/haproxy.app1.cfg /etc/haproxy/haproxy.cfg
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg && sudo systemctl enable haproxy && sudo systemctl restart haproxy
+curl -sk -o /dev/null -w '%{http_code}\n' --resolve gamenuri.store:443:192.168.0.244 https://gamenuri.store/api/health   # 200
+```
 
 ## 전환 금지 조건
 CIDR 충돌, 실제 포트 차단 실패, Mongo/ES secret 접근 오류, DB 초기화 실패, 리소스 부족, 스케줄러 중복 실행, 백업 복원 미검증 시 main 배포 금지. 이 후보는 운영과 동시에 같은 호스트에서 올리지 않는다. Swarm stack 이름은 기존과 동일하므로 기존 환경에 적용하면 서비스 변경이 발생한다. 빈 클러스터에서 먼저 검증한다.

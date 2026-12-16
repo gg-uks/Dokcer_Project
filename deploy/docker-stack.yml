@@ -574,6 +574,7 @@ services:
     logging: *logging
     deploy:
       replicas: 1
+      resources: { limits: { memory: 512M } }   # 24시간 최대 341MB
       placement: { constraints: [node.labels.tier == data] }
       restart_policy: { condition: any, delay: 15s }
 
@@ -646,6 +647,7 @@ services:
     logging: *logging
     deploy:
       <<: *pinned
+      resources: { limits: { memory: 128M } }   # 24시간 최대 57MB
       placement: { constraints: [node.labels.tier == ops] }
 
   ai-monitor:                                  # 경보 + 지표 → Gemini 해석 → Slack (ai-monitor/README.md)
@@ -746,6 +748,7 @@ services:
     logging: *logging
     deploy:
       <<: *pinned
+      resources: { limits: { memory: 256M } }   # 24시간 최대 96MB
       placement: { constraints: [node.labels.tier == ops] }
 
   kafka-exporter:
@@ -753,7 +756,7 @@ services:
     command: ["--kafka.server=kafka1:9092", "--kafka.server=kafka2:9092", "--kafka.server=kafka3:9092"]
     networks: [kafka-net, mon-net]
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 128M } }, placement: { constraints: [node.labels.tier == data] } }   # 24시간 최대 22MB · 토픽이 늘면 커짐
 
   connect-exporter:                            # Connect 작업 상태 (infra/kafka/connect-status-exporter.sh 대체)
     image: ${REGISTRY}/gamenuri/ops-tools:${OPS_TOOLS_TAG:?OPS_TOOLS_TAG 또는 TAG 를 지정 (예 sha 7자 · 1.0.0). deploy.sh 가 채운다}
@@ -761,7 +764,7 @@ services:
     networks: [kafka-net, mon-net]
     environment: { KAFKA_CONNECT_URL: http://kafka-connect:8083 }
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 64M } }, placement: { constraints: [node.labels.tier == data] } }   # 24시간 최대 17MB
 
   mysqld-exporter-pr: &mysqld-exporter
     image: ${HUB}/prom/mysqld-exporter:v0.21.0
@@ -769,7 +772,7 @@ services:
     networks: [db-net, mon-net]
     secrets: [mariadb_exporter_cnf]
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 64M } }, placement: { constraints: [node.labels.tier == data] } }   # 24시간 최대 17MB (-re 는 같은 앵커를 써서 함께 적용)
   mysqld-exporter-re:
     <<: *mysqld-exporter
     command: ["--config.my-cnf=/run/secrets/mariadb_exporter_cnf", "--mysqld.address=mariadb-re:3306"]
@@ -783,7 +786,7 @@ services:
     environment:
       MONGODB_URI: ${MONGO_EXPORTER_URI}       # clusterMonitor 권한만 있는 계정 (deploy/.env)
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == data] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 128M } }, placement: { constraints: [node.labels.tier == data] } }   # 24시간 최대 42MB
 
   elasticsearch-exporter:                      # ES 클러스터 상태 · 인덱스별 문서 수 · 힙 · 디스크 (07 데이터베이스)
     image: ${HUB}/prometheuscommunity/elasticsearch-exporter:v1.11.0
@@ -792,7 +795,7 @@ services:
     networks: [db-net, mon-net]
     secrets: [{ source: es_elastic_password, mode: 0444 }]
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.es == true] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 128M } }, placement: { constraints: [node.labels.es == true] } }   # 24시간 최대 28MB
 
   valkey-exporter:                             # Valkey(캐시 · 세션) 생존 · 메모리 · 적중률 (redis_exporter 는 Valkey 호환)
     image: ${HUB}/oliver006/redis_exporter:v1.100.0-alpine
@@ -801,7 +804,7 @@ services:
     networks: [db-net, mon-net]
     secrets: [{ source: valkey_password, mode: 0444 }]
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.valkey == true] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 64M } }, placement: { constraints: [node.labels.valkey == true] } }   # 24시간 최대 19MB
 
   blackbox-exporter:                           # 사용자 입구(HAProxy · HTTPS)를 밖에서처럼 확인 · 인증서 만료
     image: ${HUB}/prom/blackbox-exporter:v0.30.0
@@ -809,7 +812,7 @@ services:
     networks: [mon-net]
     configs: [{ source: blackbox_yml, target: /etc/blackbox/blackbox.yml }]
     logging: *logging
-    deploy: { replicas: 1, placement: { constraints: [node.labels.tier == ops] } }
+    deploy: { replicas: 1, resources: { limits: { memory: 128M } }, placement: { constraints: [node.labels.tier == ops] } }   # 24시간 최대 38MB
 
   pushgateway:                                 # 1회성 작업(백업)이 끝나며 남기는 결과 지표를 받아 둔다
     image: ${HUB}/prom/pushgateway:v1.11.5

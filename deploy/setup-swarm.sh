@@ -42,14 +42,14 @@ ask_opt() {                            # 없어도 되는 키: Enter 만 누르�
 get() { cat "$VAULT/$1"; }
 
 for s in mariadb_root_password mariadb_repl_password mariadb_app_password mariadb_connect_password \
-         mariadb_backup_password mariadb_esreader_password mariadb_exporter_password \
+         mariadb_backup_password mariadb_esreader_password mariadb_exporter_password mariadb_aimonitor_password \
          mongo_root_password mongo_connect_password mongo_monstache_password mongo_backup_password mongo_exporter_password \
          valkey_password es_elastic_password es_kibana_password session_secret jwt_secret grafana_admin_password; do
   [[ -f "$VAULT/$s" ]] || { printf '%s' "$(rand)" > "$VAULT/$s"; chmod 600 "$VAULT/$s"; }
 done
 # 그대로 secret 이 되는 것
 for s in mariadb_root_password mariadb_repl_password mariadb_app_password mariadb_connect_password \
-         mariadb_backup_password mariadb_esreader_password mongo_root_password valkey_password \
+         mariadb_backup_password mariadb_esreader_password mariadb_aimonitor_password mongo_root_password valkey_password \
          es_elastic_password es_kibana_password session_secret jwt_secret grafana_admin_password; do
   put "$s" "$(get $s)"
 done

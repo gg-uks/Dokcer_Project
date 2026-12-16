@@ -17,6 +17,7 @@ PASSWORDS = [
     "mariadb_backup_password",
     "mariadb_esreader_password",
     "mariadb_exporter_password",
+    "mariadb_aimonitor_password",
     "mongo_root_password",
     "mongo_connect_password",
     "mongo_monstache_password",

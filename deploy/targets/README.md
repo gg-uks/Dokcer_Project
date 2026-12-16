@@ -92,7 +92,7 @@ curl -sI https://gamenuri.store | grep -iE 'HTTP/|x-served-by'
 - 새 설치에서만 `docker swarm init --advertise-addr 192.168.56.139 --default-addr-pool 10.11.0.0/16 --default-addr-pool-mask-length 24` (ingress 주소가 서비스망과 겹치지 않도록 서비스 배포 전 확인/재생성: 10.11.254.0/24).
 - Manager: mgr1, mgr2, mgr3. Worker: app1/app2/data1/data2/data3/mon1. 노드 hostname 일치 필요.
 - manager는 drain, app1/app2에 role=app, 각각 zone=b/a 라벨 설정. 나머지는 hostname 배치 고정. 새 클러스터에서 `TARGET_V2=1 ./deploy/setup-swarm.sh` 실행 (manager drain 및 app 라벨 설정, secrets 생성). 기존 방식으로 실행하면 구 토폴로지 라벨을 사용하므로 주의.
-- Swarm secrets 26개는 위 TARGET_V2 모드로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
+- Swarm secrets 29개는 위 TARGET_V2 모드로 준비. 비밀 원본 보관은 manager 전용, mode 0600. `deploy/.env` 값을 새 주소에 맞춰 검토.
 - data3에서 /srv/gamenuri/backup 생성 및 .backup-store 표식, 디스크 마운트 확인. 호스트 rsync는 별도 제한된 SSH 계정으로 backup VM에 전송. NFS 사용하지 않음.
 - 생성된 cron은 mgr1 등 단 하나의 manager 호스트에서 실행한다. manager drain 상태에서도 호스트의 Docker CLI는 동작한다. scheduler 장애 시 중복 실행 금지, 수동 전환. task timeout 1시간.
 - **첫 배포 전에** DB · 정제기 데이터 폴더 `/DATA/<이름>` 을 노드별로 만든다 (bind 볼륨은 폴더가 없으면 task 가 뜨지 않는다): `python deploy/targets/render.py swarm && ./deploy/targets/prepare-data-dirs.sh swarm` — manager 에서, 노드마다 ssh (data1: mariadb-pr · mongodb-pr, data2: mongo-se1, data3: mariadb-re · mongo-se2 · refiner-state). 여러 번 돌려도 같다. `infra/backup/README.md` 3장

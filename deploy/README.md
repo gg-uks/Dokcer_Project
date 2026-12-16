@@ -8,7 +8,7 @@ VM 17대 + systemd 구성을 **Swarm VM 9대(매니저 3 · 워커 6) + devops 1
 | 폴더 / 파일 | 내용 |
 |---|---|
 | `network/` | 네트워크 설계 · 게이트웨이 · 노드 표준화 · swarm 구성 → **`network/README.md`** |
-| `docker-stack.yml` | 스택 정의 (서비스 41개 · overlay 5개 · secret 26개) |
+| `docker-stack.yml` | 스택 정의 (서비스 41개 · overlay 5개 · secret 29개) |
 | `docker/` | 우리 이미지 Dockerfile 과 진입 스크립트 |
 | `config/` | nginx · Prometheus(+경보 규칙) · Alertmanager · Grafana(대시보드 7개) · Loki(+로그 경보) · Alloy · Monstache — dev 와 같은 파일 |
 | `setup-swarm.sh` → `deploy.sh` → `post-deploy.sh` | 처음 1번 → 매 배포 → 처음 배포 후 1번 |

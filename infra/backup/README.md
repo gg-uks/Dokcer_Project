@@ -360,7 +360,7 @@ sudo crontab -e
 #   30 1 * * * /bin/bash /home/kevin/game-nuri/infra/backup/node0-backup.sh >> /var/log/gamenuri-backup.log 2>&1
 #   (/bin/bash 를 붙여 실행 권한에 기대지 않는다 — #144 는 권한 없이 들어가 #147 로 고쳤다)
 ```
-- 수집기 일정(`compose.generated.cron`)은 넣지 않는다 (8.9). **backup 한 줄만.**
+- 수집기 일정(`compose.generated.cron` 의 `collector-*` 8줄)도 같은 root crontab 에 넣는다 (8.9, 12/16 부터). backup 은 이 파일의 backup 줄 대신 위 한 줄.
 
 ### 설치 — devops (root, 한 번)
 
@@ -534,7 +534,7 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 | 2026-12-14~15 | node0 | 복원 뒤 PC 수집분 replay | 265,916건 실패 0, 연속성 검증 통과 — node0 워크북 9장 |
 | 2026-12-15 | node0 | 백업 (`run-job.sh compose backup`, ops-tools `sha-fcc3907`) | 약 1분 · MariaDB 19MB · MongoDB 376MB · 정제기 상태 2개 · `SNAPSHOT_AT` · 체크섬 5개 OK — node0 워크북 10장 |
 
-→ **백업 → 복원 → 빈 구간 채우기를 컨테이너 환경에서 한 번씩 끝까지 해 봤다.** 아직 없는 것: 외부 사본(6장, node0 디스크에만 있음) · 매일 자동 실행(시연 기간은 일정 미설치, 8.9) · 자동 복구 시험.
+→ **백업 → 복원 → 빈 구간 채우기를 컨테이너 환경에서 한 번씩 끝까지 해 봤다.** 아직 없는 것: 외부 사본(6장, node0 디스크에만 있음) · 매일 자동 실행(12/16 부터 node0 수집 · 백업 일정 설치, 8.9) · 자동 복구 시험.
 
 ---
 
@@ -653,27 +653,38 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 ### 8.9 시연 기간 운영 (발표까지 — node0 · Swarm 둘 다 시연)
 
 node0(Compose)와 Swarm 을 **둘 다 시연**한다. node0 와 app1 은 같은 IP(.244)라 **동시에 켤 수 없다.**
-그래서 발표까지는 수집기를 환경 안에 두지 않고, 환경 밖 한 곳에서만 수집해 켜진 환경에 넣는다.
+**12/16 부터: 켜져 있는 환경이 직접 수집하고, 환경을 바꿀 때 데이터를 옮긴다(전환).** (12/15 까지는 PC 한 곳에서만 수집하고 환경은 replay 로 채웠다 — `docs/decisions.md` 12-16)
+
+> 같게 만드는 것은 **코드 · 설정**(이미지 태그 · stack)이다. 수집이 도는 한 두 환경의 DB 를 실시간으로 같게 둘 수는 없다.
+> 데이터는 "스냅샷 + 그 뒤 원본" 으로 옮긴다. 그래서 **같은 데이터에 원본을 쓰는 곳은 한 번에 한 곳**이다.
 
 **원칙: 수집 원본만 지키면 나머지는 다시 만들 수 있다**
 
 | 층 | 무엇 | 잃으면 | 지키는 법 |
 |---|---|---|---|
-| ① 수집 원본 | PC 임시 수집기 `D:\gamenuri-migration\collected\` zip · 백업 덤프 `backup-final/2026-12-07` | **다시 못 만든다** (지난 가격은 다시 못 받음) | 사본 2개 (PC + 외장하드) |
+| ① 수집 원본 | 켜진 환경의 MongoDB `raw_*` · 매일 덤프 (+ 예비: PC 임시 수집기 `D:\gamenuri-migration\collected\` zip · `backup-final/2026-12-07`) | **다시 못 만든다** (지난 가격은 다시 못 받음) | 매일 백업 + node0 밖 사본(4.6) · PC 예비 기록 |
 | ② 정제된 데이터 | MariaDB 가격 · MongoDB · ES | ①로 다시 만든다 (replay 수 시간) | 덤프는 빨리 되살리는 용도 (실측 MariaDB 14초 · MongoDB 83초) |
 | ③ 사용자 데이터 | `users` · 찜 · 알림 | **다시 못 만든다** (Kafka 를 안 거침) | 덤프 (+ binlog). 시연 환경끼리 사용자 데이터는 따로 논다 |
 
 **흐름**
 ```
-PC 수집기 (환경과 무관, 항상 켜 둠) ──zip──▶ replay.py ──▶ 켜진 환경의 Kafka raw.* → 정제기 → DB
+켜진 환경의 수집기(호스트 crontab) ──▶ 그 환경의 Kafka raw.* → 정제기 → DB      ← 평소
+PC 임시 수집기 (항상 켜 둠, dry_run) ──zip──▶ (보관만)                          ← 예비 기록
+                                     └─ 전환 공백 · 장애 구간만 replay.py --since … 로 채움
 ```
-- 수집기는 어느 환경이 켜져 있는지 모른다. 파일로만 남긴다.
-- 환경의 수집기 일정(node0 `compose.generated.cron`, Swarm `swarm.generated.cron` — 둘 다 호스트 crontab 에 손으로 설치해야 돈다)은 **설치하지 않는다.** 켜면 PC 와 같은 회차를 두 번 받고,
-  나중에 PC zip 을 replay 하면 옛 값이 `prices_current` 의 최신 값을 덮는다.
-- 시연에서 "정해진 시각에 수집" 은 일정 설정을 보여 주고 수집 job 을 손으로 한 번 실행해 보인다
-  (가격이 같으면 정제기가 `price_history` 를 쌓지 않으므로 한 번 더 수집해도 괜찮다).
+- 환경의 수집기 일정은 호스트 crontab 에 손으로 설치한다: node0 = root crontab 에 `compose.generated.cron` 의 `collector-*` 줄(경로는 레포 위치),
+  Swarm = mgr1 crontab 에 `swarm.generated.cron`. 키(ITAD · Twitch · Steam)가 그 환경의 비밀에 실제 값으로 있어야 한다 (12/16 node0 은 `local-dummy` 였다).
+- **환경이 직접 수집한 구간에는 PC zip 을 replay 하지 않는다.** 같은 회차를 두 번 넣으면 옛 값이 `prices_current` 의 최신 값을 덮는다.
+- node0 과 Swarm 은 동시에 켜지지 않으므로 꺼 둔 환경의 cron 은 지우지 않아도 된다. 다시 켜면 그 환경 자기 DB 에만 쌓인다(전환해 온 데이터와는 따로 논다).
 
-**환경을 띄우는 절차 = 복구 절차 (node0 · Swarm 같음)**
+**환경 전환 절차 (예: node0 → Swarm)**
+1. 옛 환경 수집 멈춤 — 다음 수집 시각 사이에 한다 (cron 은 그대로 두고 환경을 끄면 된다. 끄기 전에 아래 2번)
+2. 옛 환경 마지막 백업: `run-job.sh compose backup` (덤프 · 정제기 상태 · `SNAPSHOT_AT` · `SHA256SUMS`)
+3. 새 환경을 띄우고 `deploy/restore.sh --live <2번 폴더>` — 정제기 상태까지 되돌린다
+4. 새 환경 수집 일정 설치 · 키 확인 → 수집 job 하나를 손으로 실행해 확인 (`run-job.sh … collector-igdb`)
+5. 1 ~ 4 사이에 빠진 회차가 있으면 그 구간만 PC zip 으로 `replay.py --since <SNAPSHOT_AT>` (환경이 직접 받은 뒤 구간은 넣지 않는다)
+
+**처음 띄울 때 · 옛 백업에서 띄울 때 (복구 절차와 같음)**
 1. `deploy/restore.sh --live <덤프 폴더>` — 덤프 시각까지 채운다
 2. 정제기 상태 파일을 `refiner-state` 볼륨에 넣는다 (**덤프와 같은 시각의 것**). 12/15 이후 백업은 1번이 폴더의 `refiner-state/` 로 자동으로 한다.
    그 전 백업(마이그레이션 `2026-12-07`)은 손으로 — `docs/workbook/한예찬/WORKBOOK-node0-배포.md` 8장
@@ -689,8 +700,7 @@ PC 수집기 (환경과 무관, 항상 켜 둠) ──zip──▶ replay.py ─
 | 2 | ~~정제기 상태 파일이 백업에 안 들어간다~~ **해결 (12/15)** | 덤프와 시각이 다른 상태 파일로 replay 하면 `price_history` 중복 | `backup` 이 `refiner-state` 볼륨(읽기 전용)을 `<날짜>/refiner-state/` 로 복사. Swarm 은 정제기를 backup 과 같은 data3 에 고정 (볼륨이 노드에 묶여서). `restore.sh --live` 가 되돌리고 정제기 재시작 |
 | 3 | ~~덤프 시각이 기록되지 않는다~~ **해결 (12/15)** | `--since` 를 틀리면 구간이 빠지거나 겹친다 | `<날짜>/SNAPSHOT_AT` (UTC) + `SHA256SUMS`. 상태 파일 → DB 순서로 떠서 상태가 조금 이르다 = 겹침은 있어도 빠짐은 없다. `restore.sh` 가 출력 |
 
-발표가 끝나 PC 를 끌 때 마이그레이션 계획 A 로 바꾼다: PC 수집 끄기 → 남은 zip replay → 운영할 환경의 수집기 일정 켜기
-(Compose 는 호스트 시간대 `Asia/Seoul` 확인 후 crontab 설치).
+발표가 끝나 PC 를 끌 때는 PC 수집기만 끄면 된다 (환경은 이미 직접 수집한다). Compose 는 호스트 시간대 `Asia/Seoul` 을 확인하고 crontab 을 설치한다 (node0 은 확인함).
 
 ## 9. 실행 계획
 

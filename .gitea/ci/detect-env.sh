@@ -11,6 +11,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${REGISTRY:?}"
 
+# Gitea 변수 칸에 붙여 넣으면 끝에 줄바꿈이 따라 들어올 수 있다 (12/16 SWARM_ZAP_TARGET → curl "Malformed input").
+# 주소 · 호스트 · 계정 이름에는 공백이 없으므로 공백 · 줄바꿈을 모두 지운다
+for v in ZAP_TARGET DEPLOY_HOST DEPLOY_USER SWARM_ZAP_TARGET SWARM_DEPLOY_HOST SWARM_DEPLOY_USER; do
+  x=${!v:-}; printf -v "$v" '%s' "${x//[[:space:]]/}"
+done
+
 # 살아 있는지만 본다. curl 이 없으면 러너에 이미 있는 python 이미지로 (내부 CA 의 https 도 응답만 보면 되므로 인증서 검증 안 함)
 probe() {
   local url=${1%/}/nginx-health

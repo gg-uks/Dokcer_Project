@@ -224,7 +224,7 @@ devops VM 은 swarm 밖이라 `backup` 서비스가 닿지 않는다 → **devop
 | Gitea | `app.ini` 의 `SECRET_KEY` · `INTERNAL_TOKEN` | `gitea-data` → `/data/gitea/conf/app.ini` | 불가 | **함** — 없으면 DB 안의 Actions Secrets 를 복호화 못 한다 |
 | Gitea | Actions 로그 · 아티팩트, runner 등록 정보 | `gitea-data`, `runner-data` | 가능 (runner 는 토큰으로 재등록) | 안 함 |
 | Harbor | **DB** (프로젝트 · robot 계정 · 사용자 · 보관/불변 정책 · 프록시 엔드포인트 · 스캔 결과) | `/data/harbor/database` (Postgres `registry`) | `setup-projects.sh` 로 일부만. robot 계정은 새로 만들면 **비밀번호가 바뀌어** Gitea Secrets · 노드 로그인까지 다 고쳐야 함 | **함** |
-| Harbor | `secretkey` · `harbor.yml` · 인증서 | `/data/harbor/secret`, `/opt/harbor/harbor.yml`, `/opt/harbor/cert/` | 불가 | **함** — DB 에 저장된 자격증명을 이 키로 암호화한다. **DB 만 백업하면 복구해도 못 쓴다** |
+| Harbor | `secretkey` · `harbor.yml` · 인증서 | `/data/harbor/secret`, `/opt/harbor/harbor/harbor.yml`, `/opt/harbor/cert/` | 불가 | **함** — DB 에 저장된 자격증명을 이 키로 암호화한다. **DB 만 백업하면 복구해도 못 쓴다** |
 | Harbor | 이미지 `gamenuri/*` | `/data/harbor/registry` | git sha 로 CI 재빌드 가능. 단 베이스 이미지 · 패키지가 그사이 바뀌어 **똑같은 이미지는 아님**, 시간도 듦 | **릴리스 태그만**(선택 아래 참고) |
 | Harbor | 프록시 캐시 `dockerhub/*` · `gcr/*` | `/data/harbor/registry` | 가능 (다시 받으면 됨) | 안 함 |
 | Harbor | Trivy DB · Redis · 로그 | `/data/harbor/trivy-adapter`, `redis` | 가능 | 안 함 |
@@ -235,7 +235,7 @@ devops VM 은 swarm 밖이라 `backup` 서비스가 닿지 않는다 → **devop
 |---|---|---|---|---|---|
 | Gitea 전체 | `docker exec -u git devops-gitea-1 gitea dump --type tar.gz` (저장소 + DB SQL + `app.ini` + 첨부를 한 파일로) | 전체 | 온라인 | 매일 01:50 | `/BACKUP/devops/daily/…/gitea-dump.tar.gz` |
 | Harbor DB | `docker exec harbor-db pg_dump -U postgres registry` | 전체 | 온라인 | 매일 01:55 | `…/harbor-db.sql.gz` |
-| Harbor 키 · 설정 | `tar` (`/data/harbor/secret` · `/opt/harbor/harbor.yml` · `/opt/harbor/cert`) | 전체 | 온라인 (파일이 거의 안 바뀜) | 매일 같이 (수 KB) | `…/harbor-config.tar.gz` — **비밀이 들어 있으므로 외부로는 암호화해서만** |
+| Harbor 키 · 설정 | `tar` (`/data/harbor/secret` · `/opt/harbor/harbor/harbor.yml` · `/opt/harbor/cert`) | 전체 | 온라인 (파일이 거의 안 바뀜) | 매일 같이 (수 KB) | `…/harbor-config.tar.gz` — **비밀이 들어 있으므로 외부로는 암호화해서만** |
 | Harbor 이미지 (선택) | 릴리스 태그(`<이미지>/X.Y.Z`) 와 **지금 배포 중인 sha** 만 `docker save` | 전체 | 온라인 | 릴리스할 때 · 주 1회 | `/BACKUP/devops/images/` — 강사 PC 시연 USB 묶음과 같은 파일 |
 | Harbor 이미지 (대안) | `/data/harbor/registry` 를 `rsync` | **증분** (blob 은 내용 주소라 한 번 쓰면 안 바뀜 → 새 blob 만 복사) | 온라인 (GC 실행 중에는 피함) | 주 1회 | 용량이 크면 이미지 선별 대신 |
 
@@ -407,7 +407,7 @@ systemctl list-timers gamenuri-backup-pull.timer
 | `gitea-dump.tar.gz` | Gitea 공식 덤프: 저장소 · 첨부 · `app.ini` · DB SQL | 저장소 + `SECRET_KEY`(없으면 Actions Secrets 를 못 푼다) |
 | `gitea-db.sql.gz` | `gitea-db` pg_dump | 이슈 · PR · 리뷰 · 보호 규칙 · Secrets. Postgres 로 바로 되살리기 쉬운 형식 |
 | `harbor-db.sql.gz` | `harbor-db` 의 `registry` pg_dump | 프로젝트 · robot 계정 · 보관/불변 정책. robot 비밀번호가 그대로여야 Gitea Secrets · 노드 로그인을 안 고친다 |
-| `keys.tar.gz` | `/data/harbor/secret` · `harbor.yml` · `/opt/harbor/cert` · `/opt/gitea/certs` · Gitea compose | Harbor 는 DB 안 자격증명을 `secretkey` 로 암호화한다 → **키 없이 DB 만 있으면 못 쓴다**. 비밀이라 밖(USB)으로는 암호화해서만 |
+| `keys.tar.gz` | `/data/harbor/secret` · `/opt/harbor/harbor/harbor.yml` · Harbor compose · `/opt/harbor/cert` · `/opt/gitea/certs` · Gitea compose | Harbor 는 DB 안 자격증명을 `secretkey` 로 암호화한다 → **키 없이 DB 만 있으면 못 쓴다**. 비밀이라 밖(USB)으로는 암호화해서만 |
 | 안 넣음 | Harbor 이미지(`/data/harbor/registry`) · 프록시 캐시 · Trivy DB · Actions 로그 | 다시 빌드 · 다시 받기 가능. 릴리스 이미지는 4.5 "선택" |
 
 - **실패를 알 수 있게**: 4개 파일 모두 `gzip -t`, Harbor 덤프에 `project` 테이블이 있는지, `/data/harbor/secret` 이 있는지 확인 → 아니면 service 실패.

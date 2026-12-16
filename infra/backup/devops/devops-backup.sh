@@ -36,7 +36,8 @@ docker exec "$HARBOR_DB" pg_dump -U postgres registry | gzip > "$(tmp harbor-db)
 mv "$(tmp harbor-db)" "$DIR/harbor-db.sql.gz"
 
 # 3) 키 · 설정 (있는 것만)
-KEY_PATHS=${KEY_PATHS:-/data/harbor/secret /opt/harbor/harbor.yml /opt/harbor/cert /opt/gitea/certs /opt/gitea/docker-compose.yml /opt/gitea/compose.yml}
+# harbor.yml · Harbor 가 만든 compose 는 설치 폴더 /opt/harbor/harbor/ 에 있다 (12/16 확인, /opt/harbor/harbor.yml 아님)
+KEY_PATHS=${KEY_PATHS:-/data/harbor/secret /opt/harbor/harbor/harbor.yml /opt/harbor/harbor/docker-compose.yml /opt/harbor/cert /opt/gitea/certs /opt/gitea/docker-compose.yml /opt/gitea/compose.yml}
 keys=()
 for p in $KEY_PATHS; do
   if [[ -e $p ]]; then keys+=("$p"); fi

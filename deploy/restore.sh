@@ -70,6 +70,9 @@ t=$SECONDS
 gzip -dc "$MDUMP" | mdb "$MDB"
 echo "   완료 ($((SECONDS - t))초)"
 
+# Mongo 를 --drop 으로 갈아엎는 동안 Monstache 가 따라 지우면 ES 인덱스가 기본 매핑으로 다시 생긴다
+[[ $LIVE == 1 ]] && { echo "   monstache 끔 (3단계에서 다시 켠다. 중간에 실패하면 꺼진 채다)"; monstache off; }
+
 step "2. MongoDB → $MGO"
 t=$SECONDS
 ns=(--nsInclude 'gamenuri_raw.*' --drop)
@@ -95,8 +98,9 @@ elif [[ $LIVE == 1 ]]; then
 fi
 
 if [[ $LIVE == 1 ]]; then
-  step "3. Elasticsearch 다시 채우기 (Monstache 재시작 → MongoDB 전체를 다시 읽는다)"
-  restart_svc monstache
+  step "3. Elasticsearch 다시 채우기 (인덱스 확인 → Monstache 켜기 → MongoDB 전체를 다시 읽는다)"
+  ensure_es_indices
+  monstache on
   echo "   reviews 46만 건 기준 수 분. 확인: docs/runbooks/backup-restore.md 4장"
 fi
 

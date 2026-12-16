@@ -14,6 +14,7 @@ socket-proxy 가 GET /events 를 허용한다 (읽기 전용). 이 compose 프�
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 
@@ -25,6 +26,10 @@ GRACE_SEC = 1.0  # die 뒤 이 시간 안에 start 가 오면 재시작으로 �
 HANDLED_SEC = (
     1800  # 이 시간 안에 이벤트로 알린 서비스는 Prometheus 경보(ServiceDownSingle)를 다시 안 보냄
 )
+
+# 정해진 때만 돌고 끝나는 작업 (compose run --rm · swarm 0→1→0). 끝나서 멈추는 게 정상이라
+# die 를 '멈춤'으로 알리지 않는다. 실패 · 미실행은 JobMissed · RawTopicNoData 경보가 맡는다
+JOB_RX = r"^(collector|backup$|connect-apply$|backend-alerts$)"
 
 stopping: dict[str, float] = {}  # 서비스 → 종료 신호를 받은 시각 (아직 안 멈춤)
 down: dict[
@@ -67,7 +72,9 @@ def parse(line: str, project: str) -> tuple[str, str, dict] | None:
     if attrs.get("com.docker.compose.project") != project:
         return None
     svc = attrs.get("com.docker.compose.service", "")
-    return (kind, svc, attrs) if svc else None
+    if not svc or re.search(JOB_RX, svc):
+        return None
+    return kind, svc, attrs
 
 
 async def _call(kind: str, svc: str, info: dict) -> None:

@@ -80,7 +80,7 @@ NODE_RX = {
     "backup": r"^backup$",
 }
 # 정해진 때만 돌고 끝나는 작업 — 꺼져 있어도 '멈춤(장애)' 이 아니라 '대기'
-JOB_RX = r"^(collector|backup$|connect-apply$|backend-alerts$)"
+JOB_RX = docker_events.JOB_RX
 # Prometheus 가 직접 긁는 것 → job 이름
 MON_JOBS = {
     "prometheus": "prometheus",
@@ -225,8 +225,11 @@ def _ct_queries() -> dict[str, str]:
 
 
 def _short(svc: str) -> str:
-    """gamenuri_user-svc → user-svc, gamenuri-dev-api-1 → api."""
-    s = re.sub(r"^gamenuri[_-](dev-)?", "", svc)
+    """gamenuri_user-svc → user-svc, gamenuri-dev-api-1 → api,
+    gamenuri-compose-refiner-1 → refiner, gamenuri-compose-collector-igdb-run-db13a6ffd3bf
+    → collector-igdb (compose run 으로 띄운 작업 컨테이너)."""
+    s = re.sub(r"^gamenuri[_-](dev-|compose-)?", "", svc)
+    s = re.sub(r"-run-[0-9a-f]{6,}$", "", s)
     return re.sub(r"[-.]\d+$", "", s)
 
 

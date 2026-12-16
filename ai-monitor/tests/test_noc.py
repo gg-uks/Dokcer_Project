@@ -199,3 +199,37 @@ def test_writes_only_from_internal_network():
     )
     assert not main._internal("192.168.56.1")  # 관리자 PC: 화면은 보되 POST 는 거절
     assert main._internal("testclient")
+
+
+def test_short_names_for_compose_and_run_containers() -> None:
+    assert noc._short("gamenuri-compose-refiner-1") == "refiner"
+    assert noc._short("gamenuri-compose-kafka-connect-1") == "kafka-connect"
+    assert noc._short("gamenuri-compose-collector-igdb-run-db13a6ffd3bf") == "collector-igdb"
+    assert noc._short("gamenuri-dev-api-1") == "api"
+    assert noc._short("gamenuri_user-svc") == "user-svc"
+
+
+def test_compose_run_job_container_is_waiting_not_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_000_000.0
+    monkeypatch.setattr(noc.time, "time", lambda: now)
+    run = "gamenuri-compose-collector-steam-players-run-6ff0fd230423"
+    data = {
+        "seen": {run: now - 60, "gamenuri-compose-refiner-1": now - 300},
+        "running": {},
+        "cpu": {},
+        "mem": {},
+        "limit": {},
+        "uptime": {},
+        "expected": {},
+    }
+    queries = noc._ct_queries()
+
+    async def instant(_client, query: str) -> list[dict]:  # noqa: ANN001
+        key = next(k for k, q in queries.items() if q == query)
+        return [{"metric": {"svc": s}, "value": [0, str(v)]} for s, v in data[key].items()]
+
+    monkeypatch.setattr(prom, "instant", instant)
+    cts = {c["name"]: c for c in asyncio.run(noc.containers())}
+    assert cts["collector-steam-players"]["status"] == noc.NA
+    assert cts["collector-steam-players"]["note"] == "대기 (1분 전 실행)"
+    assert cts["refiner"]["status"] == CRIT  # 작업이 아닌 서비스는 그대로 멈춤

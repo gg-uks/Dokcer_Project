@@ -58,6 +58,9 @@ class MonitorSettings(Settings):
     # Single: DOCKER_HOST=tcp://socket-proxy:2375 (render.py). ACTION_MODE=compose 일 때만 켜진다
     docker_host: str = ""
     docker_events: bool = True
+    # Swarm: manager 의 task 상태를 1초마다 물어 컨테이너 멈춤을 바로 안다 (swarm_events.py).
+    # 읽기 전용 프록시(manager) DOCKER_HOST=tcp://socket-proxy:2375 + SWARM_EVENTS=true (render.py)
+    swarm_events: bool = False
     # warning 경보는 이 시간(분) 넘게 계속될 때만 Slack 으로 (critical 은 바로, 0 이면 바로).
     # 관제 화면 · 장애 기록은 기다리지 않고 바로 반영한다
     slack_hold_warning_min: int = 10

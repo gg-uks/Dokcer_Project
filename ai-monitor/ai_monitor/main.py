@@ -40,6 +40,7 @@ from ai_monitor import (
     report,
     slack,
     slack_ui,
+    swarm_events,
     watch,
 )
 from ai_monitor.config import get_settings
@@ -48,6 +49,8 @@ log = logging.getLogger("ai_monitor")
 KST = timezone(timedelta(hours=9))
 _last_ai: dict[str, float] = {}  # fingerprint → 마지막 AI 호출 시각
 _stats = {"alerts": 0, "ai_calls": 0, "ai_fail": 0, "slack_fail": 0}
+# 멈춤을 Docker 이벤트 · task 상태로 이미 바로 알렸으면 이 경보는 Slack 에 또 안 보낸다
+DOWN_ALERTS = ("ServiceDownSingle", "ServiceReplicasMissing")
 
 
 def alert_text(a: dict) -> str:
@@ -195,7 +198,7 @@ async def handle_resolved(group: list[dict]) -> None:
     for a in group:
         fp = a.get("fingerprint", "")
         svc = a.get("labels", {}).get("service", "")
-        if fp in _unsent or (name == "ServiceDownSingle" and docker_events.handled(svc)):
+        if fp in _unsent or (name in DOWN_ALERTS and docker_events.handled(svc)):
             _unsent.discard(fp)
             incidents.close(f"alert:{fp}", f"[해결됨] {name} (Slack 에 보내기 전 복구)")
         else:
@@ -335,7 +338,7 @@ async def handle_group(group: list[dict]) -> None:
     lb = a.get("labels", {})
     name = lb.get("alertname", "")
     # Docker 이벤트가 이미 바로 알린 컨테이너 멈춤이면 Prometheus 경보는 Slack 에 다시 안 보낸다
-    if name == "ServiceDownSingle" and all(
+    if name in DOWN_ALERTS and all(
         docker_events.handled(g.get("labels", {}).get("service", "")) for g in group
     ):
         return
@@ -476,6 +479,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(ops_guard.watchdog_loop()),  # Prometheus · Alertmanager 감시
         asyncio.create_task(noc.refresh_loop()),  # 관제상황판을 보는 동안 1초마다 미리 만듦
         asyncio.create_task(docker_events.loop()),  # 컨테이너 멈춤을 Docker 이벤트로 바로
+        asyncio.create_task(swarm_events.loop()),  # Swarm: manager 의 task 상태를 1초마다 보고 바로
     ]
     docker_events.on("down", on_container_down)
     docker_events.on("up", on_container_up)
@@ -677,7 +681,7 @@ async def health() -> dict:
 
 @app.get("/metrics", response_class=PlainTextResponse)
 async def metrics() -> str:
-    stats = {**_stats, **actions.stats, **watch.stats, **docker_events.stats}
+    stats = {**_stats, **actions.stats, **watch.stats, **docker_events.stats, **swarm_events.stats}
     out = "".join(f"ai_monitor_{k}_total {v}\n" for k, v in stats.items())
     # 상태 게이지 — 관제 현황판 배너가 경보 규칙(for:)을 기다리지 않고 바로 바뀐다
     out += f"ai_monitor_watch_level {watch.level['value']}\n"

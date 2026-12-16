@@ -178,7 +178,9 @@ jobs:
               # 설치는 uv 로 (pip 은 캐시가 있어도 매번 압축을 풀고 의존성을 계산해 설치만 약 20초 걸렸다).
               pip install -q uv
               uv pip install -q ruff
-              ruff check . && ruff format --check .
+              # 두 줄로 나눈다: set -e 는 A && B 의 A 가 실패해도 멈추지 않는다 (12/16 까지 오류 45건이 통과했다)
+              ruff check .
+              ruff format --check .
               reqs=""; for d in $dirs; do reqs="$reqs -r $d/requirements.txt"; done
               uv pip install -q pytest -r deploy/targets/requirements.txt -e shared $reqs
               # 배포 도구 시험(deploy/targets)은 항상, 서비스 시험은 바뀐 것만. all(sel="") 은 pyproject 의 testpaths 전부

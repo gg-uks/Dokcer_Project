@@ -1,22 +1,24 @@
-"""docker-stack.yml → Prometheus 기록 규칙: 서비스별 '떠 있어야 하는 개수' · 작업 실행 주기 · Kafka 브로커 수.
+"""docker-stack.yml → Prometheus 기록 규칙: 서비스별 '떠 있어야 하는 개수' · 작업 실행 주기 ·
+Kafka 브로커 수.
 
     python3 deploy/config/prometheus/gen_replicas.py   # docker-stack.yml 을 바꾸면 다시 실행
 
 ServiceReplicasMissing 경보가 이 값과 cAdvisor 가 본 실행 중 컨테이너 수를 비교한다.
 빼는 것: 노드마다 1개(global) · swarm-cronjob 이 돌리는 1회성 작업(replicas 0) ·
 render.py 가 배포 때 지우는 서비스(swarm-cronjob — 예약은 호스트 크론탭이 대신한다).
-작업(replicas 0 + swarm.cronjob.schedule)은 '실행 간격의 최댓값(초)'을 따로 남긴다 → JobMissed 경보 · 관제상황판.
+작업(replicas 0 + swarm.cronjob.schedule)은 '실행 간격의 최댓값(초)'을 따로 남긴다
+→ JobMissed 경보 · 관제상황판.
 """
 
 import itertools
-
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]  # deploy/
 OUT = Path(__file__).parent / "rules" / "replicas.rules.yml"
-# deploy/targets/render.py 가 스택에서 지우는 서비스 — 안 뜨는 게 정상이라 '모자람' 경보 기준에서 뺀다
+# deploy/targets/render.py 가 스택에서 지우는 서비스 — 안 뜨는 게 정상이라 '모자람' 경보 기준에서
+# 뺀다
 NOT_DEPLOYED = {"swarm-cronjob"}
 
 
@@ -54,9 +56,7 @@ def interval_seconds(cron: str) -> int:
         raise ValueError(f"일 · 월 지정은 지원 안 함: {cron}")
     mins, hours = _field(m, 0, 59), _field(h, 0, 23)
     days = {d % 7 for d in _field(dow, 0, 7)}
-    times = sorted(
-        d * 1440 + hh * 60 + mm for d, hh, mm in itertools.product(days, hours, mins)
-    )
+    times = sorted(d * 1440 + hh * 60 + mm for d, hh, mm in itertools.product(days, hours, mins))
     gaps = [b - a for a, b in itertools.pairwise(times)] + [times[0] + 7 * 1440 - times[-1]]
     return max(gaps) * 60
 

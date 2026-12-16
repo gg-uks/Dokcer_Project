@@ -15,13 +15,17 @@ class NetworkPolicyTest(unittest.TestCase):
                 services = spec["services"]
                 self.assertNotIn("swarm-cronjob", services)
                 self.assertIn("backup", jobs)
-                self.assertEqual(len(spec["networks"]), 7)  # 6개 + sock-net (조치 · 멈춤 감지용 읽기 전용 프록시 망)
+                self.assertEqual(
+                    len(spec["networks"]), 7
+                )  # 6개 + sock-net (조치 · 멈춤 감지용 읽기 전용 프록시 망)
                 self.assertTrue(spec["networks"]["db-net"]["internal"])
                 self.assertNotIn("db-net", services["frontend"]["networks"])
                 self.assertNotIn("ports", services["mariadb-pr"])
                 self.assertNotIn("ports", services["event-svc"])
                 self.assertIn("egress-net", services["ai-monitor"]["networks"])
-                self.assertIn("db-net", services["ai-monitor"]["networks"])  # 가격 이상값 점검 → mariadb-re
+                self.assertIn(
+                    "db-net", services["ai-monitor"]["networks"]
+                )  # 가격 이상값 점검 → mariadb-re
                 self.assertIn("loki", services)
                 self.assertIn("alloy_config", spec["configs"])
                 # DB · 입구 모니터링 (07 데이터베이스)
@@ -38,8 +42,14 @@ class NetworkPolicyTest(unittest.TestCase):
                     self.assertEqual(services["ai-monitor"]["ports"][0]["published"], 8001)
                     self.assertEqual(services["ai-monitor"]["ports"][0]["mode"], "host")
                 vip = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
-                own = [c["labels"]["name"] for c in vip["static_configs"] if c["labels"]["own"] == "true"]
-                self.assertEqual(own, ["Single 입구 VIP .244" if mode == "compose" else "Swarm 입구 VIP .244"])
+                own = [
+                    c["labels"]["name"]
+                    for c in vip["static_configs"]
+                    if c["labels"]["own"] == "true"
+                ]
+                self.assertEqual(
+                    own, ["Single 입구 VIP .244" if mode == "compose" else "Swarm 입구 VIP .244"]
+                )
                 if mode == "compose":
                     self.assertNotIn("deploy", services["frontend"])
                     self.assertIn("frontend2", services)
@@ -122,9 +132,10 @@ class ImageTagTest(unittest.TestCase):
         )
 
 
-
 class Node0ExporterTest(unittest.TestCase):
-    """node0 node_exporter 는 egress-net 게이트웨이에만 연다 — Prometheus 대상이 그 주소와 같아야 한다."""
+    """node0 node_exporter 는 egress-net 게이트웨이에만 연다.
+
+    Prometheus 대상이 그 주소와 같아야 한다."""
 
     def test_compose_node_target_is_egress_gateway(self):
         spec, prom, _ = render("compose")
@@ -136,7 +147,9 @@ class Node0ExporterTest(unittest.TestCase):
 
 
 class SingleEntryProbeTest(unittest.TestCase):
-    """Single(node0) 은 HAProxy 가 node0 안에 있다 — 입구 감시는 node0 만, Swarm 게이트웨이는 보지 않는다."""
+    """Single(node0) 은 HAProxy 가 node0 안에 있다.
+
+    입구 감시는 node0 만, Swarm 게이트웨이는 보지 않는다."""
 
     def test_compose_https_probe_is_node0_haproxy(self):
         _, prom, _ = render("compose")
@@ -147,7 +160,9 @@ class SingleEntryProbeTest(unittest.TestCase):
     def test_swarm_https_probe_is_app1_haproxy(self):
         _, prom, _ = render("swarm")
         job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-https")
-        self.assertEqual([t for c in job["static_configs"] for t in c["targets"]], ["https://192.168.0.244/"])
+        self.assertEqual(
+            [t for c in job["static_configs"] for t in c["targets"]], ["https://192.168.0.244/"]
+        )
 
     def test_swarm_nodes_have_no_missing_vm(self):
         _, prom, _ = render("swarm")
@@ -186,7 +201,10 @@ class OwnVipOnlyTest(unittest.TestCase):
     """VIP 탐침은 자기 환경 것만 — 꺼진 다른 환경 VIP 를 매번 두드려 오류 로그가 쌓이지 않게."""
 
     def test_each_mode_probes_only_its_vip(self):
-        for mode, ip in (("compose", "192.168.0.244"), ("swarm", "192.168.0.244")):  # swarm 입구 = app1 HAProxy
+        for mode, ip in (
+            ("compose", "192.168.0.244"),
+            ("swarm", "192.168.0.244"),
+        ):  # swarm 입구 = app1 HAProxy
             _, prom, _ = render(mode)
             job = next(j for j in prom["scrape_configs"] if j["job_name"] == "blackbox-vip")
             targets = [t for c in job["static_configs"] for t in c["targets"]]
@@ -194,11 +212,15 @@ class OwnVipOnlyTest(unittest.TestCase):
 
 
 class SingleServiceDownRuleTest(unittest.TestCase):
-    """ServiceDownSingle 이 빼는 서비스 = Swarm 에만 있는 서비스. 다르면 Single 에서 잘못된 경보가 울린다."""
+    """ServiceDownSingle 이 빼는 서비스 = Swarm 에만 있는 서비스.
+
+    다르면 Single 에서 잘못된 경보가 울린다."""
 
     def test_excludes_exactly_swarm_only_services(self):
         import pathlib
+
         import yaml
+
         deploy = pathlib.Path(__file__).resolve().parents[1]
         stack = set(yaml.safe_load((deploy / "docker-stack.yml").read_text())["services"])
         single = set(render("compose")[0]["services"])
@@ -221,7 +243,9 @@ class SingleActionProxyTest(unittest.TestCase):
         self.assertEqual(aim["environment"]["ACTION_MODE"], "compose")
         post = [c for c in proxy["command"] if c.startswith("-allowPOST=")]
         self.assertEqual(len(post), 1)
-        self.assertTrue(post[0].endswith("/(restart|start)$$"))  # 재시작 · 꺼진 것 시작만 ($$ = 파일 안의 $ 하나)
+        self.assertTrue(
+            post[0].endswith("/(restart|start)$$")
+        )  # 재시작 · 꺼진 것 시작만 ($$ = 파일 안의 $ 하나)
         get = [c for c in proxy["command"] if c.startswith("-allowGET=")][0]
         self.assertIn("events", get)  # 컨테이너 멈춤 바로 감지 (읽기 전용)
         self.assertNotIn("create", get + post[0])
@@ -231,7 +255,9 @@ class SingleActionProxyTest(unittest.TestCase):
     def test_compose_python_images_use_init(self):
         services = render("compose")[0]["services"]
         for name in ("refiner", "ai-monitor", "price-svc"):
-            self.assertTrue(services[name].get("init"), name)  # 종료 신호가 PID 1 에서 무시되지 않게
+            self.assertTrue(
+                services[name].get("init"), name
+            )  # 종료 신호가 PID 1 에서 무시되지 않게
         self.assertNotIn("init", services["mariadb-pr"])  # 외부 이미지는 그대로
 
     def test_swarm_proxy_is_read_only_on_manager(self):

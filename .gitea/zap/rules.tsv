@@ -1,0 +1,13 @@
+# ZAP baseline 규칙 — 규칙 번호<TAB>처리<TAB>(이름). 처리: IGNORE · INFO · WARN · FAIL
+# 여기 없는 규칙은 WARN(보고만). FAIL 로 둔 규칙이 걸리면 zap job 이 실패한다.
+# 처음에는 비워 두고(보고만) 첫 결과를 본 뒤 고친 항목부터 FAIL 로 올린다 — docs/runbooks/zap.md
+# 규칙 번호 목록: https://www.zaproxy.org/docs/alerts/
+# 줄은 반드시 탭으로 구분한다. 예:
+#   10021	FAIL	(X-Content-Type-Options Header Missing)
+#   10020	FAIL	(Missing Anti-clickjacking Header)
+#   10038	WARN	(Content Security Policy (CSP) Header Not Set)
+10020	FAIL	(Missing Anti-clickjacking Header)
+10021	FAIL	(X-Content-Type-Options Header Missing)
+10038	FAIL	(Content Security Policy (CSP) Header Not Set)
+10063	FAIL	(Permissions Policy Header Not Set)
+# 90004 (COEP/COOP/CORP) 는 WARN 그대로: COEP 는 IGDB 표지 이미지 때문에 안 넣는다 (deploy/config/nginx/default.conf)

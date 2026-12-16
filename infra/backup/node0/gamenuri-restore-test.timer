@@ -1,0 +1,10 @@
+# 매주 일 01:40 KST — 01:30 백업 직후, devops 가 02:00 에 당겨 가기 전. 놓치면 켜질 때 한 번(Persistent)
+[Unit]
+Description=game-nuri 자동 복구 시험 — 매주 일 01:40 KST
+
+[Timer]
+OnCalendar=Sun *-*-* 01:40:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

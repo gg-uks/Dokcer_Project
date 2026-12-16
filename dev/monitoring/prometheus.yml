@@ -1,0 +1,66 @@
+# 개발용 Prometheus — 운영 deploy/config/prometheus/prometheus.yml 과 같은 job 이름 · 같은 경보 규칙
+# 다른 점: 대상 수가 적다 (노드는 VM 1대, Kafka · DB exporter 없음 → 그 규칙은 조용히 비어 있음)
+global:
+  scrape_interval: 5s                          # 개발은 5초 (운영 15s) — 화면 · 경보가 바로 바뀌게
+  evaluation_interval: 2s                      # 경보 조건을 2초마다 → 관제 현황판(pending 포함)이 바로
+  external_labels: { cluster: gamenuri-dev }
+
+rule_files: [/etc/prometheus/rules/*.yml]      # deploy/config/prometheus/rules 를 그대로 마운트
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+
+  - job_name: backend                          # 도메인 서비스 5개 (기본은 api 1개가 5개 이름을 다 받음)
+    scrape_interval: 1s                        # 백엔드 생존(up)을 1초마다 — 꺼지면 화면에 바로
+                                               # env: dev → BackendDegraded(정상 2개 미만) 제외 (개발은 1개씩)
+    static_configs:
+      - { targets: ["user-svc:8000"], labels: { service: user, env: dev } }
+      - { targets: ["game-svc:8000"], labels: { service: game, env: dev } }
+      - { targets: ["price-svc:8000"], labels: { service: price, env: dev } }
+      - { targets: ["review-svc:8000"], labels: { service: review, env: dev } }
+      - { targets: ["event-svc:8000"], labels: { service: event, env: dev } }
+
+  - job_name: node                             # 운영과 같은 job 이름 · role 라벨 (경보 규칙이 씀)
+    static_configs:
+      - { targets: ["host.docker.internal:9101"], labels: { instance: dev-vm, role: swarm } }
+
+  - job_name: cadvisor                         # env: dev → 서비스 복제 수 경보 제외 (같은 VM 의 시험 스택 컨테이너도 보여서)
+    static_configs: [{ targets: ["cadvisor:8080"], labels: { env: dev } }]
+
+  # ── 07 데이터베이스 (운영과 같은 job 이름) ──
+  - job_name: mariadb
+    static_configs: [{ targets: ["mysqld-exporter:9104"], labels: { env: dev } }]
+
+  - job_name: valkey
+    static_configs: [{ targets: ["valkey-exporter:9121"], labels: { env: dev } }]
+
+  - job_name: pushgateway                       # 백업 결과 (dev 는 demo.sh backup-ok · backup-fail 로 흉내)
+    honor_labels: true
+    static_configs: [{ targets: ["pushgateway:9091"], labels: { env: dev } }]
+
+  # MongoDB · ES 는 그 프로필(pipeline · search · reviews)을 켤 때만 exporter 가 뜬다 → DNS 로 있을 때만 수집
+  - job_name: mongodb
+    dns_sd_configs: [{ names: ["mongodb-exporter"], type: A, port: 9216 }]
+    relabel_configs: [{ target_label: env, replacement: dev }]
+
+  - job_name: elasticsearch
+    dns_sd_configs: [{ names: ["elasticsearch-exporter"], type: A, port: 9114 }]
+    relabel_configs: [{ target_label: env, replacement: dev }]
+
+  - job_name: ai-monitor                       # 1초 — 자동 점검 상태(ai_monitor_watch_level)가 배너에 바로
+    scrape_interval: 1s
+    static_configs: [{ targets: ["ai-monitor:8000"] }]
+
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"] }]
+
+  - job_name: loki
+    static_configs: [{ targets: ["loki:3100"] }]
+
+  - job_name: alloy
+    static_configs: [{ targets: ["alloy:12345"] }]

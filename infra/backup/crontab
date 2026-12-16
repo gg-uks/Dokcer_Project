@@ -1,0 +1,2 @@
+# crontab -e 에 추가 (OS 시간대 Asia/Seoul 기준 KST 03:00)
+0 3 * * * /opt/game-nuri/infra/backup/backup.sh >> /var/log/game-nuri-backup.log 2>&1

@@ -1,0 +1,26 @@
+# node0: devops 백업(Gitea · Harbor) 당겨 오기 — pull-node0.sh 를 그대로 쓰고 받는 곳만 바꾼다.
+#   설치는 infra/backup/README.md 4.7. 스크립트는 /usr/local/bin/gamenuri-backup-pull
+[Unit]
+Description=game-nuri devops 백업 당겨 오기 (devops 밖 사본)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=gamenuri-backup
+Group=gamenuri-backup
+Environment=BACKUP_SRC=backup-pull@devops:/
+Environment=BACKUP_DEST=/srv/backup/devops
+# devops 는 2일만 두므로 다시 받을 일이 없다 → 일 7 + 일요일 것 28일 (GFS 일 · 주)
+Environment=KEEP_DAILY=7
+Environment=KEEP_WEEKLY=28
+Environment=BWLIMIT=20m
+ExecStart=/usr/local/bin/gamenuri-backup-pull
+IOSchedulingClass=idle
+Nice=19
+TimeoutStartSec=1h
+ProtectSystem=strict
+ReadWritePaths=/srv/backup/devops
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

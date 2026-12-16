@@ -1,0 +1,11 @@
+# dashboards/*.json 을 Grafana 시작 시 불러온다 (대시보드 = 코드).
+# 화면에서 고친 내용은 저장해도 다음 시작 때 JSON 으로 되돌아간다 → build_dashboards.py 를 고친다.
+apiVersion: 1
+providers:
+  - name: gamenuri
+    folder: 겜누리
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options: { path: /etc/grafana/dashboards }

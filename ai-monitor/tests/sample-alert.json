@@ -1,0 +1,4 @@
+{"alerts": [{"status": "firing", "fingerprint": "test1",
+  "labels": {"alertname": "KafkaConnectTaskFailed", "severity": "critical", "connector": "jdbc-sink-games"},
+  "annotations": {"summary": "Connect jdbc-sink-games 작업 실패", "description": "DB 에 들어가지 않는다"},
+  "startsAt": "2026-12-07T09:00:00Z"}]}

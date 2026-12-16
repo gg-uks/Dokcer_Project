@@ -1,0 +1,59 @@
+# 경보 흐름: Prometheus → Alertmanager → ai-monitor(지표 + AI 해석) → Slack
+#           ai-monitor 자체 장애(route=direct) 만 Slack 으로 직접 보낸다.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ai-monitor
+  group_by: [alertname, severity]
+  group_wait: 10s                              # 새 경보는 10초만 모아서 바로 보낸다
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [alertname="Watchdog"]         # 늘 울리는 경보 = 감시 시스템 심장 박동 → ai-monitor /heartbeat
+      receiver: heartbeat                        #  (끊기면 ai-monitor 가 Slack 에 직접: Prometheus · Alertmanager 가 죽음)
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+    - matchers: [route="direct"]
+      receiver: slack-direct
+      repeat_interval: 1h
+
+inhibit_rules:                                 # 노드가 죽으면 그 노드 위 서비스 경보는 묶어서 줄인다
+  - source_matchers: [alertname="NodeDown"]
+    target_matchers: [severity="warning"]
+    equal: [instance]
+  # 원인 경보가 울리면 그 때문에 따라오는 경보는 보내지 않는다 (Slack 에 원인만)
+  - source_matchers: [alertname="EntryDown"]
+    target_matchers: [alertname=~"FrontDown|ApiRouteDown|BackendDegraded|BackendSlow|WebHigh5xx|SLO.+"]
+  - source_matchers: [alertname="BackendServiceDown"]
+    target_matchers: [alertname=~"ApiRouteDown|BackendDegraded|BackendSlow|BackendHigh5xx|SLO.+"]
+  - source_matchers: [alertname="MariaDBDown"]
+    target_matchers: [alertname=~"MariaDBReplication.+|MariaDBConnectionsHigh"]
+  - source_matchers: [alertname="MongoDBDown"]
+    target_matchers: [alertname=~"MongoReplicaSetUnhealthy|MonstacheSyncGap"]
+  - source_matchers: [alertname="ElasticsearchDown"]
+    target_matchers: [alertname=~"ElasticsearchClusterRed|ElasticsearchHeapHigh|ElasticsearchDiskHigh|MonstacheSyncGap"]
+  - source_matchers: [alertname="KafkaBrokerDown"]
+    target_matchers: [alertname=~"KafkaUnderReplicatedPartitions|KafkaWritesBlocked"]
+  - source_matchers: [alertname="ServiceDownSingle"]   # 컨테이너가 없으면 그 수집 대상 다운은 당연
+    target_matchers: [alertname="TargetDown"]
+  - source_matchers: [alertname="FrontDown"]          # 프론트가 죽으면 그 뒤 /api 실패는 당연
+    target_matchers: [alertname="ApiRouteDown"]
+
+receivers:
+  - name: heartbeat
+    webhook_configs:
+      - url: http://ai-monitor:8000/heartbeat
+        send_resolved: false
+  - name: ai-monitor
+    webhook_configs:
+      - url: http://ai-monitor:8000/alerts
+        send_resolved: true
+        max_alerts: 20
+  - name: slack-direct
+    slack_configs:
+      - api_url_file: /run/secrets/slack_webhook
+        send_resolved: true
+        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+        text: '{{ range .Alerts }}• {{ .Annotations.summary }}{{ "\n" }}{{ end }}'

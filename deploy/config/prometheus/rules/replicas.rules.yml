@@ -1,0 +1,201 @@
+# 자동 생성 — 직접 고치지 말 것: python3 deploy/config/prometheus/gen_replicas.py
+# docker-stack.yml 의 서비스별 replicas (global · 1회성 작업 제외)
+groups:
+- name: replicas-expected
+  rules:
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: ai-monitor
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: alertmanager
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: blackbox-exporter
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: connect-exporter
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: elasticsearch
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: elasticsearch-exporter
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: es-users-sync
+  - record: gamenuri:service_replicas_expected
+    expr: vector(2)
+    labels:
+      service: event-svc
+  - record: gamenuri:service_replicas_expected
+    expr: vector(2)
+    labels:
+      service: frontend
+  - record: gamenuri:service_replicas_expected
+    expr: vector(2)
+    labels:
+      service: game-svc
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka-connect
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka-exporter
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka1
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka2
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka3
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka4
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kafka5
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: kibana
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: loki
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mariadb-pr
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mariadb-re
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mongo-se1
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mongo-se2
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mongodb-exporter
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mongodb-pr
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: monstache
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mysqld-exporter-pr
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: mysqld-exporter-re
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: portainer
+  - record: gamenuri:service_replicas_expected
+    expr: vector(2)
+    labels:
+      service: price-svc
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: prometheus
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: pushgateway
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: refiner
+  - record: gamenuri:service_replicas_expected
+    expr: vector(2)
+    labels:
+      service: review-svc
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: swarm-cronjob
+  - record: gamenuri:service_replicas_expected
+    expr: vector(2)
+    labels:
+      service: user-svc
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: valkey
+  - record: gamenuri:service_replicas_expected
+    expr: vector(1)
+    labels:
+      service: valkey-exporter
+- name: jobs-expected
+  rules:
+  - record: gamenuri:job_interval_seconds
+    expr: vector(3600)
+    labels:
+      service: backend-alerts
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: backup
+  - record: gamenuri:job_interval_seconds
+    expr: vector(21600)
+    labels:
+      service: collector-danawa
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-igdb
+  - record: gamenuri:job_interval_seconds
+    expr: vector(604800)
+    labels:
+      service: collector-itad-history
+  - record: gamenuri:job_interval_seconds
+    expr: vector(21600)
+    labels:
+      service: collector-itad-price
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-steam-details
+  - record: gamenuri:job_interval_seconds
+    expr: vector(3600)
+    labels:
+      service: collector-steam-players
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-steam-review-summary
+  - record: gamenuri:job_interval_seconds
+    expr: vector(86400)
+    labels:
+      service: collector-steam-reviews
+  - record: gamenuri:kafka_brokers_expected
+    expr: vector(3)

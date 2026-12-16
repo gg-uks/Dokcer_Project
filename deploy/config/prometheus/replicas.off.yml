@@ -1,0 +1,2 @@
+# 로컬(PC 1대) 테스트 스택용 — 복제 수 경보를 끈다 (make-local.py 가 replicas 를 1 로 줄이고 일부 서비스를 뺀다)
+groups: []

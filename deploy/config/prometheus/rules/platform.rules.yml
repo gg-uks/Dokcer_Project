@@ -1,0 +1,459 @@
+# 플랫폼(노드 · 서비스 · DB · API · 백업 · AI 모니터) 경보. severity: critical → 즉시 / warning → 지켜보기
+groups:
+  - name: platform
+    rules:
+      - alert: NodeDown
+        expr: up{job="node"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} 노드 응답 없음"
+          description: "VM 이 꺼졌거나 네트워크가 끊겼다. swarm 노드면 docker node ls 로 상태 확인. manager 2대가 같이 죽으면 클러스터 관리 불가"
+
+      - alert: NodeMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} 남은 메모리 10% 미만"
+          description: "docker stats 로 많이 쓰는 컨테이너 확인. ES · Kafka 힙 설정과 deploy.resources.limits 비교"
+
+      - alert: ContainerOOMKilled
+        expr: increase(container_oom_events_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.container_label_com_docker_swarm_service_name }} 메모리 한도 초과로 재시작"
+          description: "stack 의 resources.limits.memory 를 늘리거나 힙 크기를 줄인다"
+
+      - alert: BackendServiceDown            # 도메인 서비스 하나가 통째로 죽음 → 그 화면만 안 나온다
+        expr: |
+          (sum by (service) (up{job="backend"}) == 0)
+          or absent(up{job="backend", service="user"})
+          or absent(up{job="backend", service="game"})
+          or absent(up{job="backend", service="price"})
+          or absent(up{job="backend", service="review"})
+          or absent(up{job="backend", service="event"})
+        for: 30s                              # 수집 15초 × 2번 연속 0 이면 (1m → 30s: 바로 보이게)
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }}-svc 정상 task 0개"
+          description: "docker service ps gamenuri_{{ $labels.service }}-svc --no-trunc. 다른 도메인 API 는 계속 동작한다 (장애 격리)"
+
+      - alert: BackendDegraded
+        # 서비스당 1개인 환경은 빼고 본다: env="dev"(개발 VM) · env="single"(node0, render.py 가 붙임). Swarm 대상엔 env 라벨이 없다
+        # (전부 다운은 BackendServiceDown 이 env 조건 없이 잡는다)
+        expr: sum by (service) (up{job="backend", env!~"dev|single"}) < 2
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}-svc 정상 task {{ $value }}개 (정상 2개)"
+          description: "1개만 남아도 서비스는 계속되지만 무중단 배포가 안 된다"
+
+      - alert: BackendHigh5xx
+        expr: |
+          sum by (service) (rate(http_requests_total{job="backend", status=~"5.."}[5m]))
+            / sum by (service) (rate(http_requests_total{job="backend"}[5m])) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }}-svc 5xx 비율 {{ $value | humanizePercentage }}"
+          description: "DB · ES · Valkey 연결 확인 (/api/health). 배포 직후면 docker service rollback gamenuri_{{ $labels.service }}-svc"
+
+      - alert: BackendSlow
+        expr: histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket{job="backend"}[5m]))) > 1.5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}-svc p95 응답 {{ $value | humanizeDuration }}"
+          description: "느린 handler 는 Prometheus 에서 handler 별 p95(histogram_quantile) 로 찾는다. spec-check(AI) 는 원래 느릴 수 있다"
+
+      - alert: MariaDBDown
+        expr: mysql_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "MariaDB {{ $labels.instance }} 응답 없음"
+          description: "Primary 면 쓰기 불가, Replica 면 읽기가 Primary 로 넘어간다 (*-svc 설정)"
+
+      - alert: MariaDBReplicationBroken
+        expr: mysql_slave_status_slave_io_running == 0 or mysql_slave_status_slave_sql_running == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "MariaDB 복제 중단 ({{ $labels.instance }})"
+          description: "mariadb-re 에서 SHOW REPLICA STATUS\\G 의 Last_Error 확인"
+
+      - alert: MariaDBReplicationLag
+        expr: mysql_slave_status_seconds_behind_master > 60
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "MariaDB Replica 지연 {{ $value }}초"
+
+      - alert: MongoReplicaSetUnhealthy
+        expr: count(mongodb_rs_members_health == 1) < 3
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "MongoDB rs0 정상 멤버 {{ $value }}대 (정상 3대)"
+          description: "2대 이상이면 쓰기는 계속된다. mongosh 로 rs.status() 확인"
+
+      - alert: AlertmanagerToAiMonitorFailing
+        # 실패 '비율'로 본다 — ai-monitor 를 재시작하는 몇 초 동안의 실패(심장 박동이 30초~1분마다 가서
+        # 거의 늘 몇 건 생김)로는 울리지 않고, 절반 넘게 실패가 5분 계속될 때만 (= 정말 못 받음)
+        expr: |
+          sum(rate(alertmanager_notifications_failed_total{integration="webhook"}[5m]))
+            / sum(rate(alertmanager_notifications_total{integration="webhook"}[5m])) > 0.5
+        for: 5m
+        labels: {severity: critical, route: direct}
+        annotations:
+          summary: "Alertmanager → ai-monitor 전달 실패"
+          description: "ai-monitor 가 죽었거나 응답하지 않는다. 이 경보는 Slack 으로 직접 간다"
+
+      - alert: AiMonitorDown
+        expr: up{job="ai-monitor"} == 0
+        for: 2m
+        labels: {severity: critical, route: direct}
+        annotations:
+          summary: "ai-monitor 응답 없음 — 경보가 AI 해석 없이 Slack 으로 직접 전달됨"
+          description: "docker service ps gamenuri_ai-monitor --no-trunc"
+
+      - alert: AiMonitorAiFailing
+        expr: increase(ai_monitor_ai_fail_total[1h]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: "AI 해석 실패가 1시간에 {{ $value | printf \"%.0f\" }}번"
+          description: "Gemini 키 · 모델 이름 · 무료 한도 확인. 경보 자체는 지표만 붙여서 계속 전달된다"
+
+  # 데이터베이스 · 백업 · 노드 디스크 (07 데이터베이스 대시보드와 같은 지표)
+  - name: databases
+    rules:
+      - alert: MongoDBDown
+        expr: mongodb_up == 0
+        for: 1m
+        labels: {severity: critical, service: mongodb}
+        annotations:
+          summary: "MongoDB 응답 없음 (exporter {{ $labels.instance }})"
+          description: "원본 JSON · 리뷰 저장이 멈춘다 (Kafka Connect 가 다시 시도). mongosh 로 rs.status() 확인"
+
+      - alert: MariaDBConnectionsHigh
+        expr: mysql_global_status_threads_connected / mysql_global_variables_max_connections > 0.8
+        for: 5m
+        labels: {severity: warning, service: mariadb}
+        annotations:
+          summary: "MariaDB {{ $labels.instance }} 연결 수가 최대의 {{ $value | humanizePercentage }}"
+          description: "SHOW PROCESSLIST 로 오래 걸린 연결 확인. *-svc 의 연결 풀 크기 × task 수 합이 max_connections 를 넘지 않는지"
+
+      - alert: ElasticsearchDown
+        expr: elasticsearch_cluster_health_up == 0
+        for: 1m
+        labels: {severity: critical, service: elasticsearch}
+        annotations:
+          summary: "Elasticsearch 응답 없음 — 게임 검색 · 리뷰 키워드가 안 된다"
+          description: "docker service logs gamenuri_elasticsearch. 힙 부족(OOM)이나 디스크 95%(읽기 전용) 확인"
+
+      - alert: ElasticsearchClusterRed
+        expr: elasticsearch_cluster_health_status{color="red"} == 1
+        for: 1m
+        labels: {severity: critical, service: elasticsearch}
+        annotations:
+          summary: "Elasticsearch 클러스터 red — 일부 인덱스를 읽을 수 없다"
+          description: "GET _cluster/allocation/explain 으로 할당 안 된 샤드 원인 확인"
+
+      - alert: ElasticsearchHeapHigh
+        expr: elasticsearch_jvm_memory_used_bytes{area="heap"} / elasticsearch_jvm_memory_max_bytes{area="heap"} > 0.9
+        for: 5m
+        labels: {severity: warning, service: elasticsearch}
+        annotations:
+          summary: "Elasticsearch 힙 {{ $value | humanizePercentage }}"
+          description: "GC 가 잦아 검색이 느려진다. ES_JAVA_OPTS(-Xmx) 와 노드 메모리 확인"
+
+      - alert: ElasticsearchDiskHigh
+        expr: 1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes > 0.85
+        for: 5m
+        labels: {severity: warning, service: elasticsearch}
+        annotations:
+          summary: "Elasticsearch 디스크 {{ $value | humanizePercentage }} — 95% 에서 색인이 막힌다"
+          description: "오래된 인덱스 정리 · 디스크 확장. 막힌 뒤에는 index.blocks.read_only_allow_delete 해제 필요"
+
+      - alert: ValkeyDown
+        expr: redis_up == 0
+        for: 30s
+        labels: {severity: critical, service: valkey}
+        annotations:
+          summary: "Valkey(캐시 · 세션) 응답 없음 — 로그인 유지 · 캐시가 안 된다"
+          description: "docker service logs gamenuri_valkey. 백엔드는 DB 로 바로 가서 느려진다"
+
+      - alert: ValkeyMemoryHigh
+        expr: redis_memory_used_bytes / (redis_memory_max_bytes > 0) > 0.9
+        for: 10m
+        labels: {severity: warning, service: valkey}
+        annotations:
+          summary: "Valkey 메모리 {{ $value | humanizePercentage }} — 오래된 키부터 지워진다"
+          description: "allkeys-lru 라 멈추진 않지만 캐시 적중률이 떨어진다. --maxmemory 검토"
+
+      - alert: BackupFailed
+        expr: gamenuri_backup_last_run_success == 0
+        labels: {severity: critical, service: backup}
+        annotations:
+          summary: "백업 실패 — 마지막 실행이 성공하지 못함"
+          description: "docker service logs gamenuri_backup. NFS(.backup-store 표식) · DB 계정 · SSL 확인"
+
+      - alert: BackupStale
+        expr: time() - gamenuri_backup_last_success_timestamp_seconds > 26 * 3600
+        labels: {severity: critical, service: backup}
+        annotations:
+          summary: "백업이 {{ $value | humanizeDuration }} 동안 성공하지 않음 (매일 03시)"
+          description: "swarm-cronjob 이 backup 을 실행했는지: docker service ps gamenuri_backup"
+
+      - alert: BackupNeverReported         # 운영에서 백업 결과가 한 번도 안 들어옴 (cron 이 아예 안 돎)
+        expr: absent(gamenuri_backup_last_run_timestamp_seconds) and on() (count(up{job="pushgateway", env!="dev"} == 1) > 0)
+        for: 26h
+        labels: {severity: warning, service: backup}
+        annotations:
+          summary: "백업 결과가 26시간 넘게 한 번도 들어오지 않음"
+          description: "backup 서비스 · swarm-cronjob 라벨 · Pushgateway 연결(PUSHGATEWAY_URL) 확인"
+
+      - alert: NodeDiskLow
+        expr: 1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"} > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} {{ $labels.mountpoint }} 디스크 {{ $value | humanizePercentage }}"
+          description: "docker system df 로 이미지 · 빌드 캐시 확인. DB 노드면 로그 · 백업 보관 기간 검토"
+
+      - alert: NodeDiskCritical
+        expr: 1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"} > 0.95
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} {{ $labels.mountpoint }} 디스크 {{ $value | humanizePercentage }} — 곧 가득 참"
+          description: "DB · Kafka 가 쓰기를 멈출 수 있다. 지금 정리 (Slack 의 '디스크 정리' 조치 · docker system prune)"
+
+      - alert: NodeCpuHigh
+        expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} CPU {{ $value | humanizePercentage }} (10분 넘게)"
+          description: "03 노드 · 컨테이너 대시보드에서 CPU 를 많이 쓰는 컨테이너 확인"
+
+  # 입구(HAProxy · HTTPS) · 인증서 · 수집 · Monstache 동기화 · 서비스 복제 수
+  - name: coverage
+    rules:
+      - alert: EntryDown
+        expr: probe_success{job="blackbox-https"} == 0
+        for: 1m
+        labels: {severity: critical, service: haproxy}
+        annotations:
+          summary: "사용자 입구 {{ $labels.instance }} 응답 없음 (HTTPS)"
+          description: "게이트웨이 HAProxy · 인증서 · 뒤쪽 frontend 확인. 안에서는 멀쩡해도 사용자는 못 들어온다"
+
+      - alert: FrontDown
+        expr: probe_success{job="blackbox-front"} == 0
+        for: 1m
+        labels: {severity: warning, service: frontend}
+        annotations:
+          summary: "프론트 nginx {{ $labels.instance }} 응답 없음"
+          description: "frontend 컨테이너 · nginx 확인. 한 대만 죽으면 HAProxy 가 다른 쪽으로 보내지만 여유가 없다"
+
+      - alert: ApiRouteDown
+        expr: probe_success{job="blackbox-router"} == 0
+        for: 1m
+        labels: {severity: warning, service: frontend}
+        annotations:
+          summary: "프론트 {{ $labels.instance }} 가 /api 를 백엔드로 못 넘김"
+          description: "nginx 는 살아 있는데 /api 전달이 안 된다. nginx /api/ 설정 · 백엔드(BackendServiceDown) 확인"
+
+      - alert: EntryVipDown
+        # 사용자가 실제로 들어오는 VIP (keepalived). own="true" = 이 환경(Swarm .243 · Single .244)의 입구
+        expr: probe_success{job="blackbox-vip", own="true"} == 0
+        for: 1m
+        labels: {severity: critical, service: haproxy}
+        annotations:
+          summary: "입구 VIP {{ $labels.name }} 응답 없음 (HTTPS)"
+          description: "gw 두 대는 살아 있어도 VIP 가 안 넘어갔을 수 있다: 두 gw 에서 ip -br a (VIP 가 어디 있나) · keepalived 로그"
+
+      - alert: DevopsServiceDown
+        expr: probe_success{job="blackbox-devops"} == 0
+        for: 5m
+        labels: {severity: warning, service: devops}
+        annotations:
+          summary: "CI/CD 서버 {{ $labels.name }} 응답 없음"
+          description: "devops VM(192.168.0.240)의 Gitea · Harbor. 서비스는 그대로 돌지만 배포 · 이미지 pull 이 안 된다"
+
+      - alert: CertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-https"} - time()) / 86400 < 14
+        for: 10m
+        labels: {severity: warning, service: haproxy}
+        annotations:
+          summary: "HTTPS 인증서가 {{ $value | printf \"%.0f\" }}일 뒤 만료"
+          description: "게이트웨이의 /etc/haproxy/certs/gamenuri.store.pem 갱신 (certbot renew 후 pem 합치고 HAProxy reload)"
+
+      - alert: CertExpiringCritical
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-https"} - time()) / 86400 < 3
+        labels: {severity: critical, service: haproxy}
+        annotations:
+          summary: "HTTPS 인증서가 {{ $value | printf \"%.1f\" }}일 뒤 만료 — 지금 갱신"
+
+      # raw.console(다나와)은 뺐다 (2026-12-16): 사내 IP 에서 다나와가 robots.txt 를 HTTP 403 으로 막아
+      #   collector-danawa 가 시작도 못 한다 → 경보가 풀릴 수 없어 계속 노랗게 남았다. 막힘이 풀리면 이 조건을 지운다.
+      #   다나와는 PC 임시 수집기에서만 모은다 (docs/decisions.md 12/15). 다른 raw.* 는 그대로 본다.
+      - alert: RawTopicNoData                # 수집기가 조용히 멈춤 (매일 이상 도는 수집기)
+        expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"raw\\..+", topic!="raw.price_history", topic!="raw.console"}[26h])) == 0
+        for: 30m
+        labels: {severity: warning, service: collector}
+        annotations:
+          summary: "{{ $labels.topic }} 에 26시간 동안 새 데이터 없음"
+          description: "그 토픽을 채우는 collector-* 의 실행 기록 확인: docker service ps gamenuri_collector-… · API 키 만료 · 차단"
+
+      - alert: RawTopicNoDataWeekly          # 주 1회 수집 (가격 이력)
+        expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic="raw.price_history"}[8d])) == 0
+        for: 1h
+        labels: {severity: warning, service: collector}
+        annotations:
+          summary: "raw.price_history 에 8일 동안 새 데이터 없음 (일요일 02시 수집)"
+
+      - alert: MonstacheSyncGap              # MongoDB 게임 수와 ES 검색 문서 수가 벌어짐
+        expr: |
+          max(mongodb_collstats_storageStats_count{database="gamenuri_raw", collection="games"})
+            - max(elasticsearch_indices_docs_primary{index="games"}) > 100
+        for: 15m
+        labels: {severity: warning, service: monstache}
+        annotations:
+          summary: "검색(ES)이 MongoDB 보다 게임 {{ $value }}개 적음 — Monstache 동기화 밀림"
+          description: "docker service logs gamenuri_monstache. 재시작하면 direct-read 로 전체를 다시 맞춘다"
+
+      - alert: ServiceReplicasMissing        # 떠 있어야 할 개수보다 적다 (docker-stack.yml 의 replicas)
+        expr: |
+          (
+            gamenuri:service_replicas_expected
+            - on (service)
+            (
+              count by (service) (label_replace(
+                time() - container_last_seen{container_label_com_docker_swarm_service_name=~"gamenuri_.+", env!="dev"} < 60,
+                "service", "$1", "container_label_com_docker_swarm_service_name", "gamenuri_(.+)"))
+              or gamenuri:service_replicas_expected * 0
+            )
+          ) > 0
+          and on () (count(time() - container_last_seen{container_label_com_docker_swarm_service_name!="", env!="dev"} < 60) > 0)
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }} 실행 중 컨테이너가 {{ $value }}개 모자람"
+          description: "docker service ps gamenuri_{{ $labels.service }} --no-trunc (노드 자원 · placement 제약 · 이미지 pull 실패)"
+
+      - alert: ServiceDownSingle             # Single(node0 compose): 서비스 컨테이너가 하나도 안 떠 있다
+        # cAdvisor 는 compose 라벨을 안 남겨서 컨테이너 이름(gamenuri-compose-<서비스>-1)에서 서비스를 뽑는다.
+        # Swarm 에만 있는 서비스는 뺀다 (test_render.py 가 목록이 맞는지 확인). Swarm 은 위 ServiceReplicasMissing.
+        expr: |
+          (
+            gamenuri:service_replicas_expected{service!~"portainer-agent|swarm-cronjob"} > 0
+            unless on (service)
+            count by (service) (label_replace(
+              time() - container_last_seen{name=~"gamenuri-compose-.+"} < 20,
+              "service", "$1", "name", "gamenuri-compose-(.+)-[0-9]+"))
+          )
+          and on () (count(time() - container_last_seen{name=~"gamenuri-compose-.+"} < 20) > 0)
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} 컨테이너가 떠 있지 않음 (Single)"
+          description: "node0: docker ps -a --filter name=gamenuri-compose-{{ $labels.service }} · docker logs 로 종료 이유 확인"
+
+      - alert: TargetDown                    # 지표 수집 대상(exporter · 탐침 · cAdvisor)이 응답 없음
+        # 따로 경보가 있는 것(node · backend · ai-monitor · kafka)은 뺀다. 수집기가 죽으면 그 DB 경보도 못 울린다
+        expr: up{job!~"node|backend|ai-monitor|kafka"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "수집 대상 {{ $labels.job }} ({{ $labels.instance }}) 응답 없음"
+          description: "이 대상이 주던 지표 · 경보가 멈춘다. 해당 exporter 컨테이너 상태와 로그 확인"
+
+  # 감시 시스템 자체 감시 — 늘 울린다. Alertmanager 가 1분마다 ai-monitor /heartbeat 로 보내고,
+  # 끊기면(Prometheus · Alertmanager 가 죽음) ai-monitor 가 Slack 에 직접 알린다. 관제 화면 집계에서는 뺀다.
+  # 정해진 때만 도는 작업(수집기 8 · backend-alerts · backup): 예정 간격의 1.5배 + 15분이 지나도 안 돌았으면
+  # 실행 간격은 replicas.rules.yml 의 gamenuri:job_interval_seconds (gen_replicas.py 가 cron 에서 계산)
+  - name: jobs
+    interval: 1m
+    rules:
+      - record: gamenuri:job_last_seen_timestamp
+        expr: >-
+          max by (service) (
+            label_replace(last_over_time(container_last_seen{name=~".*(collector-|backup|backend-alerts|connect-apply).*"}[8d]),
+              "service", "$1", "name", "(?:gamenuri-[a-z]+-)?(collector-[a-z-]+?|backup|backend-alerts|connect-apply)(?:-run-[0-9a-f]+|-[0-9]+)?")
+            or
+            label_replace(last_over_time(container_last_seen{container_label_com_docker_swarm_service_name=~"gamenuri_(collector-.+|backup|backend-alerts|connect-apply)"}[8d]),
+              "service", "$1", "container_label_com_docker_swarm_service_name", "gamenuri_(.+)")
+          )
+
+      - alert: JobMissed
+        expr: (time() - gamenuri:job_last_seen_timestamp) > on (service) (gamenuri:job_interval_seconds * 1.5 + 900)
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "정해진 작업 {{ $labels.service }} 이 예정 시각에 안 돌았다 ({{ $value | humanizeDuration }} 전이 마지막)"
+          description: "실행 담당 호스트의 cron (run-job.sh) · docker service ps gamenuri_{{ $labels.service }} 확인"
+
+  - name: meta
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels: {severity: none}
+        annotations:
+          summary: "감시 시스템 심장 박동 (늘 울림 — 정상)"
+
+  # SLO — 사용자 기준 서비스 수준 (08 서비스 수준 대시보드)
+  #   가용성: 백엔드 요청의 99.5% 가 5xx 가 아니다 (오류 예산 0.5%)
+  #   지연:   백엔드 요청의 95% 가 1초 안에 끝난다 (예산 5%)
+  #   경보는 '예산을 얼마나 빨리 태우나'(소진율)로 — 짧은 창 · 긴 창이 둘 다 넘을 때만 (Google SRE 방식)
+  - name: slo
+    rules:
+      - record: slo:requests:rate5m
+        expr: sum(rate(http_requests_total{job="backend", handler!~"/metrics|/api/health"}[5m]))
+      - record: slo:errors:ratio_rate5m
+        expr: sum(rate(http_requests_total{job="backend", status=~"5..", handler!~"/metrics|/api/health"}[5m])) / slo:requests:rate5m
+      - record: slo:errors:ratio_rate30m
+        expr: sum(rate(http_requests_total{job="backend", status=~"5..", handler!~"/metrics|/api/health"}[30m])) / sum(rate(http_requests_total{job="backend", handler!~"/metrics|/api/health"}[30m]))
+      - record: slo:errors:ratio_rate1h
+        expr: sum(rate(http_requests_total{job="backend", status=~"5..", handler!~"/metrics|/api/health"}[1h])) / sum(rate(http_requests_total{job="backend", handler!~"/metrics|/api/health"}[1h]))
+      - record: slo:errors:ratio_rate6h
+        expr: sum(rate(http_requests_total{job="backend", status=~"5..", handler!~"/metrics|/api/health"}[6h])) / sum(rate(http_requests_total{job="backend", handler!~"/metrics|/api/health"}[6h]))
+      - record: slo:slow:ratio_rate5m
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{job="backend", le=~"1|1\\.0", handler!~"/metrics|/api/health"}[5m])) / sum(rate(http_request_duration_seconds_count{job="backend", handler!~"/metrics|/api/health"}[5m]))
+      - record: slo:slow:ratio_rate30m
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{job="backend", le=~"1|1\\.0", handler!~"/metrics|/api/health"}[30m])) / sum(rate(http_request_duration_seconds_count{job="backend", handler!~"/metrics|/api/health"}[30m]))
+      - record: slo:slow:ratio_rate1h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{job="backend", le=~"1|1\\.0", handler!~"/metrics|/api/health"}[1h])) / sum(rate(http_request_duration_seconds_count{job="backend", handler!~"/metrics|/api/health"}[1h]))
+      - record: slo:slow:ratio_rate6h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{job="backend", le=~"1|1\\.0", handler!~"/metrics|/api/health"}[6h])) / sum(rate(http_request_duration_seconds_count{job="backend", handler!~"/metrics|/api/health"}[6h]))
+
+      - alert: SLOAvailabilityBurnFast       # 이 속도면 30일 예산을 이틀 만에 다 쓴다 → 바로 대응
+        expr: slo:errors:ratio_rate1h > 14.4 * 0.005 and slo:errors:ratio_rate5m > 14.4 * 0.005
+        for: 2m
+        labels: {severity: critical, service: backend}
+        annotations:
+          summary: "사용자 요청 오류율 {{ $value | humanizePercentage }} — 오류 예산을 14배 빠르게 소진 중"
+          description: "08 서비스 수준 → 어느 서비스인지, 03 · 05 에서 원인. 최근 배포(세로선)부터 의심"
+
+      - alert: SLOAvailabilityBurnSlow       # 이 속도면 5일 만에 다 쓴다 → 근무 시간에 대응
+        expr: slo:errors:ratio_rate6h > 6 * 0.005 and slo:errors:ratio_rate30m > 6 * 0.005
+        for: 15m
+        labels: {severity: warning, service: backend}
+        annotations:
+          summary: "사용자 요청 오류율 {{ $value | humanizePercentage }} (6시간) — 오류 예산을 6배 빠르게 소진 중"
+
+      - alert: SLOLatencyBurnFast
+        expr: slo:slow:ratio_rate1h > 14.4 * 0.05 and slo:slow:ratio_rate5m > 14.4 * 0.05
+        for: 2m
+        labels: {severity: critical, service: backend}
+        annotations:
+          summary: "1초 넘는 요청 {{ $value | humanizePercentage }} — 지연 예산을 14배 빠르게 소진 중"
+          description: "DB 연결 수 · Valkey 적중률(07) · CPU(03) 확인"
+
+      - alert: SLOLatencyBurnSlow
+        expr: slo:slow:ratio_rate6h > 6 * 0.05 and slo:slow:ratio_rate30m > 6 * 0.05
+        for: 15m
+        labels: {severity: warning, service: backend}
+        annotations:
+          summary: "1초 넘는 요청 {{ $value | humanizePercentage }} (6시간) — 지연 예산을 6배 빠르게 소진 중"

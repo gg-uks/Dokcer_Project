@@ -1,0 +1,168 @@
+# 겜누리 릴리스 — Git 태그 <이미지>/<X.Y.Z> 를 push 하면 그 이미지 하나만 승격 · Trivy · Harbor push → 자동 배포(deploy job)
+#   승격(2026-12-15~): main 머지 때 ci.yml 이 만들어 Trivy 를 통과시킨 sha-<7자> 를 다시 빌드하지 않고 X.Y.Z 태그만 붙인다.
+#   그 커밋의 sha- 이미지가 없으면(이미지가 안 바뀐 커밋 등) 예전처럼 이 커밋에서 빌드한다. → build-image.sh promote
+#   그래서 태그는 main 의 머지 커밋에 붙인다 (git pull 한 main 의 HEAD). PR 브랜치의 커밋에 붙이면 매번 새로 빌드된다.
+#   backend/1.0.0 → gamenuri/backend 에 1.0.0 · 1.0 · 1 · sha-<7자>  (번호는 사람이 Git 태그로 정한다. naming-convention 2장)
+#   이미지 이름: backend · collector · refiner · ai-monitor · frontend · kafka-connect · ops-tools · cadvisor · monstache
+#   (목록의 기준은 .gitea/ci/images.sh 의 image_spec. 첫 릴리스 1.0.0 = 26b4faa, 2026-12-15)
+# deploy.yml(지금 ci.yml) 의 on.push 에 tags 를 같이 두었더니 태그를 push 해도 실행이 만들어지지 않았다 (2026-12-13, backend/0.0.1 · 0.0.2).
+# 그래서 태그만 보는 워크플로를 따로 둔다. 검사(test)는 돌리지 않는다: 태그는 main 에서 이미 검사된 커밋에 붙인다.
+name: release
+on:
+  push:
+    tags: ['*/*']    # 모양 검사(<이미지>/X.Y.Z)는 아래 첫 단계에서 한다
+
+env:
+  REGISTRY: harbor.gamenuri.internal:8443
+
+jobs:
+  trivy-db:
+    # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (ci.yml · release.yml 이 같이 씀)
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy DB 받기 + 검증 (비어 있으면 중단)
+        run: bash .gitea/ci/trivy-db.sh
+
+  release:
+    needs: trivy-db
+    runs-on: self-hosted
+    # 빌드 · Trivy · push 는 ci.yml 의 main 빌드와 같은 .gitea/ci/build-image.sh 를 쓴다 (버전은 images.sh 한 곳).
+    env:
+      GIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 태그 해석 (<이미지>/<X.Y.Z> → 이미지 · 버전)
+        id: sel
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .gitea/ci/build-image.sh parse-tag
+      - name: Harbor 로그인
+        env:
+          HARBOR_USER: ${{ secrets.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: bash .gitea/ci/build-image.sh login
+      - name: 승격 (main 머지 때의 sha-<7자> → X.Y.Z · X.Y · X. 없으면 빌드)
+        id: p
+        env:
+          VERSION: ${{ steps.sel.outputs.version }}
+        run: bash .gitea/ci/build-image.sh promote ${{ steps.sel.outputs.image }}
+      - name: Trivy report (HIGH/CRITICAL including unfixed)
+        run: bash .gitea/ci/build-image.sh trivy-report ${{ steps.sel.outputs.image }}
+      - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · push 안 함)
+        run: bash .gitea/ci/build-image.sh trivy-gate ${{ steps.sel.outputs.image }}
+      - name: push
+        # X.Y.Z 는 Harbor 태그 불변 규칙이 덮어쓰기를 막는다 (이미 있으면 여기서 실패 = 버전을 올릴 것). X.Y · X 는 별칭이라 덮어써진다.
+        # 불변은 이미지 단위라 X.Y.Z 를 먼저 올린 뒤에는 같은 이미지의 sha- 를 다시 올릴 수 없다(412) → 승격 원본은 다시 올리지 않는다 (SHA_IN_REGISTRY)
+        env:
+          VERSION: ${{ steps.sel.outputs.version }}
+          SHA_IN_REGISTRY: ${{ steps.p.outputs.sha_in_registry }}
+        run: bash .gitea/ci/build-image.sh push ${{ steps.sel.outputs.image }}
+      - name: Slack 알림 (실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":x: *${TAG}* 릴리스 실패 — 승격 · Trivy · push 중 (배포하지 않음)"
+
+  target:
+    # 지금 켜져 있는 환경(node0 · Swarm)을 고른다 — 각 환경 frontend 의 /nginx-health 에 물어 응답하는 쪽 (.gitea/ci/detect-env.sh)
+    #   환경을 바꿔도 변수를 고칠 필요가 없다. Gitea 저장소 변수(설정 → Actions → 변수)는 처음에 한 번만 넣는다:
+    #     node0 : DEPLOY_HOST · DEPLOY_USER · ZAP_TARGET          Swarm : SWARM_DEPLOY_HOST · SWARM_DEPLOY_USER · SWARM_ZAP_TARGET
+    #   둘 다 응답하지 않으면 배포 · ZAP 을 건너뛴다 (Harbor 에 올리기까지만).
+    needs: release
+    runs-on: self-hosted
+    outputs:
+      env: ${{ steps.t.outputs.env }}
+      deploy_host: ${{ steps.t.outputs.deploy_host }}
+      deploy_user: ${{ steps.t.outputs.deploy_user }}
+      zap_target: ${{ steps.t.outputs.zap_target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 켜져 있는 환경 찾기
+        id: t
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          ZAP_TARGET: ${{ vars.ZAP_TARGET }}
+          SWARM_DEPLOY_HOST: ${{ vars.SWARM_DEPLOY_HOST }}
+          SWARM_DEPLOY_USER: ${{ vars.SWARM_DEPLOY_USER }}
+          SWARM_ZAP_TARGET: ${{ vars.SWARM_ZAP_TARGET }}
+        run: bash .gitea/ci/detect-env.sh
+      - name: Slack 알림 (켜진 환경 없음 · 감지 실패)
+        if: failure() || steps.t.outputs.env == 'none'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+          ENV: ${{ steps.t.outputs.env }}
+        run: |
+          if [ "$ENV" = none ]; then m=":package: *${TAG}* Harbor 에 올림 — 켜진 환경이 없어 배포 · ZAP 은 건너뜀"
+          else m=":x: *${TAG}* Harbor 에 올림, 배포 대상 감지 실패 (변수 확인) — 배포 안 함"; fi
+          bash .gitea/ci/slack-notify.sh "$m"
+
+  deploy:
+    # 릴리스한 이미지 하나를 켜져 있는 환경에 자동 배포한다 (실패하면 서버 스크립트가 이전 버전으로 되돌리고 빨간색).
+    #   compose 인지 swarm 인지는 서버의 /etc/game-nuri/auto-deploy.env 가 정한다. 서버 쪽 내용: deploy/targets/auto-deploy.sh
+    #   시크릿: DEPLOY_SSH_KEY (배포 전용 키 — 서버에서 그 스크립트만 실행하도록 강제 명령이 걸려 있다) · DEPLOY_KNOWN_HOSTS
+    #   설치 · 설정 순서: docs/runbooks/auto-deploy.md
+    needs: [release, target]
+    if: needs.target.outputs.env != 'none'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 태그 해석
+        id: sel
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .gitea/ci/build-image.sh parse-tag
+      - name: 배포 (${{ needs.target.outputs.env }} · ${{ needs.target.outputs.deploy_host }})
+        env:
+          DEPLOY_HOST: ${{ needs.target.outputs.deploy_host }}
+          DEPLOY_USER: ${{ needs.target.outputs.deploy_user }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          IMAGE: ${{ steps.sel.outputs.image }}
+          VERSION: ${{ steps.sel.outputs.version }}
+        run: bash .gitea/ci/remote-deploy.sh
+      - name: Slack 알림 (배포 실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+          ENV: ${{ needs.target.outputs.env }}
+          HOST: ${{ needs.target.outputs.deploy_host }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":x: *${TAG}* → ${ENV} (${HOST}) 배포 실패 — 서버 스크립트가 이전 버전으로 되돌렸는지 로그 확인"
+
+  zap:
+    # 자동 배포가 끝난 환경을 OWASP ZAP baseline 으로 검사한다 (공격 요청 없음). 매일 새벽 검사는 zap.yml. 읽는 법: docs/runbooks/zap.md
+    needs: [target, deploy]
+    if: needs.target.outputs.zap_target != ''
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZAP baseline (${{ needs.target.outputs.zap_target }})
+        id: z
+        env:
+          ZAP_TARGET: ${{ needs.target.outputs.zap_target }}
+        run: bash .gitea/ci/zap-baseline.sh
+      - name: 보고서 올리기 (Artifacts → zap-report)
+        if: always()
+        continue-on-error: true      # Gitea 1.22 는 upload-artifact v3 까지만 된다. 실패해도 검사 결과는 위 로그에 있다
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-report
+          path: zap-report/
+      - name: Slack 알림 (배포 완료 + ZAP 결과)
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+          ENV: ${{ needs.target.outputs.env }}
+          ZAP: ${{ steps.z.outcome }}
+          SUMMARY: ${{ steps.z.outputs.summary }}
+        run: |
+          if [ "$ZAP" = success ]; then m=":white_check_mark: *${TAG}* → ${ENV} 배포 완료 · ZAP ${SUMMARY:-요약 없음}"
+          else m=":warning: *${TAG}* → ${ENV} 배포 완료, *ZAP 검사 실패* (FAIL 규칙 또는 실행 오류) ${SUMMARY:+· $SUMMARY}"; fi
+          bash .gitea/ci/slack-notify.sh "$m"

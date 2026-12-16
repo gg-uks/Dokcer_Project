@@ -1,0 +1,18 @@
+# /etc/hosts 기준 목록 (docs/network.md 와 일치). 17대에 이미 적용돼 있음 — 덧붙이지 말고 비교용으로만 쓴다.
+10.0.1.1    proxy
+10.0.1.101  frontend1
+10.0.1.102  frontend2
+10.0.1.103  backend1
+10.0.1.104  backend2
+10.0.1.105  kafka1
+10.0.1.106  kafka2
+10.0.1.107  kafka3
+10.0.1.108  backup
+10.0.2.1    monitoring
+10.0.2.101  mariadb-pr
+10.0.2.102  mariadb-re
+10.0.2.103  elk
+10.0.2.104  mongodb-pr
+10.0.2.105  mongo-se1
+10.0.2.106  mongo-se2
+10.0.2.107  valkey

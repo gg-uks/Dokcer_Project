@@ -1,0 +1,337 @@
+# 겜누리 CI — Gitea Actions (devops VM 의 runner 에서 실행). 서버 배포는 하지 않는다 (릴리스 태그 → release.yml)
+#   2026-12-15 deploy.yml → ci.yml 로 이름 변경: 배포를 하지 않는데 이름이 deploy 라 헷갈렸다. 상태 검사 이름도 ci / … 로 바뀌었다
+#   (.github/workflows/ci.yml 은 GitHub 용 옛 파일이다. .gitea/workflows 가 있으면 Gitea 는 .github 를 읽지 않는다)
+#   PR        : 비밀 정보 검사(항상) + 바뀐 경로만 검사 — Python(ruff + 바뀐 서비스의 pytest) · frontend(npm build) ·
+#               쉘/YAML/JSON 문법 · 바뀐 이미지의 빌드(push 없이)
+#   main push : 검사 → Trivy DB 받기·검증 → **이 머지로 바뀐 이미지만** 빌드 → Trivy(CRITICAL 이면 중단) → Harbor push(:sha-<7자>)
+#               바뀐 이미지가 없으면(CI 설정 · 배포 설정만 바뀐 머지) 빌드하지 않는다 → 그 커밋의 sha- 태그는 없다
+#   매주 (schedule): 9개 전부 베이스 이미지를 새로 받아(--pull) 빌드 → Trivy. **push 하지 않는다** (릴리스된 커밋의 sha- 는 X.Y.Z 와 같은 이미지라 Harbor 가 덮어쓰기를 막는다 · 덮어쓰면 승격 원본도 바뀐다).
+#               새 취약점을 알리고, 러너의 베이스 캐시를 새로 해서 다음 머지 빌드가 패치된 베이스를 쓰게 한다
+#   태그 push : release.yml 이 맡는다 (<이미지>/<X.Y.Z> → main 때 만든 sha- 이미지를 다시 빌드하지 않고 X.Y.Z 로 승격 → 자동 배포)
+#   "빌드는 한 번, 릴리스는 승격" (2026-12-15, docs/decisions.md): 검사한 이미지 = 배포하는 이미지
+# Gitea 저장소 Secrets: HARBOR_USER (robot$gamenuri+ci) · HARBOR_PASSWORD  (배포용 DEPLOY_* 는 release.yml)
+name: ci
+on:
+  pull_request:
+  schedule:
+    - cron: '0 20 * * 0'       # 매주 월 05:00 KST — 9개 전부 --pull 빌드 + Trivy, push 안 함 (secret-history 03:00 · zap 04:30 다음)
+  push:
+    branches: [main]
+    # 아래 경로만 바뀐 머지는 main 에서 빌드하지 않는다 (이미지에 들어가지 않는 것들). PR 검사는 그대로 돈다.
+    # 일부러 뺀 것: analysis/ (game_list 가 이미지에 복사됨) · infra/ (es-users-sync 복사됨) · deploy/ · pyproject.toml ·
+    #             .dockerignore · .gitea/ (CI 자신). 새 COPY 경로가 생기면 여기에 있는지 확인할 것.
+    paths-ignore:
+      - 'docs/**'
+      - 'devops/**'        # Gitea · Harbor · 러너 설정 (수동 적용)
+      - 'dev/**'           # 개발 환경 compose
+      - 'scripts/**'       # 점검·부하 시험 스크립트
+      - '.github/**'       # CODEOWNERS · PR 템플릿 · GitHub 용 CI 사본
+      - '.claude/**'
+      - '.serena/**'
+      - '.vscode/**'
+      - '*.md'             # 루트의 README · CLAUDE.md (하위 폴더의 .md 는 해당하지 않는다)
+
+env:
+  REGISTRY: harbor.gamenuri.internal:8443
+
+jobs:
+  changes:
+    # PR 이 건드린 경로를 보고 어떤 검사를 돌릴지 정한다. main push 는 검사는 전부 돌고, 이미지는 바뀐 것만 만든다.
+    # schedule(매주) 은 전부 돈다 (이미지도 9개 전부).
+    # 판정이 실패하거나 알 수 없으면 전부 돈다 (놓치는 것보다 더 도는 편이 낫다).
+    #   python   : Python 검사 잡(test)을 돌릴지
+    #   tests    : pytest 로 돌릴 시험 폴더. all = 전부 · none = 시험은 건너뜀(ruff 만) · 그 외 = 공백으로 구분한 폴더 목록
+    #   frontend : frontend 빌드 검사를 돌릴지
+    #   syntax   : 쉘(.sh) · YAML · JSON 문법 검사를 돌릴지 (이 종류 파일이 하나라도 바뀌었을 때)
+    #   images   : 빌드할 이미지 이름 목록 (none = 안 함). 이벤트마다 기준이 다르다:
+    #              PR        — 빌드해 볼 이미지. 이미지 구성이 바뀌는 파일(Dockerfile · requirements · shared ·
+    #                          이미지에 COPY 되는 스크립트)만 본다. 코드만 바뀐 PR 은 시험이 맡으니 이미지는 안 만든다
+    #              main push — Harbor 에 올릴 이미지. 이미지에 들어가는 모든 파일(코드 포함)을 본다 (Dockerfile 의 COPY 와 맞출 것)
+    runs-on: self-hosted
+    outputs:
+      python: ${{ steps.f.outputs.python }}
+      tests: ${{ steps.f.outputs.tests }}
+      frontend: ${{ steps.f.outputs.frontend }}
+      syntax: ${{ steps.f.outputs.syntax }}
+      images: ${{ steps.f.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name != 'schedule'
+        with:
+          fetch-depth: 0
+      - id: f
+        name: 바뀐 경로 판정
+        run: |
+          # core.quotepath=false: 기본값이면 한글 경로가 따옴표 + 8진수 이스케이프로 나와서 아래 case 규칙에 하나도 안 맞는다
+          py=true; fe=true; sx=true; all=true; t=""
+          ALL_IMG="backend collector refiner ai-monitor frontend kafka-connect ops-tools cadvisor monstache"; im="$ALL_IMG"
+          add() { case " $t " in *" $1 "*) ;; *) t="$t $1" ;; esac; }
+          addi() { for n in "$@"; do case " $im " in *" $n "*) ;; *) im="$im $n" ;; esac; done; }
+          # 바뀐 파일 목록. 못 구하면(첫 push · 강제 push · schedule) mode 가 비어 전부 돈다
+          mode=""; files=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git -c core.quotepath=false diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null) && [ -n "$files" ] && mode=pr
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            case "$before" in
+              ""|0000000000000000000000000000000000000000) ;;
+              *) files=$(git -c core.quotepath=false diff --name-only "$before" "${{ github.sha }}" 2>/dev/null) && [ -n "$files" ] && mode=push ;;
+            esac
+          fi
+          if [ "$mode" = push ]; then
+              # main push: 검사는 전부 돌고(위 기본값), 이미지는 이 머지로 내용이 바뀌는 것만 만든다.
+              # 여기에 없는 파일(docs · .gitea/zap · deploy/config · deploy/targets …)만 바뀌면 im 이 비어 빌드하지 않는다.
+              # 새 COPY 경로를 Dockerfile 에 넣으면 여기에도 넣을 것 (놓치면 그 머지에서 sha- 가 안 생기고, 릴리스가 승격 대신 그 커밋에서 빌드한다).
+              im=""
+              while IFS= read -r f; do
+                case "$f" in
+                  .gitea/ci/images.sh|.gitea/ci/build-image.sh|.dockerignore) addi $ALL_IMG ;;   # 베이스 이미지 · 빌드 방법
+                  shared/*|analysis/game_list/*|deploy/docker/python-service.Dockerfile) addi backend collector refiner ai-monitor ;;
+                  deploy/docker/secrets-env.sh) addi backend collector refiner ai-monitor ops-tools ;;
+                  backend/*) addi backend ;;
+                  collector/*) addi collector ;;
+                  pipeline/connect/*) addi refiner ops-tools ;;                  # refiner 는 pipeline/ 통째로 복사
+                  pipeline/*) addi refiner ;;
+                  ai-monitor/*) addi ai-monitor ;;
+                  frontend/*|deploy/docker/frontend.Dockerfile) addi frontend ;;
+                  deploy/docker/kafka-connect.Dockerfile|deploy/docker/connect-entrypoint.sh) addi kafka-connect ;;
+                  deploy/docker/cadvisor.Dockerfile) addi cadvisor ;;
+                  deploy/docker/monstache.Dockerfile) addi monstache ;;
+                  deploy/docker/ops-tools.Dockerfile|deploy/docker/backup.sh|deploy/docker/connect-apply.sh|deploy/docker/connect-exporter.py|infra/elk/es-users-sync*) addi ops-tools ;;
+                esac
+              done < <(printf '%s\n' "$files")
+          elif [ "$mode" = pr ]; then
+              py=false; fe=false; sx=false; all=false; im=""
+              while IFS= read -r f; do
+                case "$f" in *.sh|*.yml|*.yaml|*.json) sx=true ;; esac       # 어디에 있든 문법 검사 대상
+                case "$f" in                                                  # 이미지 구성이 바뀌는 파일 (Dockerfile 의 COPY 와 맞출 것)
+                  .gitea/*) addi $ALL_IMG ;;
+                  shared/*|analysis/game_list/*|deploy/docker/python-service.Dockerfile) addi backend collector refiner ai-monitor ;;
+                  deploy/docker/secrets-env.sh) addi backend collector refiner ai-monitor ops-tools ;;
+                  backend/requirements.txt) addi backend ;;
+                  collector/requirements.txt) addi collector ;;
+                  pipeline/requirements.txt) addi refiner ;;
+                  ai-monitor/requirements.txt) addi ai-monitor ;;
+                  frontend/package.json|frontend/package-lock.json|deploy/docker/frontend.Dockerfile) addi frontend ;;
+                  deploy/docker/kafka-connect.Dockerfile|deploy/docker/connect-entrypoint.sh) addi kafka-connect ;;
+                  deploy/docker/cadvisor.Dockerfile) addi cadvisor ;;
+                  deploy/docker/monstache.Dockerfile) addi monstache ;;
+                  deploy/docker/ops-tools.Dockerfile|deploy/docker/backup.sh|deploy/docker/connect-apply.sh|deploy/docker/connect-exporter.py|pipeline/connect/*|infra/elk/es-users-sync*) addi ops-tools ;;
+                esac
+                case "$f" in
+                  .gitea/*) py=true; fe=true; sx=true; all=true ;;                        # CI 자신
+                  frontend/*) fe=true ;;
+                  # 모든 Python 서비스가 함께 쓰는 것: shared, 계약(시험이 erd.sql · 메시지 형식을 읽음), deploy(nginx 설정)
+                  shared/*|docs/contracts/*|deploy/*) py=true; all=true ;;
+                  backend/*) py=true; add backend/tests ;;
+                  collector/*) py=true; add collector/tests ;;
+                  pipeline/*|infra/kafka/*) py=true; add pipeline/tests ;;       # pipeline 시험이 infra/kafka/create-topics.sh 를 읽는다
+                  ai-monitor/*) py=true; add ai-monitor/tests ;;
+                  *.py) py=true ;;                                               # docs/ · scripts/ 등 어디든 .py 는 ruff 가 본다 (시험은 안 돈다)
+                  docs/*|devops/*|dev/*|scripts/*|.github/*|.claude/*|.serena/*|.vscode/*) ;;
+                  */*) py=true ;;                                                # analysis/ · 그 밖의 infra/ 등: 시험은 없고 ruff 만
+                  *.md) ;;                                                       # 루트의 README · CLAUDE.md
+                  *) py=true; all=true ;;                                        # 루트의 그 밖의 파일 (pyproject.toml 등)
+                esac
+              done < <(printf '%s\n' "$files")
+          fi
+          if [ "$all" = true ]; then tests=all
+          elif [ -n "$t" ]; then tests="${t# }"
+          else tests=none; fi
+          echo "python=$py" >> "$GITHUB_OUTPUT"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "frontend=$fe" >> "$GITHUB_OUTPUT"
+          echo "syntax=$sx" >> "$GITHUB_OUTPUT"
+          images="${im# }"; [ -n "$images" ] || images=none
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "검사 대상: python=$py tests=$tests frontend=$fe syntax=$sx images=$images"
+
+  test:
+    needs: changes
+    # 값이 비어 있어도(출력 전달 실패) 돈다: 'false' 로 명시된 때만 건너뛴다
+    if: needs.changes.outputs.python != 'false'
+    runs-on: self-hosted
+    env:
+      TESTS: ${{ needs.changes.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 검사 (ruff · unittest · pytest, python:3.12 컨테이너 안에서)
+        run: |
+          # pip·uv 내려받기 캐시를 러너 호스트 폴더에 둔다 (컨테이너는 --rm 이라 매번 PyPI 에서 새로 받았다).
+          # 첫 실행은 캐시를 채우는 중이라 그대로고, 그 뒤부터 빨라진다. 폴더는 실행 사용자 소유라 --user 와 맞는다.
+          PIP_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/gamenuri-ci-pip
+          mkdir -p "$PIP_CACHE"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_CACHE_DIR=/pip-cache -e UV_CACHE_DIR=/pip-cache/uv \
+            -e TESTS="$TESTS" \
+            -v "$PIP_CACHE":/pip-cache \
+            -v "$PWD":/w -w /w \
+            $REGISTRY/dockerhub/library/python:3.12-slim bash -euxc '
+              # TESTS: all(또는 비어 있음) = 전부 · none = ruff 만 · 그 외 = 시험 폴더 목록 (예: "backend/tests collector/tests")
+              case "${TESTS:-all}" in
+                all) sel=""; dirs="collector pipeline backend ai-monitor" ;;
+                none) sel=none; dirs="" ;;
+                *) sel="$TESTS"; dirs=""; for t in $TESTS; do dirs="$dirs ${t%/tests}"; done ;;
+              esac
+              python -m venv /tmp/v && . /tmp/v/bin/activate
+              # 설치는 uv 로 (pip 은 캐시가 있어도 매번 압축을 풀고 의존성을 계산해 설치만 약 20초 걸렸다).
+              pip install -q uv
+              uv pip install -q ruff
+              ruff check . && ruff format --check .
+              reqs=""; for d in $dirs; do reqs="$reqs -r $d/requirements.txt"; done
+              uv pip install -q pytest -r deploy/targets/requirements.txt -e shared $reqs
+              python -m unittest discover -s deploy/targets -p "test_*.py"
+              if [ "$sel" != none ]; then pytest -q -p no:cacheprovider --durations=8 $sel; fi
+            '
+      - name: Slack 알림 (main 검사 실패 시 · PR 은 안 보냄)
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          bash .gitea/ci/slack-notify.sh ":x: main 검사 실패 (${EVENT}) — ruff · pytest · \`${SHA:0:7}\`"
+
+  syntax-check:
+    # PR 에서만: 쉘 · YAML · JSON 파일이 문법적으로 읽히는지 본다 (bash -n · PyYAML · json). 저장소 전체를 7초 안팎에 본다.
+    # 이전에는 이런 파일의 오류가 머지 뒤 배포·설정 적용 때에야 드러났다. 검사 스크립트: .gitea/ci/check_syntax.py
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.syntax != 'false'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 문법 검사 (python:3.12 컨테이너 안에서)
+        run: |
+          PIP_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/gamenuri-ci-pip
+          mkdir -p "$PIP_CACHE"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_CACHE_DIR=/pip-cache -e UV_CACHE_DIR=/pip-cache/uv \
+            -v "$PIP_CACHE":/pip-cache \
+            -v "$PWD":/w -w /w \
+            $REGISTRY/dockerhub/library/python:3.12-slim bash -euxc '
+              python -m venv /tmp/v && . /tmp/v/bin/activate
+              pip install -q uv
+              uv pip install -q pyyaml
+              python .gitea/ci/check_syntax.py
+            '
+
+  secret-scan:
+    # PR 에서만, 항상: 이 PR 이 새로 추가한 내용에 키 · 토큰 · 비밀번호 · .env 가 섞이지 않았는지 본다.
+    # 찾은 값은 로그에 찍지 않는다 (파일 · 줄 · 규칙 이름만). 오탐이면 그 줄에 `secret-scan: ignore` 주석. 스크립트: .gitea/ci/check_secrets.py
+    # 한계: 이 PR 의 변경분만 본다. 이미 git 기록에 있는 것은 secret-history 워크플로(매일 새벽)가 훑는다.
+    #       패턴에 없는 모양의 비밀은 못 잡는다 (규칙 추가 전에는 저장소 전체로 오탐 수를 확인할 것).
+    if: github.event_name == 'pull_request'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 추가된 내용 검사
+        run: |
+          git -c core.quotepath=false diff --no-color -U0 "${{ github.event.pull_request.base.sha }}...HEAD" > .pr-secret-scan.diff
+          docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD":/w -w /w \
+            $REGISTRY/dockerhub/library/python:3.12-slim python .gitea/ci/check_secrets.py .pr-secret-scan.diff
+
+  docker-check:
+    # PR 에서만: 이미지 구성이 바뀐 PR 이 이미지를 실제로 만들 수 있는지 본다 (빌드만. push · Trivy 는 main 에서).
+    # 이전에는 Dockerfile · requirements 오류가 머지 뒤 main 의 build 잡에서야 드러났다.
+    # 어떤 이미지를 볼지는 changes 잡의 images 출력이 정한다.
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.images != 'none'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 이미지 빌드 (main 의 build 잡과 같은 인자 · .gitea/ci/build-image.sh)
+        env:
+          RUN_ID: ${{ github.run_id }}
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: bash .gitea/ci/build-image.sh check $IMAGES
+
+  frontend-check:
+    # PR 에서만: 프론트 컴파일 오류를 머지 전에 잡는다. (main push 는 build 잡의 이미지 빌드가 같은 일을 한다)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.frontend != 'false'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: 빌드 (npm ci · npm run build, node:20 컨테이너 안에서)
+        run: |
+          NPM_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/gamenuri-ci-npm
+          mkdir -p "$NPM_CACHE"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e npm_config_cache=/npm-cache -e VITE_API_MODE=real \
+            -v "$NPM_CACHE":/npm-cache \
+            -v "$PWD":/w -w /w/frontend \
+            $REGISTRY/dockerhub/library/node:20-alpine sh -euxc '
+              npm ci --no-audit --no-fund
+              npm run build
+            '
+
+  trivy-db:
+    # Trivy DB 를 여기서 한 번만 받고 canary 로 검증한다. 내용·이유는 .gitea/ci/trivy-db.sh (ci.yml · release.yml 이 같이 씀)
+    # 만들 이미지가 없으면 받지 않는다 (→ build 도 건너뜀)
+    if: github.event_name != 'pull_request' && needs.changes.outputs.images != 'none'
+    needs: [changes, test]
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy DB 받기 + 검증 (비어 있으면 중단)
+        run: bash .gitea/ci/trivy-db.sh
+
+  build:
+    # 빌드 · Trivy · push 의 내용과 베이스 이미지·Trivy 버전은 .gitea/ci/build-image.sh · images.sh 한 곳이다 (release.yml 의 태그 릴리스도 같이 씀).
+    # 여기에는 "언제 · 어떤 이미지를 돌릴지"만 둔다. 태그는 main 머지 = sha-<커밋 7자>.
+    # 어떤 이미지를 만들지는 changes 잡의 images. matrix 는 9개 그대로 두고(Gitea 1.22 는 동적 matrix 가 불확실)
+    # 대상이 아닌 이미지는 첫 단계에서 나머지 단계를 건너뛴다.
+    if: github.event_name != 'pull_request' && needs.changes.outputs.images != 'none'
+    needs: [changes, test, trivy-db]
+    runs-on: self-hosted
+    env:
+      GIT_SHA: ${{ github.sha }}
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [backend, collector, refiner, ai-monitor, frontend, kafka-connect, ops-tools, cadvisor, monstache]   # 이름 → Dockerfile 매핑은 images.sh
+    steps:
+      - name: 이번에 만들 이미지인지 (changes 잡의 images)
+        id: s
+        run: |
+          case " ${{ needs.changes.outputs.images }} " in
+            *" ${{ matrix.image }} "*) echo "do=true" >> "$GITHUB_OUTPUT"; echo "${{ matrix.image }}: 바뀜 → 빌드한다" ;;
+            *) echo "do=false" >> "$GITHUB_OUTPUT"; echo "${{ matrix.image }}: 이 머지로 바뀌지 않음 → 건너뜀 (이 커밋의 sha- 태그는 만들지 않는다)" ;;
+          esac
+      - uses: actions/checkout@v4
+        if: steps.s.outputs.do == 'true'
+      - name: Harbor 로그인
+        if: steps.s.outputs.do == 'true'
+        env:
+          HARBOR_USER: ${{ secrets.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: bash .gitea/ci/build-image.sh login
+      - name: 빌드 (공식 베이스 이미지도 Harbor 프록시 캐시에서)
+        if: steps.s.outputs.do == 'true'
+        env:
+          PULL: ${{ github.event_name == 'schedule' && '1' || '' }}
+        run: bash .gitea/ci/build-image.sh build ${{ matrix.image }}
+      - name: Trivy report (HIGH/CRITICAL including unfixed)
+        if: steps.s.outputs.do == 'true'
+        run: bash .gitea/ci/build-image.sh trivy-report ${{ matrix.image }}
+      - name: Trivy 스캔 (CRITICAL 이면 여기서 중단 · 배포 안 함)
+        if: steps.s.outputs.do == 'true'
+        run: bash .gitea/ci/build-image.sh trivy-gate ${{ matrix.image }}
+      - name: push (매주 빌드는 안 함)
+        if: steps.s.outputs.do == 'true' && github.event_name == 'push'
+        run: bash .gitea/ci/build-image.sh push ${{ matrix.image }}
+      - name: Slack 알림 (빌드 · Trivy · push 실패 시)
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          IMG: ${{ matrix.image }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          what="main 이미지 빌드"; [ "$EVENT" = schedule ] && what="매주 다시 빌드(새 베이스)"
+          bash .gitea/ci/slack-notify.sh ":x: ${what} 실패: *${IMG}* \`${SHA:0:7}\` — 빌드 오류 또는 Trivy CRITICAL"
+
+  # 배포는 여기서 하지 않는다: main 머지(sha-) 는 Harbor 까지. 서버 배포는 릴리스 태그 → release.yml 의 deploy job (docs/runbooks/auto-deploy.md)

@@ -1,0 +1,10 @@
+[Unit]
+Description=겜누리 바깥 감시 1분마다
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

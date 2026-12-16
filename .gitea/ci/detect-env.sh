@@ -15,17 +15,24 @@ cd "$(dirname "$0")/../.."
 probe() {
   local url=${1%/}/nginx-health
   if command -v curl >/dev/null; then
-    curl -fsSk -m 5 -o /dev/null "$url" 2>/dev/null
+    curl -fsSk -m 5 -o /dev/null "$url"
   else
     docker run --rm "$REGISTRY/dockerhub/library/python:3.12-slim" python -c '
 import ssl, sys, urllib.request
-urllib.request.urlopen(sys.argv[1], timeout=5, context=ssl._create_unverified_context())' "$url" >/dev/null 2>&1
+urllib.request.urlopen(sys.argv[1], timeout=5, context=ssl._create_unverified_context())' "$url" >/dev/null
   fi
 }
 
+# 왜 그 환경을 골랐는지(못 골랐는지) 로그에 남긴다 — 12/16 에 none 이 나와도 이유를 알 수 없었다
 up=()
-if [[ -n "${ZAP_TARGET:-}" ]] && probe "$ZAP_TARGET"; then up+=(node0); fi
-if [[ -n "${SWARM_ZAP_TARGET:-}" ]] && probe "$SWARM_ZAP_TARGET"; then up+=(swarm); fi
+check() {   # check <환경> <변수 이름>
+  local url=${!2:-} err
+  if [[ -z "$url" ]]; then echo "  $1: $2 변수가 비어 있다"; return; fi
+  if err=$(probe "$url" 2>&1); then echo "  $1: $url 응답"; up+=("$1")
+  else echo "  $1: $url 응답 없음 — ${err##*$'\n'}"; fi
+}
+check node0 ZAP_TARGET
+check swarm SWARM_ZAP_TARGET
 
 case "${up[*]:-}" in
   node0) env=node0 host=${DEPLOY_HOST:-} user=${DEPLOY_USER:-} zap=$ZAP_TARGET ;;

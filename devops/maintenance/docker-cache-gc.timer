@@ -1,9 +1,9 @@
-# /etc/systemd/system/docker-cache-gc.timer — 매일 04:00 KST (비밀 검사 03:00 KST 뒤, CI 가 한가한 때)
+# /etc/systemd/system/docker-cache-gc.timer — 6시간마다 04 · 10 · 16 · 22시 KST
 [Unit]
-Description=CI 러너 빌드 캐시 정리 (매일 04:00 KST)
+Description=CI 러너 디스크 정리 (6시간마다)
 
 [Timer]
-OnCalendar=*-*-* 04:00:00 Asia/Seoul
+OnCalendar=*-*-* 04,10,16,22:00:00 Asia/Seoul
 Persistent=true
 
 [Install]

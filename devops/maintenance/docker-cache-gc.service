@@ -1,6 +1,6 @@
 # /etc/systemd/system/docker-cache-gc.service — 설치: WORKBOOK-cicd-구축.md 12장
 [Unit]
-Description=CI 러너의 태그 없는 빌드 캐시 정리 (디스크 80% 이상일 때만)
+Description=CI 러너의 빌드 캐시 · 옛 이미지 정리 (디스크 70% 이상이면 더 적극적으로)
 After=docker.service
 Requires=docker.service
 

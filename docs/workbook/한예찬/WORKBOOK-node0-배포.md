@@ -266,3 +266,33 @@ sudo docker exec gamenuri-compose-connect-exporter-1 sh -c 'curl -s "$KAFKA_CONN
 - HTTPS 입구 (HAProxy — `deploy/targets/haproxy.cfg` 에 옛 주소가 남아 있다) → 그 뒤 `COOKIE_SECURE=true`
 - 되돌리기 시험: 다음 릴리스(예: `backend/1.0.1`)가 나오면 그 이미지만 올렸다가 `BACKEND_TAG=1.0.0` 으로 되돌리고 걸린 시간을 잰다 (전체는 `TAG=sha-a33492f` 로)
 - 자동 배포: CI 가 node0 에 SSH 로 `git pull` → `render.py` → `TAG` 변경 → `pull` → `up -d` → `post-deploy.sh` → 헬스체크 · 실패 시 이전 TAG
+
+## 13. 내리기 · 다시 올리기 (12/16)
+
+Swarm 으로 넘어가려고 **12/16 16:4x KST 에 node0 를 내렸다.** node0 과 Swarm 은 IP(.244)가 같아 동시에 켜지 않는다.
+
+내리기 전에 한 것:
+
+| 순서 | 명령 | 결과 |
+|---|---|---|
+| 1 | node0 `sudo /bin/bash ~/game-nuri/infra/backup/node0-backup.sh` | 마지막 백업 |
+| 2 | devops `sudo systemctl start gamenuri-backup-pull` | `/srv/backup/node0/2026-12-16/SNAPSHOT_AT` = `2026-12-16T07:36:28Z` (16:36 KST) — Swarm 은 이 사본으로 복원한다 |
+| 3 | node0 `docker compose … down` (`-v` 없이) → `sudo poweroff` | 컨테이너 41개 · 네트워크 제거. 볼륨 · `/DATA` 는 그대로 |
+
+```bash
+cd ~/game-nuri/deploy/targets
+docker compose --project-name gamenuri-compose --env-file ../.env.compose -f compose.generated.yml down
+sudo poweroff
+```
+
+**다시 올릴 때** (Swarm 이 꺼져 있을 때만):
+
+```bash
+cd ~/game-nuri/deploy/targets
+docker compose --project-name gamenuri-compose --env-file ../.env.compose -f compose.generated.yml up -d
+```
+
+- restart 정책이 `unless-stopped` 라 `down` 으로 내린 컨테이너는 부팅해도 저절로 뜨지 않는다 → 위 `up -d` 가 꼭 필요하다. `post-deploy.sh` 는 다시 돌릴 필요 없다 (DB · 커넥터 설정은 데이터에 남아 있다).
+- 노출 포트 방화벽(`GAMENURI_PUBLISH`)은 `gamenuri-publish-firewall.service` 가 Docker 와 같이 켜져 다시 건다 (12/16 설치, `docs/runbooks/auto-deploy.md`). devops 에서 `curl -m 5 -o /dev/null -w '%{http_code}\n' http://192.168.0.244:8081/nginx-health` 가 200 이면 자동 배포 대상으로 잡힌다.
+- 꺼져 있는 동안: node0 01:30 백업 · 02:30 devops 당겨 오기는 안 돈다 (02:30 timer 는 `Persistent` 라 켜면 바로 한 번). devops 02:00 node0 당겨 오기는 접속 실패로 남는다 — 예상된 실패.
+- 수집 cron 은 지우지 않았다. 다시 켜면 node0 자기 DB 에만 쌓인다 (`인프라-변경기록-2026-12-16.md` 2장).

@@ -1,0 +1,10 @@
+# 매일 02:10 KST — Swarm 백업(01:30) · 권한 열기(01:45) 뒤
+[Unit]
+Description=game-nuri Swarm 백업 당겨 오기 — 매일 02:10 KST
+
+[Timer]
+OnCalendar=*-*-* 02:10:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

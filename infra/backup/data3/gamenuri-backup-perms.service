@@ -1,0 +1,8 @@
+# data3: Swarm 백업 파일을 devops 가 읽을 수 있게 그룹 읽기 권한만 연다. 설치는 infra/backup/README.md 4.8
+#   backup.sh 는 umask 077 로 root 전용 파일을 만든다. 쓰기 권한은 주지 않는다
+[Unit]
+Description=game-nuri Swarm 백업 읽기 권한 열기 (backup-pull 그룹)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'chgrp -R backup-pull /srv/gamenuri/backup && chmod -R g+rX,g-w,o-rwx /srv/gamenuri/backup'

@@ -518,6 +518,56 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 
 ---
 
+## 4.8 Swarm 백업 · data3 밖 사본 (devops 가 당겨 감, 12/16)
+
+```
+01:30  mgr1 crontab → run-job.sh swarm backup → data3 /srv/gamenuri/backup/YYYY-MM-DD (7일)
+01:45  data3 gamenuri-backup-perms.timer → backup-pull 그룹에 읽기 권한만
+02:10  devops gamenuri-backup-pull-swarm.timer → /srv/backup/swarm/YYYY-MM-DD → SHA256SUMS 확인 → 보관 8일 + 일요일 것 28일
+```
+방식은 4.6 과 같다 (devops 가 당겨 옴, data3 계정은 `rrsync -ro` 로 읽기만). 스크립트도 `pull-node0.sh` 를 그대로 쓴다.
+devops 디스크는 하루 약 226MB, 11개 안팎이면 약 2.5GB.
+
+### 설치 — devops 1 (공개키 확인)
+```bash
+sudo cat /var/lib/gamenuri-backup/.ssh/id_ed25519.pub     # 4.6 에서 만든 키. 아래 data3 에 넣는다
+```
+
+### 설치 — data3 (root, 한 번)
+레포의 `infra/backup/data3/` 두 파일을 data3 홈에 옮긴 뒤:
+```bash
+sudo groupadd --system backup-pull
+sudo useradd --system -g backup-pull -d /var/lib/backup-pull -m -s /bin/sh backup-pull
+sudo install -d -m 0700 -o backup-pull -g backup-pull /var/lib/backup-pull/.ssh
+#   <공개키> 자리에 devops 1 의 한 줄. from= 으로 devops 에서 온 접속만 받는다
+echo 'restrict,from="192.168.0.240",command="/usr/bin/rrsync -ro /srv/gamenuri/backup" <공개키>' \
+  | sudo tee /var/lib/backup-pull/.ssh/authorized_keys
+sudo chown backup-pull:backup-pull /var/lib/backup-pull/.ssh/authorized_keys
+sudo chmod 600 /var/lib/backup-pull/.ssh/authorized_keys
+sudo install -m 644 gamenuri-backup-perms.service gamenuri-backup-perms.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now gamenuri-backup-perms.timer
+sudo systemctl start gamenuri-backup-perms.service
+```
+
+### 설치 — devops 2 (root, 한 번)
+레포의 `infra/backup/devops/` 에서 `pull-node0.sh` 와 `gamenuri-backup-pull-swarm.{service,timer}` 를 devops 홈에 옮긴 뒤:
+```bash
+sudo install -d -m 0750 -o gamenuri-backup -g gamenuri-backup /srv/backup/swarm
+getent hosts data3 || echo '192.168.0.248 data3' | sudo tee -a /etc/hosts
+sudo -u gamenuri-backup rsync -e 'ssh -o StrictHostKeyChecking=accept-new' backup-pull@data3:/   # 날짜 폴더 목록이 나오면 된다
+sudo install -m 0755 pull-node0.sh /usr/local/bin/gamenuri-backup-pull
+sudo install -m 644 gamenuri-backup-pull-swarm.service gamenuri-backup-pull-swarm.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now gamenuri-backup-pull-swarm.timer
+sudo systemctl start gamenuri-backup-pull-swarm.service; journalctl -u gamenuri-backup-pull-swarm -n 8 --no-pager
+```
+손 실행은 **오늘(KST) 날짜 백업이 있어야** 성공한다.
+
+### 확인 · 복구에 쓰기
+- 매일: devops 에서 `journalctl -u gamenuri-backup-pull-swarm -n 3` 에 `pull ok <날짜>`.
+- data3 를 잃었을 때: devops `/srv/backup/swarm/<날짜>/` 를 mgr1 로 복사 → `deploy/restore.sh --live`.
+
+---
+
 ## 5. GFS 보관 (Grandfather–Father–Son)
 
 | 세대 | 만드는 때 | 보관 | 위치 |

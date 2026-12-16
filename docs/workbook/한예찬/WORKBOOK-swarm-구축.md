@@ -60,7 +60,8 @@ Kafka · Elasticsearch · Prometheus 는 `/DATA` 바인드가 아니라 Docker �
 
 - data3 `/srv/gamenuri/backup` (볼륨 `gamenuri_backup-store`), 매일 01:30, 7일 보관.
 - 12/16 은 손으로 돌려 확인: 226MB, `.last-success` 있음. **예약 실행은 12/17 01:30 이 처음**이다.
-- 사본이 data3 한 곳뿐이다 (남은 일).
+- **data3 밖 사본**: devops 가 02:10 에 당겨 간다 (`/srv/backup/swarm`, 8일 + 일요일 것 28일). 12/16 손 실행 `pull ok` 227M.
+- **devops 백업의 밖 사본**: data3 가 02:30 에 당겨 간다 (`/srv/backup/devops`). 12/16 손 실행 `pull ok` 52M.
 
 ## 3. 겪은 문제
 
@@ -80,5 +81,5 @@ Kafka · Elasticsearch · Prometheus 는 `/DATA` 바인드가 아니라 Docker �
 ## 4. 남은 일
 
 - 12/17 아침: 수집기 경보가 풀렸는지, 01:30 백업이 data3 에 생겼는지.
-- data3 백업을 다른 서버(devops)로도 복사.
+- 12/17 아침: devops · data3 양쪽의 `pull ok` 확인.
 - Swarm app 노드에 포트 방화벽 (`host-publish-firewall.sh`, node0 에만 설치돼 있다).

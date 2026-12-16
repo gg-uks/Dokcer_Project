@@ -442,6 +442,11 @@ systemctl list-timers gamenuri-backup-pull.timer
 > **설치됨 12/16:** devops 손 실행 `devops backup ok` 52MB 4초 (gitea-dump 47MB · gitea-db 4MB · harbor-db 2.3MB · keys 12KB) → node0 손 실행 `pull ok 2026-12-16 (52M)` 4초. 두 timer 켬 (devops 01:50 · node0 02:30). node0 · devops 의 셸 접속은 rrsync 가 거절함을 확인.
 > 첫 실행에서 고친 것: ① `zcat | grep -q` 가 pipefail 로 거짓 실패 → `grep -c` ② `harbor.yml` 은 `/opt/harbor/harbor/` 에 있었다.
 
+> **Swarm 운영 중 (12/16 밤, 설치됨):** node0 을 내려 받는 곳을 **data3** 로 옮겼다. data3 손 실행 `pull ok 2026-12-16 (52M)`.
+> 설치는 아래 "설치 — node0" 을 data3 에서 그대로 한다 (유닛 · 스크립트 같음, 두 파일만 `scp`). 다른 점: devops 의 `authorized_keys` 에는
+> `from="192.168.0.248"` 줄을 **덧붙인다**(`tee -a`, node0 줄은 그대로). 받는 곳 `/srv/backup/devops` (data3 `/` 49GB 여유).
+> 이 묶음에는 Harbor 비밀 키가 있어 data3 의 root · docker 권한으로는 읽을 수 있다 (node0 때와 같은 조건).
+
 4.5 의 "무엇을" 을 실제로 돌리는 절. backup VM 이 없으므로 4.6 의 **반대 방향**: devops 에서 뜨고, 다른 PC 인 node0 이 당겨 간다.
 
 ```
@@ -527,6 +532,10 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 ```
 방식은 4.6 과 같다 (devops 가 당겨 옴, data3 계정은 `rrsync -ro` 로 읽기만). 스크립트도 `pull-node0.sh` 를 그대로 쓴다.
 devops 디스크는 하루 약 226MB, 11개 안팎이면 약 2.5GB.
+
+> **설치됨 12/16:** devops 손 실행 `pull ok 2026-12-16 (227M)` · 체크섬 확인. 첫 실행의 `known_hosts … Read-only file system` 경고는
+> `ProtectSystem=strict` 때문이며 복사와 무관하다.
+> node0 을 끈 동안 devops 의 `gamenuri-backup-pull.timer`(node0 것)는 `.244`(app1)에 접속했다가 실패만 한다. 거슬리면 `disable --now`.
 
 ### 설치 — devops 1 (공개키 확인)
 ```bash

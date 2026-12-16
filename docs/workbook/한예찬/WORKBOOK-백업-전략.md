@@ -154,7 +154,7 @@ journalctl -u gamenuri-devops-backup -u gamenuri-backup-pull -n 4 --no-pager
 |---|---|
 | 12/17 아침 | devops 백업(01:50)이 처음 자동으로 돌았는지. node0 은 12/16 16:4x 에 내려(마지막 사본 16:36, node0 워크북 13장) devops 02:00 당겨 오기는 접속 실패가 정상 — node0 쪽 세 작업은 node0 · Swarm 을 켠 뒤 확인 |
 | 12/17 아침 | Swarm 01:30 예약 백업이 처음 돌았는지 (data3 `/srv/gamenuri/backup`) |
-| 남음 | devops 가 data3 백업도 당겨 오게 timer 추가 (지금은 사본이 data3 한 곳) |
+| 12/17 아침 | 서로 당겨 온 사본 확인: devops `gamenuri-backup-pull-swarm`, data3 `gamenuri-backup-pull-devops` 로그에 `pull ok` (12/16 설치 · 손 실행 성공) |
 | 12/23 이후 | node0 옛 볼륨 7개 삭제 (이름은 README 3.6) — 사람이 확인하고 실행 |
 | 안 하기로 함 | 외부(USB) 암호화 사본 — 두 서버 동시 손실 대비지만 사람이 매주 꽂아야 한다. 코드는 GitHub 미러가 다른 장소에 있다 |
 | 선택 (필요해지면) | binlog 연속 수집 → 시점 복구(PITR, 사용자 데이터 RPO 5분) · ES `clickstream` 스냅샷 · devops 백업 · 사본 · 복구 시험 실패 경보 (지금은 `systemctl --failed` 에만 남는다) |

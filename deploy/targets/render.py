@@ -53,12 +53,22 @@ DEVOPS_PROBES = {
     "Gitea": "https://192.168.0.240:3000/api/healthz",
     "Harbor": "https://192.168.0.240:8443/api/v2.0/health",
 }
-# node0(Compose) 에서 호스트 폴더 /DATA/<이름> 으로 옮긴 볼륨 (12/16). Swarm 은 노드마다 따로 (README 3.3, 나중)
-COMPOSE_BIND = (
+# 다시 만들 수 없는 상태 데이터 → 호스트 폴더 /DATA/<이름> (infra/backup/README.md 3장, G1)
+#   폴더는 배포 전에 prepare-data-dirs.sh 가 만든다 (없으면 컨테이너가 뜨지 않는다)
+#   Swarm 은 서비스가 PIN 으로 고정된 노드에만 만든다. collector-state 는 수집기가 app1 · app2 중
+#   아무 데서나 떠 노드마다 따로 생기므로 Swarm 에서는 named volume 그대로 둔다
+SWARM_BIND = (
     "mariadb-pr-data", "mariadb-re-data",
     "mongodb-pr-data", "mongo-se1-data", "mongo-se2-data",
-    "refiner-state", "collector-state",
+    "refiner-state",
 )
+COMPOSE_BIND = SWARM_BIND + ("collector-state",)
+# 볼륨 → 그 볼륨을 쓰는 (노드 고정) 서비스 — prepare-data-dirs.sh 가 노드별 폴더를 정할 때 쓴다
+BIND_SERVICE = {
+    "mariadb-pr-data": "mariadb-pr", "mariadb-re-data": "mariadb-re",
+    "mongodb-pr-data": "mongodb-pr", "mongo-se1-data": "mongo-se1", "mongo-se2-data": "mongo-se2",
+    "refiner-state": "refiner", "collector-state": "collector",
+}
 
 PIN = {
     "kafka1": "data1",
@@ -115,6 +125,17 @@ EGRESS = {
 # Swarm 은 deploy.sh 가 변수를 채운다.
 IMAGE_TAG = re.compile(r"\$\{([A-Z_]+_TAG):\?[^}]*\}")
 TAG_REQUIRED = "${TAG:?TAG 를 지정 (예 sha 7자 · 1.0.0). 이미지별로는 BACKEND_TAG=1.0.1 처럼}"
+
+
+def data_dir(vol):
+    return "/DATA/" + vol.removesuffix("-data")
+
+
+def bind_dirs(mode):
+    """(볼륨, 호스트 폴더, 노드) — 노드는 Swarm 의 PIN, Compose 는 node0. prepare-data-dirs.sh 용"""
+    if mode == "compose":
+        return [(v, data_dir(v), "node0") for v in COMPOSE_BIND]
+    return [(v, data_dir(v), PIN[BIND_SERVICE[v]]) for v in SWARM_BIND]
 
 
 def compose_image(image):
@@ -349,16 +370,15 @@ def render(mode):
         "driver": "local",
         "driver_opts": {"type": "none", "o": "bind", "device": "/srv/gamenuri/backup"},
     }
-    if compose:
-        # 다시 만들 수 없는 상태 데이터는 node0 호스트 폴더 /DATA/<이름> 에 둔다 (infra/backup/README.md 3장, G1).
-        # named volume 은 `docker volume rm` · `prune` 한 번에 사라진다. bind 볼륨은 지워도 폴더가 남는다.
-        # 이름을 바꿔(…-bind) 옛 named volume 과 부딪히지 않게 한다 → 옛 것은 되돌리기용으로 1주일 둔 뒤 사람이 지운다
-        for vol in COMPOSE_BIND:
-            out["volumes"][vol] = {
-                "name": "gamenuri-compose_" + vol + "-bind",
-                "driver": "local",
-                "driver_opts": {"type": "none", "o": "bind", "device": "/DATA/" + vol.removesuffix("-data")},
-            }
+    # 상태 데이터는 호스트 폴더 /DATA/<이름> (G1). named volume 은 `docker volume rm` · `prune` 한 번에 사라지지만
+    # bind 볼륨은 지워도 폴더가 남는다. node0 은 이름을 바꿔(…-bind) 옛 named volume 과 부딪히지 않게 했다 (12/16 이전)
+    for vol in COMPOSE_BIND if compose else SWARM_BIND:
+        out["volumes"][vol] = {
+            "driver": "local",
+            "driver_opts": {"type": "none", "o": "bind", "device": data_dir(vol)},
+        }
+        if compose:
+            out["volumes"][vol] = {"name": "gamenuri-compose_" + vol + "-bind", **out["volumes"][vol]}
     for config in out["configs"].values():
         config["file"] = "../" + config["file"].removeprefix("./")
     # Prometheus targets must match the target topology; DNS tasks.* only for Swarm.
@@ -433,6 +453,10 @@ def main():
             spec + " " + (TARGET / "run-job.sh").as_posix() + " " + args.mode + " " + name
         )
     (TARGET / (args.mode + ".generated.cron")).write_text("\n".join(cron) + "\n")
+    # 노드별로 만들 /DATA 폴더 (prepare-data-dirs.sh 가 읽는다): "<노드> <폴더> <서비스>"
+    (TARGET / (args.mode + ".data-dirs")).write_text(
+        "".join(f"{node} {path} {BIND_SERVICE[vol]}\n" for vol, path, node in bind_dirs(args.mode))
+    )
     print(path, len(out["services"]), "services")
 
 

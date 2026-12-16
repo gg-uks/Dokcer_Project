@@ -1,2 +1,3 @@
 *.generated.yml
 *.generated.cron
+*.data-dirs

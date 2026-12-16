@@ -535,9 +535,10 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 |---|---|---|---|
 | 2026-12-14 | node0 (Compose) | 복원 리허설 (`restore.sh`) | MariaDB 14초 · MongoDB 83초 (971,774건 실패 0) — `docs/runbooks/backup-restore.md` |
 | 2026-12-14~15 | node0 | 복원 뒤 PC 수집분 replay | 265,916건 실패 0, 연속성 검증 통과 — node0 워크북 9장 |
+| 2026-12-16 | node0 | **자동 복구 시험** 첫 실행 (`restore-test.sh`, 버리는 컨테이너 · 대상은 12/16 01:30 자동 백업) | 전체 50초 — MariaDB 14초 (테이블 29 · games 1,000 · users 12 · price_history 853,296) · MongoDB 26초 (960,031건) · 성공. 12/14 의 MongoDB 83초보다 빠른 것은 복제본 세트가 아닌 단독 서버라서 |
 | 2026-12-15 | node0 | 백업 (`run-job.sh compose backup`, ops-tools `sha-fcc3907`) | 약 1분 · MariaDB 19MB · MongoDB 376MB · 정제기 상태 2개 · `SNAPSHOT_AT` · 체크섬 5개 OK — node0 워크북 10장 |
 
-→ **백업 → 복원 → 빈 구간 채우기를 컨테이너 환경에서 한 번씩 끝까지 해 봤다.** 아직 없는 것: 외부 사본(6장, node0 디스크에만 있음) · 매일 자동 실행(12/16 부터 node0 수집 · 백업 일정 설치, 8.9) · 자동 복구 시험.
+→ **백업 → 복원 → 빈 구간 채우기를 컨테이너 환경에서 한 번씩 끝까지 해 봤다.** 12/16 부터 매일 자동 백업(01:30) · 다른 PC 사본(4.6 · 4.7) · 매주 자동 복구 시험(일 01:40, timer 켬)이 돈다. 아직 없는 것: 외부(USB) 암호화 사본(6장).
 
 ### 자동 복구 시험 설치 — node0 (root, 한 번)
 

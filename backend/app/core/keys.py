@@ -71,3 +71,8 @@ CHAT_TTL_SECONDS = 6 * 60 * 60
 # 챗봇 질문 해석: 입력(질문·모델·버전)이 바뀌면 키가 달라진다.
 # 사양 판정과 같은 이유로 잘못 해석한 결과가 일주일 안에 사라지게 한다
 CHAT_INTENT_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def chat_intent_key(question_hash: str) -> str:
+    """챗봇 질문 해석 결과(AI가 뽑은 뜻) 저장 키"""
+    return f"chat_intent:{question_hash}"

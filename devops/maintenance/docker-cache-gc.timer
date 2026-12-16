@@ -1,9 +1,9 @@
-# /etc/systemd/system/docker-cache-gc.timer — 6시간마다 04 · 10 · 16 · 22시 KST
+# /etc/systemd/system/docker-cache-gc.timer — 3시간마다 01 · 04 · … · 22시 KST
 [Unit]
-Description=CI 러너 디스크 정리 (6시간마다)
+Description=CI 러너 디스크 정리 (3시간마다)
 
 [Timer]
-OnCalendar=*-*-* 04,10,16,22:00:00 Asia/Seoul
+OnCalendar=*-*-* 01/3:00:00 Asia/Seoul
 Persistent=true
 
 [Install]

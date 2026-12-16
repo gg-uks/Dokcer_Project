@@ -25,6 +25,8 @@ SOCKET_PROXY_IMAGE = (
     "${REGISTRY}/gamenuri/socket-proxy:1.0.0"  # dockerhub 에서 받아 gamenuri 로 옮김 (자동 검사 · 차단 적용)
     "@sha256:61e9b90f544813b7f2d5b63ecc927679a4e5da06a2929d092843c6ee5ff3c0c1"
 )
+# Swarm 의 컨테이너 멈춤 감지용 프록시 망 (render 가 overlay 로 만든다). Single 의 sock-net 은 172.20.9.0/24
+SWARM_SOCK_SUBNET = "10.11.9.0/24"
 # Slack 버튼으로 재시작해도 되는 서비스 (DB · Kafka 브로커 · 모니터링은 뺀다)
 ACTION_SERVICES_SINGLE = (
     "user-svc", "game-svc", "price-svc", "review-svc", "event-svc",
@@ -364,6 +366,46 @@ def render(mode):
         services["ai-monitor"]["ports"] = [
             {"target": 8000, "published": 8001, "protocol": "tcp", "mode": "host"}
         ]
+        # 컨테이너(task)가 멈추는 순간을 1초 안에 알기 위한 읽기 전용 프록시 (ai-monitor/ai_monitor/swarm_events.py)
+        # ai-monitor(mon1, worker) ─(sock-net: 둘만 · 암호화 · 인터넷 안 됨)─▶ socket-proxy(manager) ─▶ docker.sock(읽기 전용)
+        # Swarm 의 task 목록은 manager 에게만 묻는다. 통과시키는 것은 GET 몇 개뿐이고 쓰기(POST · DELETE)는 없다.
+        # 재시작 같은 조치(ACTION_MODE=swarm)는 이 프록시로 하지 않는다 (별도 결정).
+        out["networks"]["sock-net"] = {
+            "driver": "overlay",
+            "internal": True,
+            "ipam": {"config": [{"subnet": SWARM_SOCK_SUBNET}]},
+            "driver_opts": {"com.docker.network.driver.mtu": "1400", "encrypted": "true"},
+        }
+        try:
+            docker_gid = os.stat("/var/run/docker.sock").st_gid  # render 를 돌린 manager 의 docker 그룹 번호
+        except OSError:
+            docker_gid = 0  # 소켓이 없는 곳에서 render 만 할 때
+        api = r"^/(v1\.[0-9]+/)?"
+        services["socket-proxy"] = {
+            "image": SOCKET_PROXY_IMAGE,
+            "command": [
+                "-listenip=0.0.0.0",
+                f"-allowfrom={SWARM_SOCK_SUBNET}",  # sock-net 에는 이 프록시와 ai-monitor 둘뿐
+                f"-allowGET={api}(_ping|version|services|tasks)$",
+                f"-allowHEAD={api}_ping$",
+            ],
+            "user": f"65534:{docker_gid}",
+            "read_only": True,
+            "cap_drop": ["ALL"],
+            "volumes": ["/var/run/docker.sock:/var/run/docker.sock:ro"],
+            "networks": ["sock-net"],
+            "logging": copy.deepcopy(services["ai-monitor"]["logging"]),
+            "deploy": {
+                "replicas": 1,
+                "placement": {"constraints": ["node.role == manager"]},
+                "resources": {"limits": {"memory": "32M"}},
+                "restart_policy": {"condition": "any", "delay": "5s"},
+            },
+        }
+        add_net(services["ai-monitor"], "sock-net")
+        services["ai-monitor"]["environment"].update(
+            {"DOCKER_HOST": "tcp://socket-proxy:2375", "SWARM_EVENTS": "true"}
+        )
     # 백업은 두 환경 모두 호스트 폴더에 쌓는다 → 호스트에서 바로 다른 서버로 복사할 수 있다
     # (node0: devops 가 당겨 감 · infra/backup/devops/). 폴더 · .backup-store 표식은 사람이 먼저 만든다
     out["volumes"]["backup-store"] = {

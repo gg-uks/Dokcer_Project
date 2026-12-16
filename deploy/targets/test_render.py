@@ -15,7 +15,7 @@ class NetworkPolicyTest(unittest.TestCase):
                 services = spec["services"]
                 self.assertNotIn("swarm-cronjob", services)
                 self.assertIn("backup", jobs)
-                self.assertEqual(len(spec["networks"]), 7 if mode == "compose" else 6)  # single 은 sock-net 추가
+                self.assertEqual(len(spec["networks"]), 7)  # 6개 + sock-net (조치 · 멈춤 감지용 읽기 전용 프록시 망)
                 self.assertTrue(spec["networks"]["db-net"]["internal"])
                 self.assertNotIn("db-net", services["frontend"]["networks"])
                 self.assertNotIn("ports", services["mariadb-pr"])
@@ -227,9 +227,37 @@ class SingleActionProxyTest(unittest.TestCase):
             self.assertTrue(services[name].get("init"), name)  # 종료 신호가 PID 1 에서 무시되지 않게
         self.assertNotIn("init", services["mariadb-pr"])  # 외부 이미지는 그대로
 
-    def test_swarm_has_no_proxy(self):
-        services = render("swarm")[0]["services"]
-        self.assertNotIn("socket-proxy", services)
+    def test_swarm_proxy_is_read_only_on_manager(self):
+        out = render("swarm")[0]
+        services, aim = out["services"], out["services"]["ai-monitor"]
+        proxy = services["socket-proxy"]
+        # task 목록은 manager 에게만 묻는다 · 읽기만 · 쓰기(POST 등) 없음
+        self.assertEqual(proxy["deploy"]["placement"]["constraints"], ["node.role == manager"])
+        self.assertIn("/var/run/docker.sock:/var/run/docker.sock:ro", proxy["volumes"])
+        self.assertTrue(proxy["read_only"])
+        self.assertEqual(proxy["networks"], ["sock-net"])
+        self.assertFalse([c for c in proxy["command"] if c.startswith("-allowPOST")])
+        get = [c for c in proxy["command"] if c.startswith("-allowGET=")][0]
+        self.assertIn("tasks", get)
+        self.assertIn("services", get)
+        self.assertNotIn("containers", get)  # 컨테이너 상세 · 로그 · exec 는 안 보여 준다
+        self.assertNotIn("events", get)
+        # ai-monitor 는 소켓을 직접 갖지 않고 프록시만 본다
+        self.assertFalse(any("docker.sock" in str(v) for v in aim.get("volumes", [])))
+        self.assertEqual(aim["environment"]["DOCKER_HOST"], "tcp://socket-proxy:2375")
+        self.assertEqual(aim["environment"]["SWARM_EVENTS"], "true")
+        self.assertIn("sock-net", aim["networks"])
+        # 인터넷 안 되는 암호화 내부망, 이 두 서비스만
+        net = out["networks"]["sock-net"]
+        self.assertTrue(net["internal"])
+        self.assertEqual(net["driver"], "overlay")
+        self.assertEqual(net["driver_opts"]["encrypted"], "true")
+        members = [n for n, s in services.items() if "sock-net" in s.get("networks", [])]
+        self.assertEqual(sorted(members), ["ai-monitor", "socket-proxy"])
+
+    def test_compose_has_no_swarm_events_flag(self):
+        env = render("compose")[0]["services"]["ai-monitor"]["environment"]
+        self.assertNotIn("SWARM_EVENTS", env)
 
 
 if __name__ == "__main__":

@@ -4,18 +4,18 @@
 기존 서비스 카탈로그를 그대로 사용하고 `render.py`가 배포 대상별 설정을 생성한다.
 새 주소/노드 설계는 `../../docs/container-network-security.md` 참고.
 
-## Single · Swarm 동시 운영 — 주소가 겹치지 않게
+## Single · Swarm 주소 — 입구가 같아 둘 중 하나만 켠다
 | 구분 | Single (Compose · node0) | Swarm (9대) |
 |---|---|---|
-| 입구 (강의실 LAN) | **192.168.0.244** (gw-b 보조 주소) | **192.168.0.243** (gw-b) |
-| VM 주소 | 192.168.56.138 | 192.168.56.11 · .22 · .31 · .41 (PC-A) / .139 · .140 · .149 · .159 · .160 (PC-B) |
+| 입구 (강의실 LAN) | **192.168.0.244** (node0 의 HAProxy) | **192.168.0.244** (app1 의 HAProxy) |
+| VM 주소 | 192.168.0.244 | 192.168.0.241 ~ .249 |
 | 컨테이너 망 | bridge 172.20.0~5.0/24 (node0 안에서만) | overlay 10.11.0~5.0/24 · ingress 10.11.254.0/24 · docker_gwbridge 172.18.0.0/16 |
 | 프로젝트 / 스택 이름 | `gamenuri-compose` | `gamenuri` |
-| Prometheus 대상 | node0 만 | Swarm 노드 + gw · devops · backup |
-| 백업 저장 위치 (backup VM) | `/BACKUP/single/` (제안) | `/BACKUP/swarm/` (제안) |
+| Prometheus 대상 | node0 만 | Swarm 9대 + devops |
+| 백업 저장 위치 | node0 `/srv/gamenuri/backup` | data3 `/srv/gamenuri/backup` |
 - node0 은 Swarm 에 join 하지 않는다 (두 환경의 DB · Kafka · ES 는 서로 독립).
 - 호스트 cron 은 node0 · mgr1 에 따로 있다 → 수집기는 **한쪽만** 켠다 (외부 API 호출 한도 · 중복 수집 방지).
-- 구글 로그인 리디렉션 주소는 두 입구 모두 등록 (`https://192.168.0.243/...` · `https://192.168.0.244/...` 또는 도메인 2개).
+- 게이트웨이 VM(gw-a · gw-b)은 만들지 않았다. `.243` 은 입구가 아니라 mgr3 의 주소다. 구축 기록: `docs/workbook/한예찬/WORKBOOK-swarm-구축.md`.
 
 ## 공통 준비
 - Ubuntu 26.04 VM, Docker Engine iptables backend, Compose v2, Python venv, openssl.
@@ -98,7 +98,7 @@ curl -sI https://gamenuri.store | grep -iE 'HTTP/|x-served-by'
 - **첫 배포 전에** DB · 정제기 데이터 폴더 `/DATA/<이름>` 을 노드별로 만든다 (bind 볼륨은 폴더가 없으면 task 가 뜨지 않는다): `python deploy/targets/render.py swarm && ./deploy/targets/prepare-data-dirs.sh swarm` — manager 에서, 노드마다 ssh (data1: mariadb-pr · mongodb-pr, data2: mongo-se1, data3: mariadb-re · mongo-se2 · refiner-state). 여러 번 돌려도 같다. `infra/backup/README.md` 3장
 - `TARGET_V2=1 ./deploy/deploy.sh <sha-7자>`는 준비된 환경에서만 실행. 초기화: `TARGET_V2=1 ./deploy/post-deploy.sh`.
 - **지금 구성(게이트웨이 VM 없음)의 입구는 app1 의 HAProxy 다** — 아래 "Swarm 입구". targets/haproxy.cfg 는 게이트웨이를 둘 때의 후보.
-- (게이트웨이를 둘 때) HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
+- (게이트웨이 VM 을 따로 만들 때만 · 지금은 해당 없음) HAProxy는 targets/haproxy.cfg 후보 사용. Single(Compose)과 Swarm을 **동시에** 운영: 입구 IP를 나눈다 (Swarm https://192.168.0.243 · Single https://192.168.0.244, gw-b enp0s3에 두 주소). 기존 gateway 설정 자동 수정하지 않음.
 - manager drain으로 cAdvisor는 worker에서만 실행; manager node-exporter는 호스트에서 제공.
 
 ### Swarm 입구 (app1 의 HAProxy)

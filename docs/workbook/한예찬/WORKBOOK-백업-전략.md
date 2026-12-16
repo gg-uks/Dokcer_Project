@@ -123,6 +123,7 @@ Swarm 은 아직 구축 전 → 옮길 것 없이 **처음부터 `/DATA` 바인�
 - `deploy/targets/prepare-data-dirs.sh swarm`: 첫 배포 전에 manager 에서 한 번 → 노드마다 ssh + root 컨테이너로 폴더 (노드 sudo 불필요). refiner 는 `app` 계정 `100:101`.
 - collector-state 는 Swarm 에서 named volume 그대로: 수집기가 app1 · app2 중 아무 데서나 떠 상태가 노드마다 따로 — 폴더만 옮겨서는 안 풀리는 별개 문제.
 - binlog · 01:30 백업 · data3 백업 폴더는 stack · render.py 에 이미 들어 있다.
+- **구축 뒤 확인 (12/16 밤)**: 6개 모두 `/DATA/…` 바인드, 백업은 data3 `/srv/gamenuri/backup` 에 226MB (손 실행). 값과 표는 `WORKBOOK-swarm-구축.md` 2장.
 
 ---
 
@@ -152,7 +153,8 @@ journalctl -u gamenuri-devops-backup -u gamenuri-backup-pull -n 4 --no-pager
 | 언제 | 할 일 |
 |---|---|
 | 12/17 아침 | devops 백업(01:50)이 처음 자동으로 돌았는지. node0 은 12/16 16:4x 에 내려(마지막 사본 16:36, node0 워크북 13장) devops 02:00 당겨 오기는 접속 실패가 정상 — node0 쪽 세 작업은 node0 · Swarm 을 켠 뒤 확인 |
-| Swarm 구축할 때 | `render.py swarm` → `prepare-data-dirs.sh swarm` → `deploy.sh` → `post-deploy.sh`. 그 뒤 devops 가 data3 백업도 당겨 오게 timer 추가 |
+| 12/17 아침 | Swarm 01:30 예약 백업이 처음 돌았는지 (data3 `/srv/gamenuri/backup`) |
+| 남음 | devops 가 data3 백업도 당겨 오게 timer 추가 (지금은 사본이 data3 한 곳) |
 | 12/23 이후 | node0 옛 볼륨 7개 삭제 (이름은 README 3.6) — 사람이 확인하고 실행 |
 | 안 하기로 함 | 외부(USB) 암호화 사본 — 두 서버 동시 손실 대비지만 사람이 매주 꽂아야 한다. 코드는 GitHub 미러가 다른 장소에 있다 |
 | 선택 (필요해지면) | binlog 연속 수집 → 시점 복구(PITR, 사용자 데이터 RPO 5분) · ES `clickstream` 스냅샷 · devops 백업 · 사본 · 복구 시험 실패 경보 (지금은 `systemctl --failed` 에만 남는다) |

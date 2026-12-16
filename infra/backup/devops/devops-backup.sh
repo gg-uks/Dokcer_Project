@@ -48,7 +48,8 @@ mv "$(tmp keys)" "$DIR/keys.tar.gz"
 
 # 4) 내용 확인 — 빈 덤프 · 깨진 gzip 이면 실패 (gzip -t), 그다음 체크섬
 for f in gitea-dump.tar.gz gitea-db.sql.gz harbor-db.sql.gz keys.tar.gz; do gzip -t "$DIR/$f"; done
-zcat "$DIR/harbor-db.sql.gz" | grep -q 'CREATE TABLE public.project ' \
+# grep -q 는 찾자마자 끝나 zcat 이 Broken pipe → pipefail 로 "없다" 가 된다 (12/16 첫 실행). 끝까지 읽는 -c 로
+zcat "$DIR/harbor-db.sql.gz" | grep -c 'CREATE TABLE public.project ' >/dev/null \
   || { echo "devops backup FAILED: harbor-db 덤프에 project 테이블이 없다" >&2; exit 1; }
 date -u +%Y-%m-%dT%H:%M:%SZ > "$DIR/SNAPSHOT_AT"
 (cd "$DIR" && find . -type f ! -name SHA256SUMS ! -name '.*' | sort | xargs sha256sum > SHA256SUMS)

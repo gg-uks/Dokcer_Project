@@ -114,8 +114,11 @@ remote_digest() { # Harbor 에 있는 <ref>:<tag> 의 digest. 없거나 못 물�
 }
 # SHA_IN_REGISTRY=true (release 의 promote 단계가 Harbor 에서 sha- 를 받았을 때): sha- 태그는 조회 없이 건너뛴다.
 #   12/15 ai-monitor/1.0.3: 아래 digest 비교만으로는 CI 안에서 건너뛰지 못하고 sha- push 가 412 로 실패했다.
+# 별칭(X.Y · X)은 push 에 실패해도 릴리스를 멈추지 않는다 (경고만). 배포는 X.Y.Z 로 하므로 별칭이 옛 이미지에
+# 남아도 배포 · 되돌리기에는 영향이 없다. 12/16: 실패한 1.0.9 가 취약 이미지에 붙인 별칭 1.0 · 1 을 Harbor 가
+# pull 차단(412)해서, docker push 가 덮어쓰기 전 HEAD 확인에서 막혀 다음 릴리스 1.0.11 까지 실패했다.
 cmd_push() {
-  local img=$1 t ref loc rem; compute_tags
+  local img=$1 t ref loc rem alias_fail=(); compute_tags
   ref=$REGISTRY/gamenuri/$img
   for t in "${TAGS[@]}"; do
     if [ "$t" = "sha-$SHA7" ] && [ "${SHA_IN_REGISTRY:-}" = true ]; then
@@ -127,8 +130,16 @@ cmd_push() {
       if [ "$rem" = "$loc" ]; then echo "이미 있음 (같은 이미지 $loc) → 건너뜀: $img:$t"; continue; fi
       echo "올림: $img:$t (로컬 $loc · Harbor ${rem:-없음 또는 조회 실패})"
     fi
-    docker push "$ref:$t"
+    if [ -n "${VERSION:-}" ] && [ "$t" != "$VERSION" ] && [ "$t" != "sha-$SHA7" ]; then
+      docker push "$ref:$t" || alias_fail+=("$t")
+    else
+      docker push "$ref:$t"
+    fi
   done
+  if [ ${#alias_fail[@]} -gt 0 ]; then
+    echo "::warning::$img 별칭 ${alias_fail[*]} push 실패 — $VERSION 은 올라갔고 배포는 계속한다." \
+      "Harbor 에서 이 별칭이 붙은 옛 이미지를 보고(412 면 취약 이미지 pull 차단), 별칭 태그만 지운 뒤 다음 릴리스 때 다시 붙는다"
+  fi
   prune_local "$img"
 }
 

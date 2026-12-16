@@ -522,7 +522,7 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 | 검증 | 주기 | 방법 | 결과 |
 |---|---|---|---|
 | 무결성 | 백업마다 | `SHA256SUMS` 생성 · `gzip -t` | Pushgateway 지표 |
-| **자동 복구 시험** | 주 1회 (일 02:30) | 새 `restore-test` 작업: 버리는 `mariadb` · `mongo` 컨테이너(tmpfs) 를 띄워 최신 Son 을 복구 → 테이블 수 · 핵심 테이블 건수(`games`, `users`) 확인 → 컨테이너 삭제 | `gamenuri_restore_test_success`, `…_duration_seconds` (= 측정된 RTO) |
+| **자동 복구 시험** (**설치 12/16**, 아래) | 주 1회 (일 01:40) | `infra/backup/restore-test.sh`: 운영과 같은 이미지로 버리는 MariaDB · Mongo 컨테이너(네트워크 없음 · 익명 볼륨)를 띄워 최신 백업을 되살림 → 테이블 수 · `games` · `price_history` · Mongo 문서 수 확인, 마지막 가격 시각 경고 → 컨테이너 삭제 | 로그 + `/srv/gamenuri/backup/.restore-test` (걸린 시간 = 데이터 복구 실측). 지표 전송은 나중 |
 | binlog 신선도 | 상시 | 가장 최근 binlog 파일 수정 시각 | 10분 넘으면 경보 (RPO 5분 위반) |
 | ES 스냅샷 | 매일 | `GET _slm/stats` 실패 수 | 실패 시 경보 |
 | 외부 사본 | 주 1회 | `.offsite-last` 시각 | 8일 넘으면 경보 |
@@ -538,6 +538,23 @@ sudo systemctl enable --now gamenuri-backup-pull-devops.timer
 | 2026-12-15 | node0 | 백업 (`run-job.sh compose backup`, ops-tools `sha-fcc3907`) | 약 1분 · MariaDB 19MB · MongoDB 376MB · 정제기 상태 2개 · `SNAPSHOT_AT` · 체크섬 5개 OK — node0 워크북 10장 |
 
 → **백업 → 복원 → 빈 구간 채우기를 컨테이너 환경에서 한 번씩 끝까지 해 봤다.** 아직 없는 것: 외부 사본(6장, node0 디스크에만 있음) · 매일 자동 실행(12/16 부터 node0 수집 · 백업 일정 설치, 8.9) · 자동 복구 시험.
+
+### 자동 복구 시험 설치 — node0 (root, 한 번)
+
+운영 DB 를 건드리지 않는다: `deploy/restore.sh` 기본값(임시 DB)은 운영 DB **서버 안**에 만들지만, 이 시험은 **서버 자체를 따로** 띄운다.
+네트워크가 없어 밖에서 닿을 수 없고, 끝나면(실패해도) 컨테이너와 데이터를 지운다. 메모리는 MariaDB 1g · Mongo 2g 로 묶는다.
+
+```bash
+cd ~/game-nuri && git pull
+sudo install -m 0755 infra/backup/restore-test.sh /usr/local/bin/gamenuri-restore-test
+sudo install -m 0644 infra/backup/node0/gamenuri-restore-test.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start gamenuri-restore-test.service; journalctl -u gamenuri-restore-test -n 8 --no-pager
+sudo systemctl enable --now gamenuri-restore-test.timer
+sudo cat /srv/gamenuri/backup/.restore-test        # 마지막 결과 한 줄
+```
+- 실패 조건: 체크섬 불일치 · 시험 DB 가 2분 안에 안 뜸 · 되살리기 오류 · MariaDB 테이블 10개 미만 · `games` / `price_history` / Mongo 문서 0건.
+- 경고만: 마지막 가격 시각이 백업 시각보다 2일 넘게 이르다 (복구는 됐지만 수집이 멈췄을 수 있다).
 
 ---
 

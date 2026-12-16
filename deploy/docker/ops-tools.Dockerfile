@@ -21,6 +21,9 @@ RUN set -eux; apk add --no-cache curl; \
 
 FROM ${PYTHON_IMAGE}
 # bash: backup · connect-apply 스크립트 / gettext-envsubst: connect-apply / findutils · coreutils: backup 의 find · stat
+# APK_REFRESH: CI 가 UTC 날짜를 넘긴다 → 날마다 첫 빌드는 아래 apk upgrade 를 캐시 없이 다시 실행
+# (12/16 ai-monitor 1.0.9 · 1.0.10: 캐시된 옛 libcurl 이 남아 Harbor 가 pull 을 412 로 막음)
+ARG APK_REFRESH
 RUN set -eux; apk upgrade --no-cache; \
     apk add --no-cache bash curl ca-certificates gzip findutils coreutils gettext-envsubst mariadb-client; \
     /usr/local/bin/python -m pip uninstall -y pip

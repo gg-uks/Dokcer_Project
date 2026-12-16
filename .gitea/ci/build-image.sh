@@ -40,7 +40,11 @@ docker_build() {
   image_spec "$img" || die "알 수 없는 이미지: $img"
   local ba=(); [ -n "$IMG_ARGS" ] && ba=(--build-arg "$IMG_ARGS")
   [ "${PULL:-}" = 1 ] && ba+=(--pull)   # 매주 빌드: 베이스 이미지를 새로 받는다 (이후 빌드도 새 베이스를 캐시로 쓴다)
+  # APK_REFRESH: Dockerfile 의 apk upgrade 앞 ARG. 값(UTC 날짜)이 바뀌면 그 단계부터 캐시를 안 쓴다 →
+  # 날마다 첫 빌드가 새로 고쳐진 Alpine 패키지를 받는다. 같은 날 두 번째 빌드부터는 캐시 그대로 (빠름).
+  # 캐시가 며칠 묵으면 Harbor 스캔에 걸려 pull 이 412 로 막힌다 (12/16 ai-monitor 1.0.9 · 1.0.10)
   docker build --provenance=false -f "$IMG_FILE" ${ba[@]+"${ba[@]}"} \
+    --build-arg APK_REFRESH="${APK_REFRESH:-$(date -u +%F)}" \
     --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
     --build-arg KAFKA_IMAGE="$KAFKA_IMAGE" \
     --build-arg GO_IMAGE="$GO_IMAGE" \

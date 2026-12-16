@@ -187,5 +187,7 @@ python scripts/load/analyze-results.py --dir $HOME\load-results --stages night_s
   --limits night_limits --node night --out night_report.md
 ```
 
-- 원본 CSV 는 시험한 사람의 PC `load-results\` 와 node0 `~/load/` 에 있다 (저장소에는 올리지 않았다).
+- 이 시험의 요약 보고서 `docs/load-test-results/2026-12-15-single/report.md` 와 `limits.log`, `env.txt` 는 저장소에 있다.
+- **원본 CSV 는 저장소에 없다** (`.gitignore` 가 `*.csv`, `*.zip` 을 막고 "원본 데이터는 Git 에 올리지 않는다"는 규칙이 있다). 시험한 사람의 PC `load-results\night_*` 와 node0 `~/load/night_*` 에 있고, 다시 분석하려면 팀 공유 폴더로 받는다 (약 20MB, 15개 파일).
+- 비교표 양식(싱글 칸을 채운 것)은 `docs/load-test-single-vs-swarm.md`.
 - 컨테이너 CPU 한계 시험은 `find-limits.sh --cpu` 로 하되, **끝나면 `force-recreate` 로 한계 없는 원래 상태로 되돌려야 한다.**

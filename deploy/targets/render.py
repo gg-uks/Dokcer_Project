@@ -43,13 +43,12 @@ NODES = {
     "data3": "192.168.0.248",
     "mon1": "192.168.0.249",
     "devops": "192.168.0.240",
-    # 아래는 v2 설계(게이트웨이 · 백업 VM)의 주소 — 12/11 구성에는 아직 없다 (감시 경보만 뜬다)
-    "backup": "192.168.56.20",
-    "gw-a": "192.168.56.126",
-    "gw-b": "192.168.56.254",
+    # v2 설계의 게이트웨이(gw-a 192.168.56.126 · gw-b .254) · 백업 VM(backup .56.20)은 12/11 구성에 아직 없다.
+    # 목록에 두면 NodeDown 이 영원히 떠서 뺐다 — 실제로 만들 때 여기에 다시 넣는다.
 }
 # 사용자 입구 VIP (강의실 LAN · keepalived) — 1. 인프라 설계도
-VIPS = {"swarm": "192.168.0.243", "single": "192.168.0.244"}
+# Swarm 입구는 지금 app1 의 HAProxy(PR #181) 이다. .243 은 mgr3 의 주소라 감시하면 항상 refused.
+VIPS = {"swarm": "192.168.0.244", "single": "192.168.0.244"}
 # devops VM 의 CI/CD — 바깥 확인(blackbox) 주소. 실제 포트 · 경로가 다르면 여기만 고친다
 DEVOPS_PROBES = {
     "Gitea": "https://192.168.0.240:3000/api/healthz",
@@ -432,8 +431,8 @@ def render(mode):
                 {"targets": [ip + ":9100"], "labels": {"instance": name}}
                 for name, ip in hosts.items()
             ]
-        if job["job_name"] == "blackbox-https":  # HAProxy 입구 — Swarm: v2 게이트웨이 2대, Single: node0 의 HAProxy
-            gws = [NODE0] if compose else [NODES[g] for g in ("gw-a", "gw-b")]
+        if job["job_name"] == "blackbox-https":  # HAProxy 입구 — Swarm: app1 의 HAProxy, Single: node0 의 HAProxy
+            gws = [NODE0] if compose else [NODES["app1"]]  # Swarm: 게이트웨이 VM 이 없어 app1 의 HAProxy
             job["static_configs"] = [{"targets": ["https://" + ip + "/" for ip in gws]}]
         if job["job_name"] in ("blackbox-front", "blackbox-router"):  # 프론트 nginx 2대
             # Single: node0 의 frontend · frontend2 (8081 · 8082), Swarm: app 노드의 frontend (8080, host 모드)

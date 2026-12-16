@@ -45,7 +45,7 @@ PC 2대(PC-A · PC-B, 각 i7-10700F · 32GB). VM 주소 · 크기는 `docs/workb
 
 | PC | 노드 | IP | 역할 | 주로 도는 것 |
 |---|---|---|---|---|
-| B | **mgr1** | .241 | **MANAGER** (drain) | 일 안 함 · 수집 · 백업 일정 cron (`swarm.generated.cron`, 한 대만) |
+| B | **mgr1** | .241 | **MANAGER** (active) | socket-proxy · 에이전트만 · 수집 · 백업 일정 cron (`swarm.generated.cron`, 한 대만) |
 | B | **mgr2** | .242 | **MANAGER** (drain) | 일 안 함 |
 | A | **mgr3** | .243 | **MANAGER** (drain) | 일 안 함 |
 | B | app1 | .244 | worker · `role=app` `zone=b` | 무상태 (frontend · `*-svc` · kafka-connect) · 수집 job · kafka4(투표) |
@@ -61,7 +61,7 @@ PC 2대(PC-A · PC-B, 각 i7-10700F · 32GB). VM 주소 · 크기는 `docs/workb
 
 ## 3. 배치 원칙 (효율 · 장애 관점)
 
-**① 매니저는 3대, 일을 시키지 않는다 (drain).** Raft 는 과반이 살아야 움직인다. 3대 = 1대 장애까지 견딤. 매니저 VM 을 작게(1.5GB) 두고 서비스는 worker 에만 올려, DB 부하가 Raft 하트비트를 늦추는 일을 막는다.
+**① 매니저는 3대, 일을 시키지 않는다 (mgr2 · mgr3 는 drain, mgr1 은 `socket-proxy` 때문에 active — 에이전트 말고는 오지 않는다).** Raft 는 과반이 살아야 움직인다. 3대 = 1대 장애까지 견딤. 매니저 VM 을 작게(1.5GB) 두고 서비스는 worker 에만 올려, DB 부하가 Raft 하트비트를 늦추는 일을 막는다.
 
 **② 과반은 쓰기 원본 DB 가 있는 PC-B 에 둔다.** 물리 PC 가 2대라 한쪽이 과반을 갖는다. PC-B 가 꺼지면 원본 DB(data1)가 없어 서비스는 어차피 멈추므로, PC-A 가 꺼졌을 때 살아남는 쪽을 택한다.
 같은 원칙을 모든 투표에 맞췄다 (PC-B : PC-A):
@@ -97,7 +97,7 @@ PC 2대(PC-A · PC-B, 각 i7-10700F · 32GB). VM 주소 · 크기는 `docs/workb
 
 | VM | VM 메모리 | 한계 합 | 비고 |
 |---|---|---|---|
-| mgr1~3 | 1.5GB | 에이전트만 | drain |
+| mgr1~3 | 1.5GB | 에이전트만 (mgr1 은 socket-proxy 도) | mgr1 active · mgr2~3 drain |
 | app1 · app2 | 4.5GB | 약 4.1GB | 무상태 6.4GB 를 두 대가 나눔 — 한 대가 죽으면 남은 대에 몰린다 (실사용 기준으로 확인 필요) |
 | data1 | 4.0GB | 4.4GB | ⚠ VM 보다 크다 — 실사용 확인 대상 |
 | data2 | 7.8GB | 6.1GB | ES 힙이 대부분 |
@@ -121,7 +121,7 @@ docker push harbor.gamenuri.internal:8443/gamenuri/kibana:8.19.26-wolfi.1
 # 2) 나머지 이미지는 CI 가 만든다 (main 에 merge → .gitea/workflows/ci.yml, 태그 sha-<7자>)
 # 3) 매니저 mgr1 에서
 cd /opt/game-nuri/repo/deploy
-TARGET_V2=1 ./setup-swarm.sh          # 매니저 drain · app 라벨 · secret · .env
+TARGET_V2=1 ./setup-swarm.sh          # mgr2·3 drain · app 라벨 · secret · .env
 TARGET_V2=1 ./deploy.sh <태그>        # 스택 배포 (sha-<7자> 또는 1.0.0. 이미지별 태그는 아래)
 TARGET_V2=1 ./post-deploy.sh          # rs0 · DB 계정 · ES 계정/인덱스 · 토픽 · 커넥터
 # 4) 일정: 초기화 · 데이터 복원이 끝난 뒤에만 targets/swarm.generated.cron 을 mgr1 crontab 에 (시간대 Asia/Seoul)

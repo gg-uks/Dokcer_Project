@@ -26,7 +26,7 @@ node0 와 app1 이 같은 IP 라 **동시에 켜지 않는다.** 배치 기준�
                               사용자
                                 │   입구 주소 · HTTPS(HAProxy): deploy/targets/README.md
  ┌──────────────── PC-A ───────────────────────────────┐  ┌──────────────── PC-B ───────────────────────────────────┐
- │ mgr3  .243  MANAGER (drain)                         │  │ mgr1  .241  MANAGER (drain) · 수집·백업 일정 cron          │
+ │ mgr3  .243  MANAGER (drain)                         │  │ mgr1  .241  MANAGER         · 수집·백업 일정 cron          │
  │ app2  .245  frontend · *-svc · connect (무상태)       │  │ mgr2  .242  MANAGER (drain)                              │
  │             수집 job · kafka5(투표)                   │  │ app1  .244  frontend · *-svc · connect (무상태)            │
  │ data3 .248  mariadb-re · mongo-se2 · kafka3          │  │             수집 job · kafka4(투표)                        │
@@ -38,7 +38,7 @@ node0 와 app1 이 같은 IP 라 **동시에 켜지 않는다.** 배치 기준�
 ```
 
 **배치 원칙** (자세히: [`deploy/README.md`](deploy/README.md) 3장)
-- 매니저 3대 = 1대 장애까지 견딤. 매니저는 일을 시키지 않는다(drain) — DB 부하가 Raft 하트비트를 늦추지 않게.
+- 매니저 3대 = 1대 장애까지 견딤. 매니저는 일을 시키지 않는다(mgr2·3 drain, mgr1 은 감지용 프록시만) — DB 부하가 Raft 하트비트를 늦추지 않게.
 - **과반은 PC-B** (매니저 2:1 · Kafka 투표자 3:2 · MongoDB 2:1). PC-B 가 꺼지면 원본 DB(data1)가 없어 어차피 멈추므로, PC-A 가 꺼졌을 때 살아남는 쪽을 택함.
 - 무상태는 app1 · app2 에 퍼지고(`role=app`), 상태(DB · Kafka · ES · 모니터링 · 정제기)는 노드에 고정.
 

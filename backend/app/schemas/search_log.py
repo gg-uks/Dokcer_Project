@@ -14,7 +14,7 @@ class TrendingItem(BaseModel):
 
 
 class TrendingOut(BaseModel):
-    window: str  # 집계 구간. 지금은 항상 "10m"
+    window: str  # 집계 구간. 지금은 항상 "1h"
     items: list[TrendingItem]
 
 

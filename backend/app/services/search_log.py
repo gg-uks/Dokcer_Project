@@ -3,8 +3,10 @@
 데이터 흐름: 화면의 검색 → POST /api/events → Kafka `clickstream` → Kafka Connect → ES.
 여기서는 ES를 읽기만 한다. ES가 안 돼도 500을 내지 않고 빈 목록을 돌려준다(화면이 멈추지 않게).
 
-- 실시간 검색어: 최근 10분의 검색어를 세어 상위 10개. 바로 앞 10분과 순위를 비교해 change를 정함.
-  (시연 때 참석자가 바로 순위 변동을 볼 수 있게 1시간에서 10분으로 줄였다. 2026-12-15)
+- 실시간 검색어: 최근 1시간의 검색어를 세어 상위 10개. 10분 전 기준 1시간(10분 전 ~ 1시간 10분 전)
+  순위와 비교해 change를 정함. 순위는 1시간 동안 유지되고, 최근 10분 안에 새로 올라온 검색어만
+  NEW가 되며 10분이 지나면 ▲▼ 또는 - 로 바뀐다.
+  (2026-12-15 10분 집계 → 2026-12-17 1시간 순위 + 10분 전과 비교)
   `GTA`/`gta`/`G T A`처럼 대소문자·공백만 다른 검색어는 한 검색어로 합쳐 센다.
 - 최근 검색어: 내 user_id의 가장 최근 검색어를 최신순으로, 중복 없이.
 - 결과(실시간 검색어)는 Valkey에 1분 저장한다. Valkey가 죽어도 ES에서 바로 읽는다.
@@ -27,8 +29,9 @@ from app.schemas.search_log import RecentOut, TrendingItem, TrendingOut
 log = logging.getLogger(__name__)
 
 INDEX = "clickstream-*"
-WINDOW = timedelta(minutes=10)
-WINDOW_LABEL = "10m"
+WINDOW = timedelta(hours=1)  # 순위를 매기는 구간
+COMPARE_SHIFT = timedelta(minutes=10)  # 비교 구간은 같은 길이를 이만큼 앞으로 민 것
+WINDOW_LABEL = "1h"
 TRENDING_SIZE = 10
 CANDIDATES = 100  # 합치기 전에 구간마다 가져올 검색어 수 (공백·대소문자 변형이 합쳐질 여유)
 RECENT_SIZE = 10
@@ -130,7 +133,9 @@ def get_trending(now: datetime | None = None) -> TrendingOut:
         return cached
 
     now = now or datetime.now(UTC)
-    t_cur, t_prev = now - WINDOW, now - 2 * WINDOW
+    t_cur = now - WINDOW  # 순위: [t_cur, now)
+    prev_end = now - COMPARE_SHIFT  # 비교: [t_prev, prev_end). 두 구간은 50분 겹친다
+    t_prev = prev_end - WINDOW
     terms = {"terms": {"field": "query", "size": CANDIDATES}}
     try:
         result = get_es().search(
@@ -150,7 +155,9 @@ def get_trending(now: datetime | None = None) -> TrendingOut:
                         "filters": {
                             "cur": {"range": {"occurred_at": {"gte": _iso(t_cur)}}},
                             "prev": {
-                                "range": {"occurred_at": {"gte": _iso(t_prev), "lt": _iso(t_cur)}}
+                                "range": {
+                                    "occurred_at": {"gte": _iso(t_prev), "lt": _iso(prev_end)}
+                                }
                             },
                         }
                     },

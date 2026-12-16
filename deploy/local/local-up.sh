@@ -45,7 +45,7 @@ step "3. secret (운영 setup-swarm.sh 와 같은 이름 · 값은 무작위)"
 V=./.secrets; mkdir -p $V; chmod 700 $V
 rand() { openssl rand -hex 16; }
 for s in mariadb_root_password mariadb_repl_password mariadb_app_password mariadb_connect_password \
-         mariadb_backup_password mariadb_esreader_password mariadb_exporter_password \
+         mariadb_backup_password mariadb_esreader_password mariadb_exporter_password mariadb_aimonitor_password \
          mongo_root_password mongo_connect_password mongo_monstache_password mongo_backup_password mongo_exporter_password \
          valkey_password es_elastic_password es_kibana_password session_secret jwt_secret grafana_admin_password; do
   [[ -s $V/$s ]] || rand > $V/$s
@@ -53,7 +53,7 @@ done
 put() { docker secret inspect "$1" >/dev/null 2>&1 || { printf '%s' "$2" | docker secret create "$1" - >/dev/null; echo "   + $1"; }; }
 g() { cat "$V/$1"; }
 for s in mariadb_root_password mariadb_repl_password mariadb_app_password mariadb_connect_password mariadb_backup_password \
-         mariadb_esreader_password mongo_root_password valkey_password es_elastic_password es_kibana_password \
+         mariadb_esreader_password mariadb_aimonitor_password mongo_root_password valkey_password es_elastic_password es_kibana_password \
          session_secret jwt_secret grafana_admin_password; do put $s "$(g $s)"; done
 [[ -s $V/mongo_keyfile ]] || openssl rand -base64 756 > $V/mongo_keyfile
 put mongo_keyfile "$(g mongo_keyfile)"

@@ -644,10 +644,14 @@ services:
     command: ["python", "-m", "uvicorn", "ai_monitor.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:                                      # 관제상황판 http://<운영 노드>:8001/noc — 방화벽으로 관리자 대역만
       - { target: 8000, published: 8001, protocol: tcp, mode: host }
-    networks: [mon-net]
+    networks: [mon-net, db-net]                 # db-net: 가격 이상값 점검이 MariaDB 복제본을 읽는다 (pipeline.py)
     environment:
       <<: *common-env
       PROMETHEUS_URL: http://prometheus:9090
+      MARIADB_READ_HOST: mariadb-re              # 읽기 전용 복제본. 계정도 price_history · games SELECT 만
+      MARIADB_PORT: 3306
+      MARIADB_DB: gamenuri
+      MARIADB_USER: ai_monitor
       AI_MODEL: ${AI_MODEL}
       AI_COOLDOWN_MIN: 30
       DAILY_REPORT_HOUR_KST: 9
@@ -665,6 +669,7 @@ services:
       PATH_KAFKA_BROKERS: "3"
     secrets:
       - { source: gemini_api_key, target: GEMINI_API_KEY }
+      - { source: mariadb_aimonitor_password, target: MARIADB_PASSWORD }
       - { source: slack_webhook, target: SLACK_WEBHOOK_URL }
       # Socket Mode (체크박스 · 질문). 없으면 setup-swarm.sh 가 'unset' 을 넣고 ai-monitor 는 웹훅만 쓴다
       - { source: slack_bot_token, target: SLACK_BOT_TOKEN }
@@ -898,6 +903,7 @@ secrets:                                       # deploy/setup-swarm.sh 가 만�
   mariadb_connect_password:  { external: true }
   mariadb_backup_password:   { external: true }
   mariadb_esreader_password: { external: true }
+  mariadb_aimonitor_password: { external: true }
   mariadb_exporter_cnf:      { external: true }
   mongo_root_password:       { external: true }
   mongo_keyfile:             { external: true }

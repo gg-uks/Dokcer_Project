@@ -21,6 +21,7 @@ class NetworkPolicyTest(unittest.TestCase):
                 self.assertNotIn("ports", services["mariadb-pr"])
                 self.assertNotIn("ports", services["event-svc"])
                 self.assertIn("egress-net", services["ai-monitor"]["networks"])
+                self.assertIn("db-net", services["ai-monitor"]["networks"])  # 가격 이상값 점검 → mariadb-re
                 self.assertIn("loki", services)
                 self.assertIn("alloy_config", spec["configs"])
                 # DB · 입구 모니터링 (07 데이터베이스)

@@ -47,10 +47,13 @@ CREATE USER IF NOT EXISTS 'gamenuri_connect'@'$DB_HOST_PATTERN' IDENTIFIED BY '$
 CREATE USER IF NOT EXISTS 'backup'@'$DB_HOST_PATTERN'           IDENTIFIED BY '$(g mariadb_backup_password)';
 CREATE USER IF NOT EXISTS 'es_reader'@'$DB_HOST_PATTERN'        IDENTIFIED BY '$(g mariadb_esreader_password)';
 CREATE USER IF NOT EXISTS 'exporter'@'$DB_HOST_PATTERN'         IDENTIFIED BY '$(g mariadb_exporter_password)' WITH MAX_USER_CONNECTIONS 3;
+CREATE USER IF NOT EXISTS 'ai_monitor'@'$DB_HOST_PATTERN'       IDENTIFIED BY '$(g mariadb_aimonitor_password)' WITH MAX_USER_CONNECTIONS 2;
 GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_app'@'$DB_HOST_PATTERN';
 GRANT SELECT, INSERT, UPDATE, DELETE ON gamenuri.* TO 'gamenuri_connect'@'$DB_HOST_PATTERN';
 GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON gamenuri.* TO 'backup'@'$DB_HOST_PATTERN';
 GRANT SELECT (user_id, nickname, email) ON gamenuri.users TO 'es_reader'@'$DB_HOST_PATTERN';
+GRANT SELECT ON gamenuri.price_history TO 'ai_monitor'@'$DB_HOST_PATTERN';  -- ai-monitor 가격 이상값 점검 (pipeline.py)
+GRANT SELECT ON gamenuri.games TO 'ai_monitor'@'$DB_HOST_PATTERN';
 GRANT PROCESS, REPLICATION CLIENT, SLAVE MONITOR, SELECT ON *.* TO 'exporter'@'$DB_HOST_PATTERN';  -- SLAVE MONITOR: 10.5.9+ 에서 SHOW SLAVE STATUS (복제 경보용)
 SQL
 

@@ -296,8 +296,11 @@ groups:
         annotations:
           summary: "HTTPS 인증서가 {{ $value | printf \"%.1f\" }}일 뒤 만료 — 지금 갱신"
 
+      # raw.console(다나와)은 뺐다 (2026-12-16): 사내 IP 에서 다나와가 robots.txt 를 HTTP 403 으로 막아
+      #   collector-danawa 가 시작도 못 한다 → 경보가 풀릴 수 없어 계속 노랗게 남았다. 막힘이 풀리면 이 조건을 지운다.
+      #   다나와는 PC 임시 수집기에서만 모은다 (docs/decisions.md 12/15). 다른 raw.* 는 그대로 본다.
       - alert: RawTopicNoData                # 수집기가 조용히 멈춤 (매일 이상 도는 수집기)
-        expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"raw\\..+", topic!="raw.price_history"}[26h])) == 0
+        expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"raw\\..+", topic!="raw.price_history", topic!="raw.console"}[26h])) == 0
         for: 30m
         labels: {severity: warning, service: collector}
         annotations:

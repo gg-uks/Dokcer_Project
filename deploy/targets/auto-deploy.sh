@@ -46,7 +46,7 @@ exec 9>"$LOCK_DIR/auto-deploy.lock"
 flock -w 600 9 || die "다른 배포가 10분 넘게 끝나지 않는다"
 
 VAR=$(echo "$img" | tr 'a-z-' 'A-Z_')_TAG
-get_env() { grep -E "^$1=" "$ENVF" | tail -1 | cut -d= -f2- || true; }
+get_env() { grep -E "^$1=" "$ENVF" | tail -1 | cut -d= -f2- | sed 's/[[:space:]]\+#.*$//; s/[[:space:]]*$//' || true; }   # 줄 뒤 주석은 뺀다
 # 값이 비면 그 줄을 지운다. cat > 로 덮어써서 파일 소유자 · 권한(600)을 그대로 둔다
 set_env() {
   local tmp; tmp=$(mktemp)

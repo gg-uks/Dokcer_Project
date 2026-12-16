@@ -11,7 +11,8 @@ mode=${1:?compose|swarm}
 list=$mode.data-dirs
 [[ -f $list ]] || { echo "✗ $list 없음 — 먼저 python deploy/targets/render.py $mode" >&2; exit 1; }
 envf=../.env; [[ $mode == compose ]] && envf=../.env.compose
-HUB=$(grep -E '^HUB=' "$envf" | tail -1 | cut -d= -f2-)
+# 줄 뒤 주석(값 뒤의 '  # 설명')은 떼고 읽는다 — .env.example 을 복사한 줄에 붙어 있다
+HUB=$(grep -E '^HUB=' "$envf" | tail -1 | cut -d= -f2- | sed 's/[[:space:]]\+#.*$//; s/[[:space:]]*$//')
 [[ -n $HUB ]] || { echo "✗ $envf 에 HUB 가 없다" >&2; exit 1; }
 IMG=${PREP_IMAGE:-$HUB/library/busybox:1.36}
 # python-service.Dockerfile 의 app 계정 (alpine adduser -S). 12/16 node0 /DATA/refiner-state 에서 확인한 값

@@ -66,6 +66,11 @@ ssh-keyscan -t ed25519 192.168.0.244 192.168.0.241 > deploy_known_hosts   # node
 | node0 | `DEPLOY_HOST` = `192.168.0.244` · `DEPLOY_USER` = `kevin` · `ZAP_TARGET` = `http://192.168.0.244:8081` |
 | Swarm | `SWARM_DEPLOY_HOST` = `192.168.0.241` · `SWARM_DEPLOY_USER` = mgr1 의 계정 · `SWARM_ZAP_TARGET` = `http://192.168.0.244:8080` |
 
+> **방화벽 주의** — 감지 · ZAP 은 runner(devops)가 위 `ZAP_TARGET` 포트(8081 · 8080)로 **직접** 들어온다.
+> 그 서버에 `deploy/targets/host-publish-firewall.sh` 를 적용했다면 `CI_SRC=<devops IP>` 를 같이 줘야 한다.
+> 빠지면 runner 요청이 DROP 되어 "켜진 환경 없음"으로 판단하고 배포 · ZAP 을 건너뛴다 (12/16 실행 #419).
+> devops 에서 `curl -m 5 -o /dev/null -w '%{http_code}\n' <ZAP_TARGET>/nginx-health` 가 200 인지 확인한다.
+
 ## 2. 서버 준비 (node0 과 mgr1 각각, 한 번)
 
 ### 2-1. 스크립트 설치 (root 소유 사본)

@@ -1,0 +1,17 @@
+# 노출 포트 방화벽(host-publish-firewall.sh)을 재부팅 · Docker 재시작 뒤에도 다시 건다.
+#   Docker 가 켜질 때마다 같이 켜진다 (WantedBy · PartOf docker.service). 스크립트는 체인을 비우고 다시 채워 여러 번 돌아도 같다.
+#   값(모드 · IP)은 서버의 /etc/game-nuri/publish-firewall.env 에만 둔다 — 설치 방법은 docs/runbooks/auto-deploy.md
+[Unit]
+Description=gamenuri published-port firewall (DOCKER-USER)
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/game-nuri/publish-firewall.env
+Environment=APPLY=1
+ExecStart=/usr/local/sbin/gamenuri-publish-firewall ${MODE}
+
+[Install]
+WantedBy=docker.service

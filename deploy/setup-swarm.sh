@@ -13,7 +13,10 @@ mkdir -p "$VAULT" && chmod 700 "$VAULT"
 echo "▶ 1. 노드 라벨 (배치 원칙: README 3장)"
 label() { local n=$1; shift; docker node update $(printf -- '--label-add %s ' "$@") "$n" >/dev/null; echo "   $n  $*"; }
 if [[ "${TARGET_V2:-0}" == 1 ]]; then
-  for node in mgr1 mgr2 mgr3; do docker node update --availability drain "$node" >/dev/null; done
+  # mgr1 만 Active — 멈춤 감지용 socket-proxy(node.role == manager)가 갈 곳이 있어야 한다. render.py 를 mgr1 에서
+  # 돌려 docker.sock 그룹 번호를 읽으므로 mgr1 이어야 한다. 다른 서비스는 배치 조건이 있어 오지 않는다(alloy · portainer-agent 만)
+  docker node update --availability active mgr1 >/dev/null
+  for node in mgr2 mgr3; do docker node update --availability drain "$node" >/dev/null; done
   label app1 zone=b role=app
   label app2 zone=a role=app
 else

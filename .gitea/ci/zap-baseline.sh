@@ -16,7 +16,8 @@ echo "ZAP baseline: $ZAP_TARGET ($ZAP_IMAGE)"
 rc=0
 # -j: AJAX 거미 (React 화면은 링크가 JS 로 만들어져 일반 거미로는 거의 못 찾는다) · -m 3: 거미 3분
 # -I: WARN 만 있으면 실패로 보지 않는다 (FAIL 규칙만 실패) · -c: 규칙 파일
-docker run --rm -v "$out":/zap/wrk:rw "$ZAP_IMAGE" \
+# --cpus: 러너가 Gitea · Harbor 와 같은 VM(4코어)이라 AJAX 거미가 CPU 를 다 쓰지 않게 상한을 둔다 (12/17 CPU 과부하 경보)
+docker run --rm --cpus "${ZAP_CPUS:-2}" -v "$out":/zap/wrk:rw "$ZAP_IMAGE" \
   zap-baseline.py -t "$ZAP_TARGET" -c rules.tsv -j -m 3 -I \
   -r report.html -J report.json -w report.md || rc=$?
 

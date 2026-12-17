@@ -403,7 +403,8 @@ def render(mode):
         # Swarm 의 task 목록은 manager 에게만 묻는다. 통과시키는 것은 GET 몇 개뿐이고 쓰기(POST ·
         # DELETE)는 없다.
         # 재시작 · 개수 조절(ACTION_MODE=swarm)은 서비스 update 하나만 프록시로 연다.
-        # 프록시는 요청 내용을 못 거르므로 어떤 서비스에 쓸지는 ai-monitor 의 ACTION_SERVICES 가 막는다.
+        # 프록시는 요청 내용을 못 거른다. 어떤 서비스에 쓸지는 ai-monitor 의
+        # ACTION_SERVICES 가 막는다.
         # 켜는 것은 .env 의 AI_ACTION_MODE=swarm (기본 off)
         out["networks"]["sock-net"] = {
             "driver": "overlay",

@@ -264,12 +264,16 @@ class SingleActionProxyTest(unittest.TestCase):
         out = render("swarm")[0]
         services, aim = out["services"], out["services"]["ai-monitor"]
         proxy = services["socket-proxy"]
-        # task 목록은 manager 에게만 묻는다 · 읽기만 · 쓰기(POST 등) 없음
+        # task 목록은 manager 에게만 묻는다 · 쓰기는 서비스 update(재시작 · 개수) 하나뿐
         self.assertEqual(proxy["deploy"]["placement"]["constraints"], ["node.role == manager"])
         self.assertIn("/var/run/docker.sock:/var/run/docker.sock:ro", proxy["volumes"])
         self.assertTrue(proxy["read_only"])
         self.assertEqual(proxy["networks"], ["sock-net"])
-        self.assertFalse([c for c in proxy["command"] if c.startswith("-allowPOST")])
+        post = [c for c in proxy["command"] if c.startswith("-allowPOST=")]
+        self.assertEqual(len(post), 1)
+        self.assertTrue(post[0].endswith("services/[a-zA-Z0-9_.-]+/update$$"))
+        for bad in ("create", "delete", "exec", "containers", "secrets", "swarm"):
+            self.assertNotIn(bad, post[0])
         get = [c for c in proxy["command"] if c.startswith("-allowGET=")][0]
         self.assertIn("tasks", get)
         self.assertIn("services", get)

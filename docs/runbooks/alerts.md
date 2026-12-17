@@ -158,6 +158,7 @@ docker service logs --tail 100 gamenuri_<서비스>
 - **뜻**: 정해진 때만 도는 작업(수집기 8 · backup · backend-alerts)이 예정 간격의 1.5배 + 15분이 지나도 안 돌았다. 간격은 `docker-stack.yml` 의 cron 에서 `gen_replicas.py` 가 계산
 - **확인**: 실행 담당 호스트(mgr1) `crontab -l` · `/opt/game-nuri/repo/deploy/targets/run-job.sh swarm <작업>` 을 손으로 한 번 · `docker service ps gamenuri_<작업>`
 - **조치**: cron 다시 설치 · 작업 이미지 · 비밀값 확인. 수집기면 RawTopicNoData 도 같이 볼 것
+- **mgr1 이 죽었을 때**: 일정은 자동으로 옮겨 가지 않는다(`swarm-cronjob` 은 배포에서 뺐고 mgr2 · mgr3 는 drain). `docker node ls` 로 mgr1 이 정말 `Down` 인지 본 뒤 mgr2 로 손으로 옮긴다 → `deploy/README.md` "mgr1 장애 시 일정 옮기기". 실행 기록은 `/var/log/gamenuri-swarm.log`
 - **넘길 곳**: 수집기 → 한예찬 · backup → 김준영 · backend-alerts → 김준영
 
 ### CertExpiringSoon
@@ -244,12 +245,13 @@ docker service logs --tail 100 gamenuri_<서비스>
 - **넘길 곳**: 김준영 (백업)
 
 ### BackupStale
-- **뜻**: 26시간 넘게 백업 성공이 없음 (매일 03시)
-- **확인**: swarm-cronjob 이 실행했는지 `docker service ps gamenuri_backup` · `gamenuri_swarm-cronjob` 로그
+- **뜻**: 26시간 넘게 백업 성공이 없음 (매일 01:30 KST)
+- **확인**: mgr1 의 root crontab 이 실행했는지 `sudo crontab -l` · `/var/log/gamenuri-swarm.log` · `docker service ps gamenuri_backup`
+- **조치**: mgr1 이 죽었으면 일정을 mgr2 로 손으로 옮긴다 → `deploy/README.md` "mgr1 장애 시 일정 옮기기"
 
 ### BackupNeverReported
 - **뜻**: 운영에서 백업 결과가 한 번도 들어오지 않음 — cron 이 아예 안 돌거나 Pushgateway 로 못 보냄
-- **확인**: backup 서비스 라벨(`swarm.cronjob.*`) · `PUSHGATEWAY_URL` · backup 이 mon-net 에 있는지
+- **확인**: mgr1 의 root crontab(`sudo crontab -l`) · `PUSHGATEWAY_URL` · backup 이 mon-net 에 있는지
 
 ---
 

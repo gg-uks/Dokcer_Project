@@ -203,8 +203,8 @@ groups:
         expr: time() - gamenuri_backup_last_success_timestamp_seconds > 26 * 3600
         labels: {severity: critical, service: backup}
         annotations:
-          summary: "백업이 {{ $value | humanizeDuration }} 동안 성공하지 않음 (매일 03시)"
-          description: "swarm-cronjob 이 backup 을 실행했는지: docker service ps gamenuri_backup"
+          summary: "백업이 {{ $value | humanizeDuration }} 동안 성공하지 않음 (매일 01:30)"
+          description: "mgr1 crontab(run-job.sh swarm backup)이 실행됐는지: mgr1 sudo crontab -l · /var/log/gamenuri-swarm.log. mgr1 이 죽었으면 deploy/README.md 의 mgr1 장애 시 일정 옮기기"
 
       - alert: BackupNeverReported         # 운영에서 백업 결과가 한 번도 안 들어옴 (cron 이 아예 안 돎)
         expr: absent(gamenuri_backup_last_run_timestamp_seconds) and on() (count(up{job="pushgateway", env!="dev"} == 1) > 0)
@@ -212,7 +212,7 @@ groups:
         labels: {severity: warning, service: backup}
         annotations:
           summary: "백업 결과가 26시간 넘게 한 번도 들어오지 않음"
-          description: "backup 서비스 · swarm-cronjob 라벨 · Pushgateway 연결(PUSHGATEWAY_URL) 확인"
+          description: "backup 서비스 · mgr1 crontab · Pushgateway 연결(PUSHGATEWAY_URL) 확인"
 
       - alert: NodeDiskLow
         expr: 1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs",mountpoint=~"/|/var/lib/docker|/BACKUP.*"} > 0.85
@@ -393,7 +393,7 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "정해진 작업 {{ $labels.service }} 이 예정 시각에 안 돌았다 ({{ $value | humanizeDuration }} 전이 마지막)"
-          description: "실행 담당 호스트의 cron (run-job.sh) · docker service ps gamenuri_{{ $labels.service }} 확인"
+          description: "실행 담당 mgr1 의 crontab (run-job.sh) · /var/log/gamenuri-swarm.log · docker service ps gamenuri_{{ $labels.service }} 확인. mgr1 이 죽었으면 deploy/README.md 의 mgr1 장애 시 일정 옮기기 (mgr2 로 손으로)"
 
   - name: meta
     rules:

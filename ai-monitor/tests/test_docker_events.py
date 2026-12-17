@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 
 import pytest
 from ai_monitor import diagnose, docker_events, incidents, main, noc, slack_ui
@@ -250,3 +251,37 @@ def test_close_matching_closes_only_old_job_incidents(monkeypatch: pytest.Monkey
     assert sorted(closed) == ["docker:backup", "docker:collector-igdb"]
     assert set(incidents._all()["open"]) == {"docker:backup-agent", "docker:refiner", "alert:abc"}
     assert incidents.open_count() == 3
+
+
+def test_handled_matches_prometheus_service_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prometheus 라벨은 service=event, 1초 감시는 event-svc → 같은 서비스로 본다."""
+    monkeypatch.setattr(docker_events, "_recent", {"event-svc": time.time()})
+    assert docker_events.handled("event")
+    assert docker_events.handled("event-svc")
+    assert not docker_events.handled("price")
+    assert not docker_events.handled("")
+
+
+def test_backend_service_down_is_not_sent_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """1초 감시가 이미 알린 서비스의 BackendServiceDown 은 Slack 에 또 안 보낸다."""
+    sent: list[str] = []
+
+    async def fake_send(text, *_a, **_k) -> None:  # noqa: ANN001, ANN002, ANN003
+        sent.append(text)
+
+    monkeypatch.setattr(main, "send", fake_send)
+    monkeypatch.setattr(docker_events, "_recent", {"event-svc": time.time()})
+    group = [
+        {
+            "status": "firing",
+            "fingerprint": "f9",
+            "labels": {
+                "alertname": "BackendServiceDown",
+                "service": "event",
+                "severity": "critical",
+            },
+            "annotations": {"summary": "event 다운"},
+        }
+    ]
+    asyncio.run(main.handle_group(group))
+    assert sent == []

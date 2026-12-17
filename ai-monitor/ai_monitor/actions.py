@@ -24,7 +24,7 @@ log = logging.getLogger("ai_monitor.actions")
 # 조치 이름 → 화면에 보일 설명
 CATALOG: dict[str, str] = {
     "restart": "재시작",
-    "scale_up": "개수 1개 늘리기",
+    "scale_up": "재실행 (꺼진 컨테이너 다시 켜기)",
     "connect_restart": "Kafka Connect 실패 작업 재시작",
     "disk_cleanup": "디스크 정리 (안 쓰는 이미지 조각 · 빌드 캐시만)",
 }

@@ -52,7 +52,7 @@ KST = timezone(timedelta(hours=9))
 _last_ai: dict[str, float] = {}  # fingerprint → 마지막 AI 호출 시각
 _stats = {"alerts": 0, "ai_calls": 0, "ai_fail": 0, "slack_fail": 0}
 # 멈춤을 Docker 이벤트 · task 상태로 이미 바로 알렸으면 이 경보는 Slack 에 또 안 보낸다
-DOWN_ALERTS = ("ServiceDownSingle", "ServiceReplicasMissing")
+DOWN_ALERTS = ("ServiceDownSingle", "ServiceReplicasMissing", "BackendServiceDown")
 
 
 def alert_text(a: dict) -> str:
@@ -390,6 +390,8 @@ async def on_container_down(svc: str, info: dict) -> None:
     if info.get("scaled"):
         lb["alertname"] = "BackendServiceDown"  # 개수 0 → 재시작이 아니라 개수 복구(scale_up) 제안
     proposals = actions.propose(lb, None)
+    if info.get("scaled"):  # 0개면 재시작은 살릴 게 없다 → 재실행 하나만 보여 준다
+        proposals = [p for p in proposals if p.action == "scale_up"]
     section = f"{why} · {datetime.now(KST):%m-%d %H:%M:%S} KST · Docker 이벤트로 바로 감지"
     if rb := ops_guard.runbook_line("ServiceDownSingle"):
         section += f"\n{rb}"

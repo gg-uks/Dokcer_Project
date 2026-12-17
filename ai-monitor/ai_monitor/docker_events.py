@@ -54,7 +54,11 @@ def enabled() -> bool:
 
 def handled(service: str) -> bool:
     """이 서비스의 멈춤을 Docker 이벤트로 이미 알렸나 (Prometheus 경보 중복 방지)."""
-    return bool(service) and time.time() - _recent.get(service, 0) < HANDLED_SEC
+    if not service:
+        return False
+    now = time.time()
+    # Prometheus 라벨은 service=event, Docker · Swarm 이벤트는 event-svc → 같은 서비스로 본다
+    return any(now - _recent.get(k, 0) < HANDLED_SEC for k in (service, f"{service}-svc"))
 
 
 def parse(line: str, project: str) -> tuple[str, str, dict] | None:

@@ -285,6 +285,7 @@ HOST_ROLE = [
     (r"^devops", "DevOps (CI · 레지스트리)"),
     (r"^dev", "개발 VM (전부 한 대)"),
 ]
+NODE_NAMES: dict[str, str] = {}  # Swarm 노드 ID → 이름 (infra() 가 배워 둔다. 배포 탭이 같이 씀)
 _place: dict = {"at": 0.0, "map": {}}  # 서비스 → 노드 (Loki 로그 라벨에서, 30초 캐시)
 
 
@@ -383,6 +384,7 @@ async def infra(cts: list[dict]) -> dict:
     by = {h["name"]: h for h in hosts}
     single = hosts[0]["name"] if len(hosts) == 1 else None
     names = _learn_node_names(place, nids)
+    NODE_NAMES.update(names)
     where: dict[str, list[str]] = {}  # 서비스 → 노드 (측정 도구 위치 표시에도 쓴다)
     unplaced: list[dict] = []
     for c in cts:

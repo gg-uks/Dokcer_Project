@@ -379,9 +379,16 @@ async def handle_group(group: list[dict]) -> None:
 
 async def on_container_down(svc: str, info: dict) -> None:
     fp = f"docker:{svc}"
-    why = "메모리 부족(OOM)으로 종료" if info.get("oom") else f"종료 코드 {info.get('exit', '?')}"
+    if info.get("scaled"):
+        why = "서비스 개수가 0개로 줄어듦 (scale 0 · 의도한 중지가 아니면 바로 확인)"
+    elif info.get("oom"):
+        why = "메모리 부족(OOM)으로 종료"
+    else:
+        why = f"종료 코드 {info.get('exit', '?')}"
     title = f"🚨 {svc} 컨테이너 멈춤"
     lb = {"alertname": "ServiceDownSingle", "service": svc, "severity": "critical"}
+    if info.get("scaled"):
+        lb["alertname"] = "BackendServiceDown"  # 개수 0 → 재시작이 아니라 개수 복구(scale_up) 제안
     proposals = actions.propose(lb, None)
     section = f"{why} · {datetime.now(KST):%m-%d %H:%M:%S} KST · Docker 이벤트로 바로 감지"
     if rb := ops_guard.runbook_line("ServiceDownSingle"):

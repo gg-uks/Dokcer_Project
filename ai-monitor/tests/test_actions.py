@@ -93,6 +93,8 @@ def test_from_alert_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     degraded = actions.propose({"alertname": "BackendDegraded", "service": "price"}, None)
     assert degraded == [Proposal("restart", "price-svc"), Proposal("scale_up", "price-svc")]
+    down = actions.propose({"alertname": "BackendServiceDown", "service": "price"}, None)
+    assert down == [Proposal("restart", "price-svc"), Proposal("scale_up", "price-svc")]
     lag = actions.propose({"alertname": "KafkaConsumerLagHigh", "consumergroup": "refiner"}, None)
     assert lag == [Proposal("restart", "refiner")]
     connect = actions.propose(

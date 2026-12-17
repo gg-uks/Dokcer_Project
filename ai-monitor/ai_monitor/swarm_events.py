@@ -7,6 +7,7 @@ Single 은 Docker 이벤트(die)를 읽는다. Swarm 은 한 노드의 이벤트
 
   GET /services?status=true  → 서비스 이름 · 실행 중 개수(Running) / 있어야 할 개수(Desired)
   GET /tasks                 → 새로 failed · rejected · complete 가 된 task = 멈춤
+  개수 0              → scale …=0 으로 내린 서비스도 멈춤 (task 는 shutdown 이라 위에 안 잡힘)
   Running >= Desired 가 되면 복구
 
 멈춤 · 복구는 docker_events.handle() 로 넘긴다. 그래서 Slack · 장애 기록 · 관제 화면 ·
@@ -99,6 +100,25 @@ def task_events(
     return out
 
 
+def scaled_to_zero(names: dict[str, dict], last: dict[str, int], *, baseline: bool) -> list[str]:
+    """개수가 0 으로 줄어든 서비스 (docker service scale …=0).
+
+    사람이 내린 것이라 task 는 failed 가 아니라 shutdown 으로 끝나 task 감시에 안 잡힌다.
+    계속 떠 있어야 하는 서비스가 직전까지 1개 이상이었다가 0 이 되면 멈춤으로 본다.
+    정해진 때 돌고 끝나는 작업(JOB_RX)은 0 이 정상이라 뺀다.
+    baseline=True(시작 직후)는 지금 값을 기억만 한다 — 이미 0 이던 서비스는 Prometheus 가 맡는다.
+    """
+    out: list[str] = []
+    for v in names.values():
+        name, desired = v["name"], v["desired"]
+        if not name or re.search(docker_events.JOB_RX, name):
+            continue
+        if desired == 0 and last.get(name, 0) > 0 and not baseline:
+            out.append(name)
+        last[name] = desired
+    return out
+
+
 def recovered(names: dict[str, dict]) -> list[str]:
     """멈춤으로 알린(또는 알리는 중인) 서비스 중 다시 개수가 채워진 것."""
     wait = set(docker_events.down) | set(docker_events._pending)  # noqa: SLF001
@@ -109,7 +129,13 @@ def recovered(names: dict[str, dict]) -> list[str]:
     ]
 
 
-async def tick(client: httpx.AsyncClient, seen: set[str], *, baseline: bool) -> None:
+async def tick(
+    client: httpx.AsyncClient,
+    seen: set[str],
+    *,
+    baseline: bool,
+    last: dict[str, int] | None = None,
+) -> None:
     stack = get_settings().action_stack
     r = await client.get("/services", params={"status": "true"})
     r.raise_for_status()
@@ -121,6 +147,9 @@ async def tick(client: httpx.AsyncClient, seen: set[str], *, baseline: bool) -> 
         if kind == "die":
             stats["swarm_down"] += 1
         await docker_events.handle(kind, svc, attrs)
+    for svc in scaled_to_zero(names, last if last is not None else {}, baseline=baseline):
+        stats["swarm_down"] += 1
+        await docker_events.handle("die", svc, {"exitCode": "-", "name": svc, "scaled": "1"})
     for svc in recovered(names):
         await docker_events.handle("start", svc, {})
 
@@ -131,12 +160,13 @@ async def loop() -> None:
     base = "http://" + get_settings().docker_host.removeprefix("tcp://")
     delay = 1.0
     seen: set[str] = set()
+    last: dict[str, int] = {}  # 서비스 → 직전 desired 개수 (0 으로 줄었는지 보려고)
     baseline = True
     while True:
         try:
             async with httpx.AsyncClient(base_url=base, timeout=httpx.Timeout(10.0)) as client:
                 while True:
-                    await tick(client, seen, baseline=baseline)
+                    await tick(client, seen, baseline=baseline, last=last)
                     if baseline:
                         print(f"[swarm_events] 연결됨 · 지난 task {len(seen)}개는 기록으로만")
                         baseline = False

@@ -113,6 +113,36 @@ def test_unknown_service_is_ignored() -> None:
     assert swarm_events.task_events([_task("t1", "zz", "failed")], NAMES, set(), NOW) == []
 
 
+def _names(**desired: int) -> dict[str, dict]:
+    return {f"id-{n}": {"name": n, "running": d, "desired": d} for n, d in desired.items()}
+
+
+def test_scale_to_zero_is_down_once_seen_running() -> None:
+    last: dict[str, int] = {}
+    assert swarm_events.scaled_to_zero(_names(**{"event-svc": 2}), last, baseline=True) == []
+    assert swarm_events.scaled_to_zero(_names(**{"event-svc": 2}), last, baseline=False) == []
+    assert swarm_events.scaled_to_zero(_names(**{"event-svc": 0}), last, baseline=False) == [
+        "event-svc"
+    ]
+
+
+def test_scale_to_one_is_not_zero() -> None:
+    last = {"event-svc": 2}
+    assert swarm_events.scaled_to_zero(_names(**{"event-svc": 1}), last, baseline=False) == []
+
+
+def test_already_zero_at_start_is_left_to_prometheus() -> None:
+    last: dict[str, int] = {}
+    assert swarm_events.scaled_to_zero(_names(**{"event-svc": 0}), last, baseline=True) == []
+    assert swarm_events.scaled_to_zero(_names(**{"event-svc": 0}), last, baseline=False) == []
+
+
+def test_jobs_at_zero_are_normal() -> None:
+    last = {"collector-igdb": 1, "backup": 1}
+    names = _names(**{"collector-igdb": 0, "backup": 0})
+    assert swarm_events.scaled_to_zero(names, last, baseline=False) == []
+
+
 @pytest.fixture
 def fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("down", "_recent", "_pending", "stopping", "_handlers"):

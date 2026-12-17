@@ -132,7 +132,7 @@ def from_alert(labels: dict[str, str]) -> list[Proposal]:
     if svc:
         out.append(Proposal("restart", normalize(svc)))
         # 정상 task 가 모자라거나 느림 → 개수 +1 (swarm 에서만 통과)
-        if name in ("BackendDegraded", "BackendSlow"):
+        if name in ("BackendDegraded", "BackendSlow", "BackendServiceDown"):
             out.append(Proposal("scale_up", normalize(svc)))
     # 2) Connect 작업 실패 → 실패한 작업만 재시작
     if labels.get("connector"):
@@ -211,8 +211,10 @@ def _swarm_scale_up(svc: str) -> str:
     limit = get_settings().action_scale_max
     if now >= limit:
         return f"{svc}: 이미 {now}개 (상한 ACTION_SCALE_MAX={limit})"
-    service.scale(now + 1)
-    return f"{svc}: {now}개 → {now + 1}개"
+    # 0개까지 내려간 서비스는 정상 개수(2개)로 한 번에 되돌린다 (restart 는 0개를 못 살린다)
+    target = 2 if now == 0 else now + 1
+    service.scale(target)
+    return f"{svc}: {now}개 → {target}개"
 
 
 def _disk_cleanup(node: str) -> str:

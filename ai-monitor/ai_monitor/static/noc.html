@@ -76,6 +76,7 @@
   .mode button { font: inherit; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(2, 18, 22, .7); border: 1px solid var(--edge); padding: 3px 12px; cursor: pointer; }
   .mode button[aria-pressed="true"] { color: #021a1a; background: var(--cyan); border-color: var(--cyan); }
   .view > svg { width: 100%; height: 100%; display: block; }
+  .view > svg.netsvg { height: auto; }
 
   /* 3D 오브젝트 색 (윗면 / 앞면 / 옆면) */
   .obj .f1, .obj .f2, .obj .f3 { stroke: #5ff5e6; stroke-width: 1.2; stroke-linejoin: round; }
@@ -267,9 +268,9 @@
   .view.roll th { color: var(--muted); font-weight: 500; } .view.roll td.tx { white-space: normal; color: var(--muted); }
   /* 배포 탭: 복제본 칸(슬롯) 그림 — 색만이 아니라 글자와 선 모양으로도 구분한다 */
   .rslots { margin: 8px 0 2px; display: grid; gap: 4px; }
-  .rslot { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .rslot { display: flex; align-items: center; gap: 6px; font-size: 12px; flex-wrap: wrap; }
   .rslot > span { color: var(--muted); width: 44px; flex: none; }
-  .rbox { display: flex; gap: 6px; align-items: center; border: 1px solid var(--ok); padding: 2px 8px; min-width: 0; flex: 1 1 0; }
+  .rbox { display: flex; gap: 6px; align-items: center; border: 1px solid var(--ok); padding: 2px 8px; min-width: 0; flex: 1 1 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .rbox b { font-weight: 600; } .rbox em { font-style: normal; color: var(--muted); margin-left: auto; white-space: nowrap; }
   .rbox.ph-starting { border: 1px dashed var(--boot); color: var(--boot); }
   .rbox.ph-running.old { border-color: var(--na); color: var(--muted); }
@@ -302,8 +303,8 @@
   .netsvg .nb { cursor: pointer; transition: opacity .15s; } .netsvg .nb.dim { opacity: .25; }
   .netsvg .nbt { fill: var(--text); font-size: 15px; font-weight: 700; } .netsvg .nbs { fill: var(--muted); font-size: 12px; font-weight: 400; }
   /* 배포 탭 3D: 받침(노드 자리) 위에 컨테이너를 입체 상자로. 새 버전은 솟아오르고 옛 버전은 깜빡이며 가라앉는다 */
-  .rcards.r3d { grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); }
-  .rscene { width: 100%; height: auto; display: block; margin: 4px 0 2px; }
+  .rcards.r3d { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+  .rscene { width: 100%; height: auto; display: block; margin: 4px auto 2px; }
   .rscene text { fill: var(--text); font-size: 11px; }
   .rscene .rt { fill: var(--muted); font-size: 11px; } .rscene .rv { font-weight: 700; font-size: 12px; }
   .rscene .rcube { transform-box: fill-box; transform-origin: 50% 100%; }
@@ -1412,7 +1413,7 @@ function rolloutScene(x) {
     });
   });
   const W = keys.length * GAP + 12, Ht = OY + T + 66;
-  return `<svg class="rscene" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="${esc(x.name)} 컨테이너 교체 장면">${svg}</svg>`
+  return `<svg class="rscene" style="max-width:${Math.round(W * 1.15)}px" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="${esc(x.name)} 컨테이너 교체 장면">${svg}</svg>`
     + (Object.keys(by).length > keys.length ? `<div class="rmeta">외 ${Object.keys(by).length - keys.length}칸은 생략</div>` : '');
 }
 

@@ -402,7 +402,9 @@ def render(mode):
         # ─▶ docker.sock(읽기 전용)
         # Swarm 의 task 목록은 manager 에게만 묻는다. 통과시키는 것은 GET 몇 개뿐이고 쓰기(POST ·
         # DELETE)는 없다.
-        # 재시작 같은 조치(ACTION_MODE=swarm)는 이 프록시로 하지 않는다 (별도 결정).
+        # 재시작 · 개수 조절(ACTION_MODE=swarm)은 서비스 update 하나만 프록시로 연다.
+        # 프록시는 요청 내용을 못 거르므로 어떤 서비스에 쓸지는 ai-monitor 의 ACTION_SERVICES 가 막는다.
+        # 켜는 것은 .env 의 AI_ACTION_MODE=swarm (기본 off)
         out["networks"]["sock-net"] = {
             "driver": "overlay",
             "internal": True,
@@ -422,7 +424,10 @@ def render(mode):
             "command": [
                 "-listenip=0.0.0.0",
                 f"-allowfrom={SWARM_SOCK_SUBNET}",  # sock-net 에는 이 프록시와 ai-monitor 둘뿐
-                f"-allowGET={api}(_ping|version|services|tasks)$$",
+                f"-allowGET={api}(_ping|version|services(/[a-zA-Z0-9_.-]+)?|tasks)$$",
+                # Slack 체크박스 조치(재시작 · 개수 조절)는 서비스 update 하나만 연다 (Single 의
+                # containers/…/restart 와 같은 방식). 만들기 · 지우기 · exec · 컨테이너는 없다
+                f"-allowPOST={api}services/[a-zA-Z0-9_.-]+/update$$",
                 f"-allowHEAD={api}_ping$$",
             ],
             "user": f"65534:{docker_gid}",

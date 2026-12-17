@@ -41,8 +41,7 @@ Prometheus 경보 규칙 ──▶ Alertmanager ──webhook──▶ ai-monito
 
   | 경보 | 버튼 |
   |---|---|
-  | `BackendServiceDown` · `BackendHigh5xx` · `ContainerOOMKilled` | 그 서비스 재시작 |
-  | `BackendDegraded` · `BackendSlow` | 재시작 · 개수 +1 (swarm) |
+  | `BackendServiceDown` · `BackendDegraded` · `BackendSlow` · `BackendHigh5xx` · `ContainerOOMKilled` | 그 서비스 **재실행**(swarm: 0개면 마지막 정상 개수로 다시 켬, 떠 있으면 새로 교체) · **재시작**(Single) |
   | `KafkaConnectTaskFailed` | 그 커넥터 실패 작업 재시작 |
   | `KafkaConsumerLagHigh` | `refiner` → refiner 재시작 / `connect-<커넥터>` → 커넥터 · kafka-connect 재시작 |
   | `KafkaServiceNotActive` | kafka-connect 재시작 (브로커는 버튼 없음) |

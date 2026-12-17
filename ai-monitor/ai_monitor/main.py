@@ -387,11 +387,7 @@ async def on_container_down(svc: str, info: dict) -> None:
         why = f"종료 코드 {info.get('exit', '?')}"
     title = f"🚨 {svc} 컨테이너 멈춤"
     lb = {"alertname": "ServiceDownSingle", "service": svc, "severity": "critical"}
-    if info.get("scaled"):
-        lb["alertname"] = "BackendServiceDown"  # 개수 0 → 재시작이 아니라 개수 복구(scale_up) 제안
     proposals = actions.propose(lb, None)
-    if info.get("scaled"):  # 0개면 재시작은 살릴 게 없다 → 재실행 하나만 보여 준다
-        proposals = [p for p in proposals if p.action == "scale_up"]
     section = f"{why} · {datetime.now(KST):%m-%d %H:%M:%S} KST · Docker 이벤트로 바로 감지"
     if rb := ops_guard.runbook_line("ServiceDownSingle"):
         section += f"\n{rb}"

@@ -362,6 +362,26 @@ KINDS = {
     "ok": '{service=~".+", log_type!="access"} | level!~"error|warn"',
     "access": '{log_type="access"}',
 }
+# 알려진 무해한 로그 문구 — 로그 탭 '비정상' 에서 숨긴다.
+# Loki 에는 그대로 있고, 화면의 '소음 포함' 을 켜면 보인다.
+# 문구는 구체적으로 쓴다. error · timeout 같은 넓은 단어는 넣지 않는다.
+NOISE: tuple[str, ...] = (
+    # loki: NOC 의 조회가 시간 안에 끝나지 않아 취소될 때 Loki 가 남기는 경고
+    "failed mapping AST",
+    # kibana: 사용 통계를 elastic.co 로 보내려다 인터넷이 막혀 실패 (EAI_AGAIN)
+    "Error pinging telemetry services",
+    # mongodb: 복제 구성원 내부 계정(__system)이 다시 인증할 때 나오는 알려진 경고
+    "attempted to reauthenticate as a single user",
+)
+NOISE_RX = "|".join(re.escape(n) for n in NOISE)
+
+
+def _quiet(q: str) -> str:
+    """질의의 첫 {...} 바로 뒤에 '소음 줄 제외' 필터를 붙인다 (선택자 · count_over_time 모두)."""
+    j = q.find("}")
+    return q if j < 0 else f"{q[: j + 1]} !~ `{NOISE_RX}`{q[j + 1 :]}"
+
+
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # nginx 기본(combined) 형식 + 끝에 X-Forwarded-For 가 붙는 형식(main)
 COMBINED = re.compile(
@@ -476,7 +496,7 @@ async def error_rate() -> dict[str, int]:
     url = get_settings().loki_url
     if not url or time.time() - _err["at"] < 5:
         return _err["by"]
-    q = _env_metric('sum by (service) (count_over_time({level="error"}[1m]))')
+    q = _quiet(_env_metric('sum by (service) (count_over_time({level="error"}[1m]))'))
     try:
         # 짧게 끊으면 Loki 가 '취소된 질의' 에러를 남기고 그게 다시 세어진다 → 넉넉히
         async with httpx.AsyncClient(timeout=15) as client:
@@ -499,17 +519,25 @@ def _env_metric(q: str) -> str:
     return q if i < 0 or j < 0 else q[:i] + _env(q[i : j + 1]) + q[j + 1 :]
 
 
-async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) -> dict:
-    """로그 탭: 1시간 집계 + 고른 종류의 최근 줄 (3초 캐시). service · node 로 좁힐 수 있다."""
+async def logs(
+    kind: str, service: str = "", node: str = "", limit: int = 60, noise: bool = False
+) -> dict:
+    """로그 탭: 1시간 집계 + 고른 종류의 최근 줄 (3초 캐시). service · node 로 좁힐 수 있다.
+
+    noise=False(기본)면 NOISE 의 알려진 무해한 줄을 '비정상' 줄 · 오류 집계에서 뺀다.
+    몇 줄 뺐는지는 hidden.
+    """
     kind = kind if kind in KINDS else "bad"
-    key = f"{kind}|{service}|{node}|{limit}"
+    hide = not noise
+    key = f"{kind}|{service}|{node}|{limit}|{hide}"
     if (hit := _logs_cache.get(key)) and time.time() - hit[0] < 3:
         return hit[1]
     url = get_settings().loki_url
     if not url:
         return {"error": "Loki 주소(LOKI_URL)가 설정되지 않았습니다."}
     now = int(time.time())
-    agg_hit = _logs_cache.get("agg")
+    agg_key = f"agg|{hide}"
+    agg_hit = _logs_cache.get(agg_key)
     fresh_agg = agg_hit and time.time() - agg_hit[0] < 30  # 1시간 집계는 무거워서 30초에 한 번
     metric_q = {
         "levels": 'sum by (level) (count_over_time({service=~".+"}[1h]))',
@@ -519,9 +547,22 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
         "ips": "topk(6, sum by (remote_addr) (count_over_time("
         '{log_type="access"} | regexp `(?:"remote_addr":"|^)(?P<remote_addr>[0-9a-fA-F:.]{3,})`'
         " [1h])))",
+        # 숨긴 소음 줄 수 (화면에 '소음 N줄 숨김'). 소음 포함이면 0
+        "hidden": (
+            f'sum(count_over_time({{service=~".+", level=~"error|warn"}} |~ `{NOISE_RX}` [1h]))'
+            if hide
+            else "vector(0)"
+        ),
     }
     # 오류 · 정상 로그 집계만 환경 필터. 접속 기록(상태 코드 · IP)은 이 VM 으로 들어온 접속 전부
-    metric_q = {k: (q if k in ("codes", "ips") else _env_metric(q)) for k, q in metric_q.items()}
+    metric_q = {
+        k: (q if k in ("codes", "ips", "hidden") else _env_metric(q)) for k, q in metric_q.items()
+    }
+    if metric_q["hidden"].startswith("sum("):
+        metric_q["hidden"] = _env_metric(metric_q["hidden"])
+    if hide:  # 오류 · 경고 집계에서 알려진 소음 제외
+        for k in ("levels", "err_svc"):
+            metric_q[k] = _quiet(metric_q[k])
     async with httpx.AsyncClient(timeout=20) as client:
 
         async def instant(q: str) -> list[dict]:
@@ -533,11 +574,14 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
                 return []
 
         async def lines() -> list[dict] | str:
+            q = _narrow(KINDS[kind], service, node, env=kind != "access")
+            if hide and kind == "bad":
+                q = _quiet(q)
             try:
                 r = await client.get(
                     f"{url}/loki/api/v1/query_range",
                     params={
-                        "query": _narrow(KINDS[kind], service, node, env=kind != "access"),
+                        "query": q,
                         "start": f"{now - 3600}000000000",
                         "limit": min(max(limit, 1), 200),
                         "direction": "backward",
@@ -558,7 +602,7 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
             results = [*agg_hit[1], await lines()]
         else:
             results = await asyncio.gather(*(instant(q) for q in metric_q.values()), lines())
-            _logs_cache["agg"] = (time.time(), list(results[:-1]))
+            _logs_cache[agg_key] = (time.time(), list(results[:-1]))
     agg = dict(zip(metric_q, results[:-1], strict=True))
     val = lambda r: round(float(r["value"][1]))  # noqa: E731
     levels: Counter[str] = Counter()
@@ -573,15 +617,16 @@ async def logs(kind: str, service: str = "", node: str = "", limit: int = 60) ->
             {"service": r["metric"].get("service", "?"), "n": val(r)} for r in agg["err_svc"]
         ],
         "ips": [{"ip": r["metric"].get("remote_addr", "?"), "n": val(r)} for r in agg["ips"]],
+        "hidden": sum(val(r) for r in agg["hidden"]),
+        "noise": noise,
         "lines": results[-1] if isinstance(results[-1], list) else [],
         "error": results[-1] if isinstance(results[-1], str) else "",
     }
     out["err_svc"].sort(key=lambda x: -x["n"])
     out["ips"].sort(key=lambda x: -x["n"])
     if len(_logs_cache) > 50:
-        keep = _logs_cache.get("agg")
+        keep = {k: v for k, v in _logs_cache.items() if k.startswith("agg|")}
         _logs_cache.clear()
-        if keep:
-            _logs_cache["agg"] = keep
+        _logs_cache.update(keep)
     _logs_cache[key] = (time.time(), out)
     return out

@@ -117,3 +117,116 @@ def test_access_logs_skip_env_filter(monkeypatch):
     s = noc_more.get_settings()
     monkeypatch.setattr(s, "noc_log_filter", 'project="gamenuri-dev"')
     assert noc_more._narrow('{log_type="access"}', "", "", env=False) == '{log_type="access"}'
+
+
+# ── 알려진 소음 숨기기 ──────────────────────────────────────────────
+
+REAL_NOISE = [  # 운영 NOC 로그 탭에서 실제로 보인 줄 (12/17)
+    "ts=2026-12-17T00:36:06.648Z caller=spanlogger.go:152 middleware=QueryShard.astMapperware "
+    'level=warn msg="failed mapping AST" err="context canceled"',
+    "[WARN ][plugins.securitySolution.telemetry_events.sender] Error pinging telemetry services "
+    "Error: getaddrinfo EAI_AGAIN telemetry.elastic.co",
+    '{"s":"W","c":"ACCESS","msg":"Client has attempted to reauthenticate as a single user",'
+    '"attr":{"user":{"user":"__system","db":"local"}}}',
+]
+REAL_ERRORS = [  # 진짜 오류는 가려지면 안 된다
+    "ERROR connection refused to mariadb-pr:3306",
+    "java.net.SocketTimeoutException: Read timed out",
+    'level=error msg="context canceled" while writing chunk',  # AST 문구가 없는 취소는 남긴다
+    "Error pinging database",  # telemetry 문구가 아닌 비슷한 오류
+    '{"msg":"Authentication failed","user":"app"}',
+]
+
+
+def test_noise_patterns_match_known_lines_only():
+    import re
+
+    rx = re.compile(noc_more.NOISE_RX)
+    assert all(rx.search(line) for line in REAL_NOISE)
+    assert not any(rx.search(line) for line in REAL_ERRORS)
+
+
+def test_noise_has_no_broad_words():
+    broad = {"error", "warn", "timeout", "refused", "denied", "failed", "canceled", "exception"}
+    assert not any(n.strip().lower() in broad for n in noc_more.NOISE)
+
+
+def test_quiet_adds_filter_after_first_selector():
+    sel = noc_more._quiet('{service=~".+", level=~"error|warn"}')
+    assert sel.startswith('{service=~".+", level=~"error|warn"} !~ `')
+    m = noc_more._quiet('topk(5, sum by (service) (count_over_time({level="error"}[1h])))')
+    assert '{level="error"} !~ `' in m and m.endswith("[1h])))")
+    assert noc_more._quiet("vector(0)") == "vector(0)"  # 선택자가 없으면 그대로
+
+
+class _Resp:
+    def __init__(self, result):
+        self._result = result
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return {"data": {"result": self._result}}
+
+
+def _fake_client(queries: list[str]):
+    class _C:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, params=None):
+            q = (params or {}).get("query", "")
+            queries.append(q)
+            if "|~" in q:  # 숨긴 소음 줄 수
+                return _Resp([_row({}, 7)])
+            return _Resp([])
+
+    return _C
+
+
+def _run_logs(monkeypatch, **kw):
+    import asyncio
+
+    queries: list[str] = []
+    s = noc_more.get_settings()
+    monkeypatch.setattr(s, "loki_url", "http://loki:3100")
+    monkeypatch.setattr(s, "noc_log_filter", "")
+    monkeypatch.setattr(noc_more.httpx, "AsyncClient", _fake_client(queries))
+    noc_more._logs_cache.clear()
+    out = asyncio.run(noc_more.logs("bad", **kw))
+    return out, queries
+
+
+def test_logs_hide_known_noise_by_default(monkeypatch):
+    out, queries = _run_logs(monkeypatch)
+    lines_q = next(q for q in queries if q.startswith("{") and "level=~" in q)
+    assert "!~ `" in lines_q  # 줄 목록에서 제외
+    assert any("sum by (level)" in q and "!~ `" in q for q in queries)  # 집계에서도 제외
+    assert any("topk(5" in q and "!~ `" in q for q in queries)
+    assert out["hidden"] == 7 and out["noise"] is False
+
+
+def test_logs_include_noise_when_asked(monkeypatch):
+    out, queries = _run_logs(monkeypatch, noise=True)
+    assert not any("!~ `" in q for q in queries)  # 아무 질의에도 소음 필터가 없다
+    assert out["hidden"] == 0 and out["noise"] is True
+
+
+def test_error_rate_excludes_noise(monkeypatch):
+    import asyncio
+
+    queries: list[str] = []
+    s = noc_more.get_settings()
+    monkeypatch.setattr(s, "loki_url", "http://loki:3100")
+    monkeypatch.setattr(s, "noc_log_filter", "")
+    monkeypatch.setattr(noc_more.httpx, "AsyncClient", _fake_client(queries))
+    noc_more._err.update({"at": 0.0, "by": {}})
+    asyncio.run(noc_more.error_rate())
+    assert queries and "!~ `" in queries[0]

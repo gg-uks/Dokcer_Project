@@ -26,27 +26,39 @@ Steam 사용자 데이터를 모아 **어디서, 언제 사는 게 가장 싼지
               ├─ raw.steam(리뷰) → MongoDB reviews ─Monstache─▶ Elasticsearch reviews (키워드 추출)
               │      └─ (하루 1회) ES 키워드 → AI 요약 → refined.review_summary → MariaDB
               └─ clickstream   → Elasticsearch (검색 로그·실시간 검색어·Kibana)
-사용자 → Proxy(HAProxy) → Frontend 1·2 → Backend 1·2 → MariaDB / Elasticsearch / Valkey
-                                          └─ clickstream ──▶ Kafka
+사용자 → HAProxy → frontend(nginx = API 게이트웨이) → 도메인 서비스(*-svc) → MariaDB / Elasticsearch / Valkey
+                                                        └─ event-svc ─ clickstream ──▶ Kafka
 ```
 - **수집기는 정제하지 않는다.** 받은 원본을 그대로 `raw.*`에 보낸다.
 - **Backend는 DB에 가격 데이터를 쓰지 않는다.** 가격·게임 데이터는 Kafka Connect만 쓴다. Backend는 조회 + 사용자/알림 데이터만 쓴다.
-- **Frontend는 DB에 직접 붙지 않는다.** 항상 자기 짝 Backend(`/api`)를 거친다 (FE1→BE1, FE2→BE2).
+- **Frontend는 DB에 직접 붙지 않는다.** 항상 Backend(`/api`)를 거친다. frontend nginx 가 URL 경로로 도메인 서비스
+  (`user-svc` · `game-svc` · `price-svc` · `review-svc` · `event-svc`)를 골라 보낸다.
+  Backend 는 한 코드 · 한 이미지이고 `SERVICE_DOMAINS` 값으로 서비스를 나눈다.
 
 ## 3. 디렉터리와 담당
-| 폴더 | 내용 | 배포 VM | 담당 |
+배포 환경은 **두 가지**이고 같은 이미지를 쓴다 (`deploy/targets/render.py` 가 둘로 만든다).
+
+| 환경 | 구성 | 실행 |
+|---|---|---|
+| **Single (단일 노드)** | node0 한 대에 전부 | Docker Compose |
+| **Swarm** | VM 9대 (매니저 3 · 워커 6) | Docker Swarm |
+
+- node0 와 app1 은 IP 가 같아 **동시에 켜지 않는다.** 서버 작업 전에 **지금 어느 환경이 켜져 있는지 먼저 확인**한다.
+- 아래 표의 "배포 위치" 는 Swarm 기준이다. Single 에서는 모두 node0 에서 돈다. devops VM 은 두 환경 밖이다.
+
+| 폴더 | 내용 | 배포 위치 (Swarm 노드) | 담당 |
 |---|---|---|---|
-| `collector/` | ITAD·IGDB·Steam API 수집, 다나와 크롤링, Kafka Producer | Proxy·수집 서버 | 미정 |
-| `pipeline/refiner/` | raw → refined 정제 (중복 제거, 원화 환산, 게임 ID 통합) | Kafka 1~3 | 미정 |
-| `pipeline/connect/` | Kafka Connect Sink 설정 JSON | Kafka 1~3 | 미정 (카프카는 나태경) |
-| `backend/` | FastAPI API 서버 | Backend 1·2 | 김준영 |
-| `frontend/` | 웹 화면 + nginx 설정 | Frontend 1·2 | 김준영 |
+| `collector/` | ITAD·IGDB·Steam API 수집, 다나와 크롤링, Kafka Producer | app1·app2 (일정 job) | 미정 |
+| `pipeline/refiner/` | raw → refined 정제 (중복 제거, 원화 환산, 게임 ID 통합) | data3 | 미정 |
+| `pipeline/connect/` | Kafka Connect Sink 설정 JSON | app1·app2 (`kafka-connect`) | 미정 (카프카는 나태경) |
+| `backend/` | FastAPI API 서버 (도메인 서비스 5개) | app1·app2 | 김준영 |
+| `frontend/` | 웹 화면 + nginx 설정 | app1·app2 | 김준영 |
 | `analysis/` | Jupyter 분석, 구매 타이밍 기준 | 각자 PC | 전원 (분석별) |
-| `infra/` | VM·네트워크·DB·모니터링·백업 설정과 스크립트 | 각 VM | 김준영 (kafka는 나태경, network·monitoring은 김남국, backup은 한예찬) |
+| `infra/` | DB·Kafka·ELK·백업·모니터링 설정과 스크립트 (일부는 옛 VM 설치 자료) | 각 VM · 컨테이너 | 김준영 (kafka는 나태경, network·monitoring은 김남국, backup은 한예찬) |
 | `shared/` | 공통 Python 패키지 (메시지 모델, 설정, 로깅) | 모든 Python 서비스 | **전원 (PR 필수 리뷰)** |
 | `docs/contracts/` | 토픽·메시지 형식, ERD, API 명세 = **팀 간 약속** | – | **전원 (PR 필수 리뷰)** |
-| `ai-monitor/` | AI 모니터링 (경보·자동 감시 → AI 판단 → Slack 조치 · 장애 보고서) | ops/manager | 김남국 |
-| `deploy/config/{prometheus,grafana,alertmanager,loki,alloy}` · `dev/monitoring/` | 모니터링 · 로그 설정, Grafana 대시보드 | monitoring | 김남국 |
+| `ai-monitor/` | AI 모니터링 (경보·자동 감시 → AI 판단 → Slack 조치 · 장애 보고서) | mon1 | 김남국 |
+| `deploy/config/{prometheus,grafana,alertmanager,loki,alloy}` · `dev/monitoring/` | 모니터링 · 로그 설정, Grafana 대시보드 | mon1 (Alloy 는 모든 worker) | 김남국 |
 | `.gitea/` · `deploy/` (모니터링 설정 `deploy/config/…` 제외) | CI/CD 워크플로, 빌드·배포 스크립트, Harbor 연동 | devops | 한예찬 |
 
 ### 현재 담당 (12/10 업무 분담 슬라이드 기준)
@@ -65,9 +77,9 @@ Steam 사용자 데이터를 모아 **어디서, 언제 사는 게 가장 싼지
 1. **자기 파트 폴더만 수정한다.** 다른 파트 폴더를 고쳐야 하면 수정하지 말고, 무엇을 왜 바꿔야 하는지 사용자에게 알린다.
 2. **`docs/contracts/`와 `shared/`는 약속이다.** 바꿀 때는 ① 사용자에게 먼저 알리고 ② 이 둘만 담은 별도 PR로 올리고 ③ 영향을 받는 파트를 PR 본문에 적는다. 몰래 필드 이름을 바꾸지 않는다.
 3. **메시지·테이블·API를 새로 만들 때는 먼저 `docs/contracts/`를 읽고 그 형식을 따른다.** 형식이 없으면 contracts에 먼저 추가한 뒤 코드를 쓴다.
-4. **IP·포트·비밀번호·API 키를 코드에 직접 쓰지 않는다.** 모두 환경 변수(`.env`)에서 읽는다. 호스트는 IP 대신 호스트 이름(`kafka1`, `mariadb-pr` 등, `docs/network.md`)을 쓴다.
+4. **IP·포트·비밀번호·API 키를 코드에 직접 쓰지 않는다.** 모두 환경 변수에서 읽는다 (개발은 `.env`, 배포는 Docker secret·stack 설정). 호스트는 IP 대신 서비스 이름(`kafka1`, `mariadb-pr` 등, `deploy/docker-stack.yml`)을 쓴다.
 5. **`.env`, 키 파일은 읽거나 출력하거나 커밋하지 않는다.** 새 설정값이 필요하면 `.env.example`에 이름과 설명만 추가한다.
-6. **VM(서버)에서 명령을 실행하기 전에 사용자에게 확인한다.** 특히 DB 삭제·초기화(`DROP`, `TRUNCATE`, `rm -rf`, `dropDatabase`, 토픽 삭제)는 절대 스스로 실행하지 않는다.
+6. **VM(서버)에서 명령을 실행하기 전에 사용자에게 확인한다.** 특히 DB 삭제·초기화(`DROP`, `TRUNCATE`, `rm -rf`, `dropDatabase`, 토픽 삭제, `docker volume rm`·`prune`, `docker stack rm`)는 절대 스스로 실행하지 않는다.
 7. **작은 단위로 커밋한다.** 커밋 메시지는 아래 Git 규칙을 따른다.
 8. 막히거나 계약과 실제가 다르면 추측해서 고치지 말고 사용자에게 보고한다.
 9. **AI API는 사용자 요청마다 부르지 않는다.** 배치로 미리 만들거나(⑤), 처음 한 번 부르고 결과를 저장해 재사용한다(⑥). 리뷰 원문을 AI에게 보내지 않는다(키워드만). 응답은 JSON 형식으로 받고, 실패하면 AI 없이 보여 줄 대체 화면을 둔다.
@@ -89,8 +101,9 @@ Steam 사용자 데이터를 모아 **어디서, 언제 사는 게 가장 싼지
 | 부하 테스트 | Locust |
 | 메일 | Gmail SMTP (앱 비밀번호) |
 | AI | Gemini 등 AI API — ⑤ 리뷰 요약(ES 키워드만 전송), ⑥ 사양 비교. 결과는 저장해 재사용 |
-| 실행 방식 | **컨테이너 사용 안 함.** 각 VM에서 venv + systemd 서비스로 실행 |
-| OS | Rocky Linux 10 (패키지 `dnf`, 네트워크 `nmcli`, 방화벽은 게이트웨이 2대만 iptables-nft-services, 내부 VM은 firewalld 끔) |
+| 실행 방식 | **Docker 컨테이너.** Single(node0, Compose) 또는 Swarm — 3장 참고. 기준은 `deploy/README.md` · `deploy/targets/README.md` |
+| OS | Ubuntu 26.04 (패키지 `apt`) |
+| CI/CD | Gitea · Gitea Actions · Harbor (devops VM, Swarm 밖) |
 
 ## 6. 이름 규칙
 - 서비스명 표기: 화면·문서·발표는 **겜누리**, 레포·폴더·서버 경로·도메인은 **`game-nuri`**,
@@ -117,17 +130,22 @@ Steam 사용자 데이터를 모아 **어디서, 언제 사는 게 가장 싼지
 서비스는 `shared/gamenuri_common/config.py`의 `Settings`로만 환경 변수를 읽는다.
 
 ## 9. 로컬 개발
-**컨테이너(Docker)는 쓰지 않는다.** 각자 PC에서는 venv로 코드만 실행하고, Kafka·DB는 VM에 붙는다.
+각자 PC에서 Docker Compose 로 띄운다. 운영과 같은 서비스 이름을 써서 코드와 설정을 바꾸지 않는다. 자세한 것은 `dev/README.md`.
+```bash
+cp dev/.env.example dev/.env
+docker compose -f dev/docker-compose.yml --env-file dev/.env up -d --build
+```
+테스트만 돌릴 때는 venv 를 쓴다.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e shared -r <내 파트>/requirements.txt
+pytest
 ```
-VM에 붙을 때는 `.env`의 호스트 이름만 VM 쪽으로 바꾼다. 코드는 바꾸지 않는다.
-VM 없이 확인할 때는 mock 데이터와 pytest를 쓴다.
 
 ## 10. 자주 쓰는 문서
-- 전체 구조: `docs/architecture.md`
-- IP·포트·호스트 이름: `docs/network.md`
+- 전체 구조: `README.md`, `deploy/README.md`
+- VM 주소: `docs/workbook/김준영/WORKBOOK-vm-구축.md` · 입구 주소·HAProxy: `deploy/targets/README.md`
+- 옛 구성 (지금과 다름): `docs/architecture.md`, `docs/network.md` (VM 17대), `deploy/network/README.md` (게이트웨이 gw1·gw2)
 - 토픽·메시지 형식: `docs/contracts/topics.md`, `docs/contracts/messages/`
 - DB 테이블: `docs/contracts/erd.sql`
 - API 명세: `docs/contracts/api.md`

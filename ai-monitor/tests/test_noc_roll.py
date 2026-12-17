@@ -106,3 +106,57 @@ def test_rollout_without_swarm_says_so(monkeypatch):
     monkeypatch.setattr(noc_roll.get_settings(), "swarm_events", False, raising=False)
     out = asyncio.run(noc_roll.rollout())
     assert out["mode"] == "none" and out["note"] and out["active"] == []
+
+
+def _slot_task(slot, ver, state, desired="running", node="NODE-A", ts="2026-12-17T01:00:10Z"):
+    t = _task("s1", ver, state)
+    t.update(
+        Slot=slot,
+        NodeID=node,
+        DesiredState=desired,
+        CreatedAt="2026-12-17T01:00:00Z",
+    )
+    t["Status"] = {"State": state, "Timestamp": ts}
+    return t
+
+
+def test_phase_names_each_container_state():
+    assert noc_roll.phase(_slot_task(1, "1.1.1", "running")) == "running"
+    assert noc_roll.phase(_slot_task(1, "1.1.1", "starting")) == "starting"
+    assert noc_roll.phase(_slot_task(1, "1.1.1", "pending")) == "starting"
+    assert noc_roll.phase(_slot_task(1, "1.1.0", "running", desired="shutdown")) == "stopping"
+    assert noc_roll.phase(_slot_task(1, "1.1.0", "shutdown", desired="shutdown")) == "stopped"
+    assert noc_roll.phase(_slot_task(1, "1.1.1", "failed", desired="shutdown")) == "failed"
+
+
+def test_slots_show_old_going_off_and_new_coming_on(monkeypatch):
+    monkeypatch.setitem(noc_roll.noc_more.NODE_NAMES, "NODE-A", "app1")
+    fresh = "2026-12-17T01:00:10Z"
+    ts = noc_roll._epoch(fresh)
+    services = [_svc("s1", "frontend", "updating", "1.1.1", "1.1.0", StartedAt=fresh)]
+    tasks = [
+        _slot_task(1, "1.1.1", "running", node="NODE-A", ts=fresh),
+        _slot_task(2, "1.1.0", "running", desired="shutdown", node="NODE-B", ts=fresh),
+        _slot_task(2, "1.1.1", "starting", node="NODE-B", ts=fresh),
+        _slot_task(1, "1.0.9", "shutdown", desired="shutdown", ts="2026-12-10T00:00:00Z"),
+    ]
+    out = noc_roll.from_api(services, tasks, "gamenuri", ts + 5)
+    slots = out["services"][0]["slots"]
+    assert [(s["slot"], s["ver"], s["gen"], s["phase"]) for s in slots] == [
+        (1, "1.1.1", "new", "running"),
+        (2, "1.1.0", "old", "stopping"),
+        (2, "1.1.1", "new", "starting"),
+    ]  # 옛날에 꺼진 1.0.9 는 그림에서 빠진다
+    assert slots[0]["node"] == "app1"  # 이름을 아는 노드
+    assert slots[1]["node"] == "노드 NODE-B"  # 모르는 노드는 ID 앞부분
+
+
+def test_finished_update_keeps_diagram_only_for_a_while():
+    done = "2026-12-17T01:00:30Z"
+    services = [
+        _svc("s1", "frontend", "completed", "1.1.1", "1.1.0", StartedAt=done, CompletedAt=done)
+    ]
+    tasks = [_slot_task(1, "1.1.1", "running", ts=done)]
+    t0 = noc_roll._epoch(done)
+    assert noc_roll.from_api(services, tasks, "gamenuri", t0 + 60)["services"][0]["slots"]
+    assert noc_roll.from_api(services, tasks, "gamenuri", t0 + 3600)["services"][0]["slots"] == []

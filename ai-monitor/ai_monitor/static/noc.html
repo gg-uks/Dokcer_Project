@@ -76,7 +76,6 @@
   .mode button { font: inherit; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(2, 18, 22, .7); border: 1px solid var(--edge); padding: 3px 12px; cursor: pointer; }
   .mode button[aria-pressed="true"] { color: #021a1a; background: var(--cyan); border-color: var(--cyan); }
   .view > svg { width: 100%; height: 100%; display: block; }
-  .view > svg.netsvg { height: auto; }
 
   /* 3D 오브젝트 색 (윗면 / 앞면 / 옆면) */
   .obj .f1, .obj .f2, .obj .f3 { stroke: #5ff5e6; stroke-width: 1.2; stroke-linejoin: round; }
@@ -229,8 +228,8 @@
   .view.net { overflow: auto; }
   .netlegend { color: var(--muted); font-size: 12px; margin: 0 0 8px; line-height: 1.6; }
   .netlegend b { color: var(--text); font-weight: 600; }
-  .netgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; align-items: start; }
-  .net-card { border: 1px solid color-mix(in srgb, var(--nc) 55%, transparent); background: color-mix(in srgb, var(--nc) 7%, transparent); padding: 0 0 8px; transition: opacity .15s; }
+  .netgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: stretch; grid-auto-rows: 1fr; }
+  .net-card { border: 1px solid color-mix(in srgb, var(--nc) 55%, transparent); background: color-mix(in srgb, var(--nc) 7%, transparent); padding: 0 0 10px; transition: opacity .15s; display: flex; flex-direction: column; }
   .net-card h4 { margin: 0; padding: 6px 10px; font-size: 16px; background: color-mix(in srgb, var(--nc) 30%, transparent); border-bottom: 2px solid var(--nc); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .net-card h4 small { color: var(--muted); font-size: 12px; font-weight: 400; }
   .net-card .role { color: var(--muted); font-size: 12px; padding: 4px 10px 0; }
@@ -267,16 +266,6 @@
   .view.roll th, .view.roll td { text-align: left; font-size: 12px; padding: 3px 6px; border-bottom: 1px solid rgba(34, 227, 208, .1); white-space: nowrap; }
   .view.roll th { color: var(--muted); font-weight: 500; } .view.roll td.tx { white-space: normal; color: var(--muted); }
   /* 배포 탭: 복제본 칸(슬롯) 그림 — 색만이 아니라 글자와 선 모양으로도 구분한다 */
-  .rslots { margin: 8px 0 2px; display: grid; gap: 4px; }
-  .rslot { display: flex; align-items: center; gap: 6px; font-size: 12px; flex-wrap: wrap; }
-  .rslot > span { color: var(--muted); width: 44px; flex: none; }
-  .rbox { display: flex; gap: 6px; align-items: center; border: 1px solid var(--ok); padding: 2px 8px; min-width: 0; flex: 1 1 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .rbox b { font-weight: 600; } .rbox em { font-style: normal; color: var(--muted); margin-left: auto; white-space: nowrap; }
-  .rbox.ph-starting { border: 1px dashed var(--boot); color: var(--boot); }
-  .rbox.ph-running.old { border-color: var(--na); color: var(--muted); }
-  .rbox.ph-stopping, .rbox.ph-stopped { border-color: var(--na); color: var(--muted); opacity: .6; text-decoration: line-through; }
-  .rbox.ph-stopped em, .rbox.ph-stopping em { text-decoration: none; }
-  .rbox.ph-failed { border-color: var(--crit); color: var(--crit); background: rgba(255, 75, 92, .12); }
   .rlegend { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
   /* 인프라 카드 3장: 쉬운 설명 · 열 제목 · 읽는 법 */
   .host.info h4 { flex-wrap: wrap; }
@@ -293,11 +282,6 @@
   .netbar .seg button[aria-pressed="true"] { background: rgba(34, 227, 208, .22); color: var(--text); border-color: var(--cyan); }
   .netcap { color: var(--muted); font-size: 13px; line-height: 1.55; margin: 0 0 8px; min-height: 40px; }
   .netcap b { color: var(--text); font-weight: 600; }
-  .netsvg { width: 100%; height: auto; display: block; max-width: none; }
-  .netsvg .cb { cursor: pointer; transition: opacity .15s; } .netsvg .cb:hover polygon:first-of-type { stroke: #fff; }
-  .netsvg .nsl { fill: #fff; font-size: 12px; font-weight: 700; paint-order: stroke; stroke: #031a1c; stroke-width: 3px; }
-  .netsvg .nb { cursor: pointer; transition: opacity .15s; } .netsvg .nb.dim { opacity: .25; }
-  .netsvg .nbt { fill: var(--text); font-size: 15px; font-weight: 700; } .netsvg .nbs { fill: var(--muted); font-size: 12px; font-weight: 400; }
   /* 배포 탭 3D: 받침(노드 자리) 위에 컨테이너를 입체 상자로. 새 버전은 솟아오르고 옛 버전은 깜빡이며 가라앉는다 */
   .rcards.r3d { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
   .rscene { width: 100%; height: auto; display: block; margin: 4px auto 2px; }
@@ -360,6 +344,7 @@
   .host.info table { width: 100%; }
   .host.info td { white-space: nowrap; }
   .host.info td:first-child { white-space: normal; word-break: keep-all; }
+  @media (max-width: 700px) { .host.info td:first-child { white-space: nowrap; } .host.info td, .host.info th { padding-left: 4px; padding-right: 4px; } }
 </style>
 </head>
 <body data-level="ok">
@@ -1277,7 +1262,7 @@ function renderContainers(list) {
 /* ── 네트워크 탭: 서비스 ─ 망(대역) 연결선 ── */
 const NETC = { front: '#4aa8ff', back: '#b779ff', kafka: '#ff9f43', db: '#4fd38a', mon: '#ff6b6b', egress: '#a3adb5', sock: '#2ed1b3', ingress: '#e0c34a' };
 const netColor = (id) => NETC[id] || '#8aa5a1';
-let netSel = '', netSelNet = '', netView = '3d', netData = null, netTimer;
+let netSel = '', netSelNet = '', netData = null, netTimer;
 async function pollNet() {
   if ($('v-net').hidden) return;
   try {
@@ -1287,49 +1272,6 @@ async function pollNet() {
     netData = await r.json();
   } catch (e) { netData = { mode: 'error', note: `망 정보를 받지 못했습니다 (${e.message})`, nets: [], services: {} }; }
   renderNet();
-}
-// 망 중심 3D: 망 하나 = 색깔 층(판), 서비스 하나 = 판 위의 작은 상자. 여러 망에 속한 서비스는 상자에 흰 점
-function net3d(N, byId) {
-  const C = 12, PITCH = 40, PY = 64, A = 28, ZH = 22, X0 = 210, SH = 0.6, SV = 0.5, TH = 7;
-  const f = (n) => n.toFixed(1);
-  const P = (ox, oy) => (X, Y, Z = 0) => [ox + X + Y * SH, oy + Y * SV - Z];
-  const poly = (pts, fill, ex = '') => `<polygon points="${pts.map((q) => f(q[0]) + ',' + f(q[1])).join(' ')}" fill="${fill}" ${ex}/>`;
-  const focusS = netSel && N.services[netSel] ? netSel : '', focusN = !focusS && byId[netSelNet] ? netSelNet : '';
-  const mine = new Set(focusS ? N.services[focusS] : []);
-  const layers = N.nets.map((n) => ({ n, mem: [...n.members].sort() }));
-  let y = 14, svg = '', maxW = 0;
-  const pos = {};
-  layers.forEach(({ n, mem }) => {
-    const rows = Math.max(1, Math.ceil(mem.length / C)), FY = rows * PY + 6, FX = Math.max(4, Math.min(C, mem.length)) * PITCH + 10;
-    const p = P(X0, y + 22), c = netColor(n.id);
-    const dim = (focusS && !mine.has(n.id)) || (focusN && n.id !== focusN);
-    let g = poly([p(0, 0), p(FX, 0), p(FX, FY), p(0, FY)], c, `fill-opacity=".13" stroke="${c}" stroke-width="${n.id === focusN ? 3 : 1.4}"`)
-      + poly([p(0, FY), p(FX, FY), p(FX, FY, -TH), p(0, FY, -TH)], c, 'fill-opacity=".3"') + poly([p(FX, 0), p(FX, FY), p(FX, FY, -TH), p(FX, 0, -TH)], c, 'fill-opacity=".45"');
-    const [lx, ly] = p(0, FY / 2);
-    g += `<text x="14" y="${f(ly - 8)}" class="nbt" fill="${c}">${esc(n.name)}</text><text x="14" y="${f(ly + 8)}" class="nbs">${esc(n.subnet || '')} · ${esc(n.ko || '')}</text>`
-      + `<text x="14" y="${f(ly + 24)}" class="nbs">${mem.length}개 서비스 · ${n.internal ? '밖으로 못 나감' : '외부 연결 가능'}</text>`;
-    mem.forEach((s, i) => {
-      const X = 8 + (i % C) * PITCH, Y = 6 + Math.floor(i / C) * PY + (PY - A) / 2 - 3;
-      pos[n.id + '|' + s] = p(X + A / 2, Y + A / 2, ZH);
-      const sel = s === focusS, off = focusS && !sel, multi = (N.services[s] || []).length > 1;
-      const a = f(off ? 0.22 : 1);
-      g += `<g class="cb ${sel ? 'sel' : ''}" data-s="${esc(s)}" opacity="${a}"><title>${esc(s)} — ${esc((N.services[s] || []).map((k) => (byId[k] || {}).name || k).join(' · '))}</title>`
-        + poly([p(X, Y, ZH), p(X + A, Y, ZH), p(X + A, Y + A, ZH), p(X, Y + A, ZH)], c, `stroke="${sel ? '#fff' : 'rgba(0,0,0,.4)'}" stroke-width="${sel ? 2 : 1}"`)
-        + poly([p(X, Y + A), p(X + A, Y + A), p(X + A, Y + A, ZH), p(X, Y + A, ZH)], c) + poly([p(X, Y + A), p(X + A, Y + A), p(X + A, Y + A, ZH), p(X, Y + A, ZH)], '#000', 'fill-opacity=".3"')
-        + poly([p(X + A, Y), p(X + A, Y + A), p(X + A, Y + A, ZH), p(X + A, Y, ZH)], c) + poly([p(X + A, Y), p(X + A, Y + A), p(X + A, Y + A, ZH), p(X + A, Y, ZH)], '#000', 'fill-opacity=".5"')
-        + (multi ? `<circle cx="${f(p(X + A / 2, Y + A / 2, ZH)[0])}" cy="${f(p(X + A / 2, Y + A / 2, ZH)[1])}" r="3" fill="#fff"/>` : '') + '</g>';
-    });
-    svg += `<g class="nb ${dim ? 'dim' : ''} ${n.id === focusN ? 'sel' : ''}" data-n="${esc(n.id)}">${g}</g>`;
-    maxW = Math.max(maxW, X0 + FX + FY * SH + 14);
-    y += FY * SV + ZH + 34;
-  });
-  let over = '';
-  if (focusS) {
-    const pts = layers.filter(({ n }) => mine.has(n.id)).map(({ n }) => pos[n.id + '|' + focusS]).filter(Boolean);
-    for (let i = 1; i < pts.length; i++) over += `<line x1="${f(pts[i - 1][0])}" y1="${f(pts[i - 1][1])}" x2="${f(pts[i][0])}" y2="${f(pts[i][1])}" stroke="#fff" stroke-width="2" stroke-dasharray="5 3"/>`;
-    pts.forEach((q) => { over += `<text x="${f(q[0])}" y="${f(q[1] - 14)}" text-anchor="middle" class="nsl">${esc(focusS)}</text>`; });
-  }
-  return `<svg class="netsvg" viewBox="0 0 ${Math.round(maxW)} ${Math.round(y)}" role="img" aria-label="망별 서비스 3D 그림">${svg}${over}</svg>`;
 }
 function netCaption(N, byId) {
   if (netSel && N.services[netSel]) {
@@ -1360,18 +1302,16 @@ function renderNet() {
   if (!N.nets.length) { $('v-net').innerHTML = `<p class="c-muted">${esc(N.note || '망 정보를 불러오는 중')}</p>`; return; }
   const byId = Object.fromEntries(N.nets.map((n, i) => [n.id, { ...n, i }]));
   const mode = N.mode === 'single' ? 'Single 모드: 호스트 한 대 안의 Docker 브리지 망' : N.mode === 'swarm' ? 'Swarm 모드: 서버 사이를 잇는 overlay 망' : '';
-  $('v-net').innerHTML = `<div class="netbar"><span class="seg"><button data-v="3d" aria-pressed="${netView === '3d'}">3D 층으로 보기</button>`
-    + `<button data-v="cards" aria-pressed="${netView === 'cards'}">망별로 묶어 보기</button></span><small class="muted">${esc(mode)}</small></div>`
-    + `<p class="netcap">${netCaption(N, byId)}</p>${netView === '3d' ? net3d(N, byId) : netCards(N, byId)}`;
+  $('v-net').innerHTML = `<div class="netbar"><small class="muted">${esc(mode)}</small></div>`
+    + `<p class="netcap">${netCaption(N, byId)}</p>${netCards(N, byId)}`;
   const el = $('v-net'), pick = (kind, id) => { if (kind === 's') { netSel = netSel === id ? '' : id; netSelNet = ''; } else { netSelNet = netSelNet === id ? '' : id; netSel = ''; } renderNet(); };
-  el.querySelectorAll('.netbar button').forEach((b) => { b.onclick = () => { netView = b.dataset.v; renderNet(); }; });
   el.querySelectorAll('[data-s]').forEach((e) => { e.onclick = () => pick('s', e.dataset.s); });
-  el.querySelectorAll('.nb[data-n], .net-card h4[data-n]').forEach((e) => { e.onclick = () => pick('n', e.dataset.n); });
+  el.querySelectorAll('.net-card h4[data-n]').forEach((e) => { e.onclick = () => pick('n', e.dataset.n); });
 }
 
 /* ── 배포 탭: 롤링 업데이트 · 롤백 ── */
 let rollTimer;
-let rollView = '3d', lastRoll = null;
+let lastRoll = null;
 // 슬롯(복제본 칸)마다 받침 하나, 그 위에 옛 버전 · 새 버전 컨테이너를 입체 상자로 세운다
 function rolloutScene(x) {
   const A = 44, T = 124, H = 46, TH = 8, OY = 62, GAP = 226;
@@ -1448,20 +1388,11 @@ function renderRoll(R) {
     ['3', '③ 옛 버전 종료', '확인된 만큼 옛 컨테이너를 끕니다'], ['4', '④ 완료', '모두 새 버전으로 바뀝니다'], ['rb', '⚠ 실패하면 롤백', '이전 버전으로 자동 복귀합니다']];
   const flow = '<div class="rflow">' + steps.map(([k, t, d]) => `<div class="rstep ${k === 'rb' ? 'rb' : ''} ${cur === k || (cur === '1' && k === '2') ? 'on' : ''}"><b>${t}</b>${d}</div>`).join('') + '</div>';
   const shown = (R.services || []).filter((x) => (x.slots || []).length);
-  const PH = { starting: '시작 중', running: '실행 중', stopping: '끄는 중', stopped: '꺼짐', failed: '실패' };
-  const slotRows = (x) => {
-    const by = {};
-    x.slots.forEach((s) => { (by[s.slot] ||= []).push(s); });
-    return '<div class="rslots">' + Object.keys(by).sort((a, b) => a - b).map((k) => `<div class="rslot"><span>${k === '0' ? '노드마다' : `슬롯 ${k}`}</span>`
-      + by[k].map((s) => `<div class="rbox ph-${s.phase} ${s.gen}" title="${esc(s.err || '')}"><b>${esc(s.ver)}</b>${esc(s.node)}<em>${s.gen === 'new' ? '새 버전' : '옛 버전'} · ${PH[s.phase] || s.phase}</em></div>`).join('') + '</div>').join('') + '</div>';
-  };
   const legend3d = '입체 상자 하나 = 컨테이너 하나. <b>초록 큰 상자</b> = 새 버전 실행 중 · <b>파란 반투명(솟아오름)</b> = 새 버전 시작 중 · <b>회색</b> = 옛 버전 · <b>깜빡이며 흐려짐</b> = 끄는 중 · <b>납작하고 흐림</b> = 꺼짐 · <b>빨강</b> = 실패. 받침 하나 = 복제본 칸 하나.';
-  const legendList = '칸 하나 = 컨테이너 하나. 초록 실선 = 실행 중 · 파란 점선 = 시작 중 · 회색 = 옛 버전 · 취소선 = 꺼짐/끄는 중 · 빨강 = 실패';
-  const toggle = `<div class="netbar"><span class="seg"><button data-rv="3d" aria-pressed="${rollView === '3d'}">3D로 보기</button><button data-rv="list" aria-pressed="${rollView === 'list'}">목록으로 보기</button></span></div>`;
-  const cards = shown.length ? toggle + `<div class="rlegend">${rollView === '3d' ? legend3d : legendList}</div><div class="rcards ${rollView === '3d' ? 'r3d' : ''}">` + shown.map((x) => {
+  const cards = shown.length ? `<div class="rlegend">${legend3d}</div><div class="rcards r3d">` + shown.map((x) => {
     const n = x.desired || 1, pct = (v) => Math.min(100, (v / n) * 100), live = x.state === 'updating' || x.state === 'rollback_started';
     return `<div class="rcard ${x.state === 'rollback_started' || x.state === 'rollback_completed' ? 'bad' : ''}"><h4>${esc(x.name)}<span class="ver">${esc(x.prev || '?')} → ${esc(x.now)}</span><span class="pill ${(ROLL_PILL[x.state] || ['na'])[0]}">${esc((ROLL_PILL[x.state] || [0, x.state])[1])}</span></h4>`
-      + (rollView === '3d' ? rolloutScene(x) : slotRows(x))
+      + rolloutScene(x)
       + `<div class="rbar" title="새 버전 실행 ${x.new_running} · 새 버전 시작 중 ${x.new_starting} · 옛 버전 ${x.old_running}"><i class="n" style="width:${pct(x.new_running)}%"></i><i class="s" style="width:${pct(x.new_starting)}%"></i><i class="o" style="width:${pct(x.old_running)}%"></i></div>`
       + `<div class="rmeta"><span>${esc(x.state_ko)}</span><span>새 버전 ${x.new_running}/${x.desired} · 옛 버전 ${x.old_running}</span></div>`
       + `<div class="rmeta"><span>${esc(ORDER_KO[x.order] || x.order || '')}</span>${x.parallelism ? `<span>한 번에 ${x.parallelism}개</span>` : ''}<span>실패 시: ${x.failure_action === 'rollback' ? '자동 롤백' : esc(x.failure_action || '-')}</span>${live ? '' : '<span>(끝난 지 얼마 안 됨)</span>'}</div></div>`;
@@ -1473,7 +1404,6 @@ function renderRoll(R) {
   }).join('');
   $('v-roll').innerHTML = flow + cards + '<h4 style="margin:6px 0">최근 배포 기록 <small class="muted">서비스마다 마지막 업데이트</small></h4>'
     + `<table><thead><tr><th>언제</th><th>서비스</th><th>버전</th><th>결과</th><th>걸린 시간</th><th>메시지</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="c-muted">기록이 없습니다</td></tr>'}</tbody></table>`;
-  $('v-roll').querySelectorAll('[data-rv]').forEach((b) => { b.onclick = () => { rollView = b.dataset.rv; renderRoll(lastRoll); }; });
 }
 
 const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-infra', 'v-infra'], ['tab-net', 'v-net'], ['tab-roll', 'v-roll'], ['tab-cts', 'v-cts'], ['tab-logs', 'v-logs']];

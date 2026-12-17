@@ -137,13 +137,32 @@ def section_stages(rows: list[Row], users: list[int], seconds: int) -> tuple[str
         s = summarize(agg, a, b)
         if s is None:
             continue
-        body.append([
-            f"{u}명", clock(a), fmt(s["n"]), fmt(s["fail"]),
-            f"{100 * s['fail'] / max(s['n'], 1):.1f}%", fmt(s["rps"], 1), fmt(s["avg"]),
-            fmt(s["p50"]), fmt(s["p95"]), price_range(rows, a, b),
-        ])
-    head = ["단계", "시작(KST)", "요청", "실패", "실패율", "초당", "평균ms", "p50", "p95",
-            "가격API p50 범위"]
+        body.append(
+            [
+                f"{u}명",
+                clock(a),
+                fmt(s["n"]),
+                fmt(s["fail"]),
+                f"{100 * s['fail'] / max(s['n'], 1):.1f}%",
+                fmt(s["rps"], 1),
+                fmt(s["avg"]),
+                fmt(s["p50"]),
+                fmt(s["p95"]),
+                price_range(rows, a, b),
+            ]
+        )
+    head = [
+        "단계",
+        "시작(KST)",
+        "요청",
+        "실패",
+        "실패율",
+        "초당",
+        "평균ms",
+        "p50",
+        "p95",
+        "가격API p50 범위",
+    ]
     return "## 단계 시험\n\n" + table(head, body), t0
 
 
@@ -162,10 +181,15 @@ def section_api(rows: list[Row], t0: int, users: list[int], seconds: int, at: in
         fail = int(w[-1]["Total Failure Count"]) - int(w[0]["Total Failure Count"])
         p50 = [v for r in w if (v := num(r["50%"])) is not None]
         p95 = [v for r in w if (v := num(r["95%"])) is not None]
-        body.append([
-            n, fmt(statistics.median(p50) if p50 else None), fmt(max(p95) if p95 else None),
-            fmt(req), f"{100 * fail / max(req, 1):.1f}%",
-        ])
+        body.append(
+            [
+                n,
+                fmt(statistics.median(p50) if p50 else None),
+                fmt(max(p95) if p95 else None),
+                fmt(req),
+                f"{100 * fail / max(req, 1):.1f}%",
+            ]
+        )
     return f"## API별 ({at}명 단계)\n\n" + table(["API", "p50ms", "p95ms", "요청", "실패율"], body)
 
 
@@ -193,27 +217,48 @@ def section_limits(limits: list[Row], state: list[Row], locust: list[Row]) -> st
         rs = [r for r in limits if r["step"] == step]
         # 첫 기록은 한계를 바꾼 뒤 docker stats 를 도는 시간만큼 늦다 -> 경계를 3초 앞당긴다
         a = int(rs[0]["epoch"]) - LEAD
-        b = int(next(r["epoch"] for r in limits if r["step"] == order[k + 1])) - LEAD if (
-            k + 1 < len(order)
-        ) else last_epoch
+        b = (
+            int(next(r["epoch"] for r in limits if r["step"] == order[k + 1])) - LEAD
+            if (k + 1 < len(order))
+            else last_epoch
+        )
         mem = [to_mb(r["mem_usage"]) for r in rs if r["state"] == "running"]
         cpu = [v for r in rs if (v := num(r["cpu_pct"].strip("%"))) is not None]
         end_restarts = restarts_at(state, name, b - 1)
         s = summarize(agg, a, b) if agg else None
-        oom = any(r["oom_killed"] == "true" for r in state
-                  if r["name"] == name and a <= int(r["epoch"]) < b)
+        oom = any(
+            r["oom_killed"] == "true"
+            for r in state
+            if r["name"] == name and a <= int(r["epoch"]) < b
+        )
         limit = rs[0]["mem_limit_mb"] if rs[0]["mem_limit_mb"] != "0" else rs[0]["cpu_limit"]
-        body.append([
-            step, limit, f"{clock(a)}~{clock(b)}",
-            fmt(max(mem) if mem else None), fmt(max(cpu) / 100 if cpu else None, 2),
-            fmt(end_restarts - prev_restarts), "예" if oom else "아니오",
-            fmt(s["n"]) if s else "-",
-            f"{100 * s['fail'] / max(s['n'], 1):.1f}%" if s else "-",
-            fmt(s["p95"]) if s else "-",
-        ])
+        body.append(
+            [
+                step,
+                limit,
+                f"{clock(a)}~{clock(b)}",
+                fmt(max(mem) if mem else None),
+                fmt(max(cpu) / 100 if cpu else None, 2),
+                fmt(end_restarts - prev_restarts),
+                "예" if oom else "아니오",
+                fmt(s["n"]) if s else "-",
+                f"{100 * s['fail'] / max(s['n'], 1):.1f}%" if s else "-",
+                fmt(s["p95"]) if s else "-",
+            ]
+        )
         prev_restarts = end_restarts
-    head = ["단계", "한계(MB 또는 코어)", "시각(KST)", "최대 메모리MB", "최대 CPU코어", "재시작",
-            "OOM기록", "요청", "실패율", "p95ms"]
+    head = [
+        "단계",
+        "한계(MB 또는 코어)",
+        "시각(KST)",
+        "최대 메모리MB",
+        "최대 CPU코어",
+        "재시작",
+        "OOM기록",
+        "요청",
+        "실패율",
+        "p95ms",
+    ]
     note = (
         "\n\n- 재시작이 있는 단계의 p95 는 빠른 502 가 섞여 낮게 나온다. 비교하지 않는다.\n"
         "- `oom_killed` 는 컨테이너가 다시 뜨면 초기화되므로 재시작 횟수를 우선해서 본다."
@@ -222,8 +267,13 @@ def section_limits(limits: list[Row], state: list[Row], locust: list[Row]) -> st
 
 
 def section_resources(
-    containers: list[Row], state: list[Row], t0: int, users: list[int], seconds: int,
-    cpu_at: int, top: int,
+    containers: list[Row],
+    state: list[Row],
+    t0: int,
+    users: list[int],
+    seconds: int,
+    cpu_at: int,
+    top: int,
 ) -> str:
     if not containers:
         return ""
@@ -237,12 +287,14 @@ def section_resources(
         by_name[r["name"]].append(r)
     stat = []
     for name, rows in by_name.items():
+
         def mem_of(lo: int, hi: int, rows: list[Row] = rows) -> list[float]:
             return [to_mb(r["mem_usage"]) for r in rows if lo <= int(r["epoch"]) < hi]
 
         def cpu_of(lo: int, hi: int, rows: list[Row] = rows) -> list[float]:
             return [
-                v / 100 for r in rows
+                v / 100
+                for r in rows
                 if lo <= int(r["epoch"]) < hi and (v := num(r["cpu_pct"].strip("%"))) is not None
             ]
 
@@ -250,21 +302,36 @@ def section_resources(
         idle = mem_of(idle_a, idle_b)
         mem_all = mem_of(t0, all_end)
         limit = rows[-1]["mem_usage"].split("/")[-1].strip()
-        stat.append((max(cpu, default=0.0), [
-            name.replace("gamenuri-compose-", ""), limit,
-            fmt(statistics.median(idle) if idle else None),
-            fmt(max(mem_of(t0, ok_end), default=None)), fmt(max(mem_all, default=None)),
-            fmt(statistics.mean(cpu) if cpu else None, 2), fmt(max(cpu, default=None), 2),
-        ]))
+        stat.append(
+            (
+                max(cpu, default=0.0),
+                [
+                    name.replace("gamenuri-compose-", ""),
+                    limit,
+                    fmt(statistics.median(idle) if idle else None),
+                    fmt(max(mem_of(t0, ok_end), default=None)),
+                    fmt(max(mem_all, default=None)),
+                    fmt(statistics.mean(cpu) if cpu else None, 2),
+                    fmt(max(cpu, default=None), 2),
+                ],
+            )
+        )
     stat.sort(key=lambda x: -x[0])
     body = [row for _, row in stat[:top]]
-    head = ["컨테이너", "한계", "평상시MB", f"~{cpu_at}명 최대MB", "전체 최대MB",
-            f"{cpu_at}명 평균CPU코어", f"{cpu_at}명 최대CPU코어"]
+    head = [
+        "컨테이너",
+        "한계",
+        "평상시MB",
+        f"~{cpu_at}명 최대MB",
+        "전체 최대MB",
+        f"{cpu_at}명 평균CPU코어",
+        f"{cpu_at}명 최대CPU코어",
+    ]
     text = f"## 컨테이너 자원 (CPU 최대 상위 {top}개)\n\n" + table(head, body)
     text += (
-        f"\n\n- 평상시 = 단계 시험 시작 직전 60초 (부하 없는 구간). CPU 코어 = CPU% / 100.\n"
-        f"- 한계 칸은 docker stats 의 메모리 한계 (CPU 한계는 collect-env.sh 의 "
-        f"_env_containers.csv 에서 본다)."
+        "\n\n- 평상시 = 단계 시험 시작 직전 60초 (부하 없는 구간). CPU 코어 = CPU% / 100.\n"
+        "- 한계 칸은 docker stats 의 메모리 한계 (CPU 한계는 collect-env.sh 의 "
+        "_env_containers.csv 에서 본다)."
     )
     bad = defaultdict(lambda: [10**9, 0, False, 0])
     for r in state:
@@ -273,11 +340,22 @@ def section_resources(
         b[0], b[1] = min(b[0], rc), max(b[1], rc)
         b[2] = b[2] or r["oom_killed"] == "true"
         b[3] += r["status"] != "running"
-    issues = [[n.replace("gamenuri-compose-", ""), f"{v[0]} -> {v[1]}", "예" if v[2] else "아니오",
-               fmt(v[3])] for n, v in bad.items() if v[1] != v[0] or v[2] or v[3]]
+    issues = [
+        [
+            n.replace("gamenuri-compose-", ""),
+            f"{v[0]} -> {v[1]}",
+            "예" if v[2] else "아니오",
+            fmt(v[3]),
+        ]
+        for n, v in bad.items()
+        if v[1] != v[0] or v[2] or v[3]
+    ]
     text += "\n\n## 재시작·OOM·비실행 (전체 기록)\n\n"
-    text += table(["컨테이너", "재시작 횟수", "OOM 기록", "비실행 표본 수"], issues) \
-        if issues else "재시작·OOM·비실행 컨테이너 없음."
+    text += (
+        table(["컨테이너", "재시작 횟수", "OOM 기록", "비실행 표본 수"], issues)
+        if issues
+        else "재시작·OOM·비실행 컨테이너 없음."
+    )
     return text
 
 
@@ -291,13 +369,18 @@ def section_vm(vm: list[Row], t0: int, users: list[int], seconds: int) -> str:
             continue
         cpu = [float(r["vm_cpu_used_pct"]) for r in w]
         mem = [float(r["vm_mem_used_mb"]) for r in w]
-        body.append([
-            f"{u}명", fmt(statistics.median(cpu)), fmt(max(cpu)),
-            f"{max(mem):,.0f} / {float(w[0]['vm_mem_total_mb']):,.0f}",
-            fmt(max(float(r["load1"]) for r in w), 2),
-        ])
+        body.append(
+            [
+                f"{u}명",
+                fmt(statistics.median(cpu)),
+                fmt(max(cpu)),
+                f"{max(mem):,.0f} / {float(w[0]['vm_mem_total_mb']):,.0f}",
+                fmt(max(float(r["load1"]) for r in w), 2),
+            ]
+        )
     return "## VM (node)\n\n" + table(
-        ["단계", "CPU% 중앙", "CPU% 최대", "메모리 최대 / 전체 MB", "load1 최대"], body)
+        ["단계", "CPU% 중앙", "CPU% 최대", "메모리 최대 / 전체 MB", "load1 최대"], body
+    )
 
 
 def main() -> int:
@@ -330,8 +413,9 @@ def main() -> int:
         parts.append(text)
         if t0 is not None:
             parts.append(section_api(stages, t0, users, a.stage_seconds, a.api_stage))
-            parts.append(section_resources(
-                containers, state, t0, users, a.stage_seconds, a.cpu_stage, a.top))
+            parts.append(
+                section_resources(containers, state, t0, users, a.stage_seconds, a.cpu_stage, a.top)
+            )
             parts.append(section_vm(vm, t0, users, a.stage_seconds))
     report = "\n\n".join(x for x in parts if x) + "\n"
     if a.out:

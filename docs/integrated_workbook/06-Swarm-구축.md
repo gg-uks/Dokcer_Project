@@ -128,4 +128,4 @@ kevin@mgr2:~$ docker node ls
 | app1 이 Down 인 채 배포 | 무상태 서비스가 app2 에 몰림 | app1 Ready 를 기다린 뒤 배포 |
 | `backend-alerts` 실패 | `SMTP_USER` 비어 있음 | 메일 설정 필요 (남은 일) |
 
-> 더 자세한 원본: [`../한예찬/WORKBOOK-swarm-구축.md`](../한예찬/WORKBOOK-swarm-구축.md) · [`../../../deploy/README.md`](../../../deploy/README.md) · [`../../../deploy/targets/README.md`](../../../deploy/targets/README.md)
+> 더 자세한 원본: [`../한예찬/WORKBOOK-swarm-구축.md`](../workbook/한예찬/WORKBOOK-swarm-구축.md) · [`../../../deploy/README.md`](../../deploy/README.md) · [`../../../deploy/targets/README.md`](../../deploy/targets/README.md)

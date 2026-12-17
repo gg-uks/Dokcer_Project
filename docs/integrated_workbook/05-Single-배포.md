@@ -205,4 +205,4 @@ kevin@node0:~/game-nuri/deploy/targets$ docker compose --project-name gamenuri-c
 | 구글 `redirect_uri_mismatch` | 콘솔의 URI 와 `PUBLIC_BASE_URL` 이 다름 | 둘을 똑같이 |
 | 로그인 뒤 다시 로그아웃 상태 | `COOKIE_SECURE=true` 인데 http 로 접속 | https 로 접속 |
 
-> 더 자세한 원본: [`../한예찬/WORKBOOK-node0-배포.md`](../한예찬/WORKBOOK-node0-배포.md) · [`../김준영/WORKBOOK-HAProxy.md`](../김준영/WORKBOOK-HAProxy.md) · [`../김준영/WORKBOOK-도메인-HTTPS.md`](../김준영/WORKBOOK-도메인-HTTPS.md) · [`../김준영/WORKBOOK-구글-로그인.md`](../김준영/WORKBOOK-구글-로그인.md)
+> 더 자세한 원본: [`../한예찬/WORKBOOK-node0-배포.md`](../workbook/한예찬/WORKBOOK-node0-배포.md) · [`../김준영/WORKBOOK-HAProxy.md`](../workbook/김준영/WORKBOOK-HAProxy.md) · [`../김준영/WORKBOOK-도메인-HTTPS.md`](../workbook/김준영/WORKBOOK-도메인-HTTPS.md) · [`../김준영/WORKBOOK-구글-로그인.md`](../workbook/김준영/WORKBOOK-구글-로그인.md)

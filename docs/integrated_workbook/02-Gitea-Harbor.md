@@ -163,4 +163,4 @@ PS> git fetch origin; git branch -u origin/main main
 | 브라우저 `ERR_CERT_AUTHORITY_INVALID` | "자동 선택" 저장소에 넣음 | **신뢰할 수 있는 루트 인증 기관** 을 직접 선택 |
 | hosts 에 옛 주소 `192.168.56.10` | 12/8 당시 설정 | `192.168.0.240` 으로 바꾼다 |
 
-> 더 자세한 원본: [`../한예찬/WORKBOOK-harbor-구축.md`](../한예찬/WORKBOOK-harbor-구축.md) · [`../한예찬/WORKBOOK-gitea-구축.md`](../한예찬/WORKBOOK-gitea-구축.md) · [`../한예찬/push-pull-지침.md`](../한예찬/push-pull-지침.md)
+> 더 자세한 원본: [`../한예찬/WORKBOOK-harbor-구축.md`](../workbook/한예찬/WORKBOOK-harbor-구축.md) · [`../한예찬/WORKBOOK-gitea-구축.md`](../workbook/한예찬/WORKBOOK-gitea-구축.md) · [`../한예찬/push-pull-지침.md`](../workbook/한예찬/push-pull-지침.md)

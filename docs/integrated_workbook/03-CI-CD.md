@@ -130,4 +130,4 @@ kevin@devops:~$ journalctl -u docker-cache-gc -n 20 --no-pager
 | 배포가 `412 Precondition Failed` 로 pull 실패 | Harbor 가 취약 이미지 pull 을 막음 | 새 릴리스(베이스 갱신)로 다시 |
 | 빌드 로그 첫 줄 `DEPRECATED: The legacy builder` | buildx 없음 | `apt install docker-buildx` |
 
-> 더 자세한 원본: [`../한예찬/WORKBOOK-cicd-구축.md`](../한예찬/WORKBOOK-cicd-구축.md) · [`../../runbooks/release-tags.md`](../../runbooks/release-tags.md) · [`../../runbooks/auto-deploy.md`](../../runbooks/auto-deploy.md) · [`../../runbooks/zap.md`](../../runbooks/zap.md)
+> 더 자세한 원본: [`../한예찬/WORKBOOK-cicd-구축.md`](../workbook/한예찬/WORKBOOK-cicd-구축.md) · [`../../runbooks/release-tags.md`](../runbooks/release-tags.md) · [`../../runbooks/auto-deploy.md`](../runbooks/auto-deploy.md) · [`../../runbooks/zap.md`](../runbooks/zap.md)

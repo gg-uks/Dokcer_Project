@@ -106,4 +106,4 @@ kevin@node0:~$ curl -s http://192.168.0.244:8081/api/health; echo
 | 새 API 가 404 | nginx `map` 에 경로 없음 | `map` 추가 · 시험 통과 확인 |
 | 100명 부하에서 가격 API 504 | price-svc 프로세스 1개 · DB 연결 풀 대기 (추정) | 12장 |
 
-> 더 자세한 원본: [`../김준영/WORKBOOK-backend.md`](../김준영/WORKBOOK-backend.md) · [`../../contracts/api.md`](../../contracts/api.md)
+> 더 자세한 원본: [`../김준영/WORKBOOK-backend.md`](../workbook/김준영/WORKBOOK-backend.md) · [`../../contracts/api.md`](../contracts/api.md)

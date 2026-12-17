@@ -96,6 +96,7 @@ async def _confirm_down(svc: str, attrs: dict) -> None:
         "exit": attrs.get("exitCode", "?"),
         "oom": now - _oom.pop(svc, 0) < 30,
         "name": attrs.get("name", svc),
+        "scaled": attrs.get("scaled") == "1",  # 개수를 0 으로 내려서 멈춤 (장애가 아닐 수도 있음)
     }
     _recent[svc] = now
     stats["docker_down"] += 1

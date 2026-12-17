@@ -33,7 +33,7 @@ groups:
           or absent(up{job="backend", service="price"})
           or absent(up{job="backend", service="review"})
           or absent(up{job="backend", service="event"})
-        for: 30s                              # 수집 15초 × 2번 연속 0 이면 (1m → 30s: 바로 보이게)
+        for: 15s                              # 평가 15초 × 2번 연속 0 이면 (1m → 30s → 15s: 바로 보이게)
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.service }}-svc 정상 task 0개"

@@ -189,6 +189,8 @@
   .lfilter button[aria-pressed="true"] { color: #021a1a; background: var(--cyan); border-color: var(--cyan); }
   .lfilter button.b[aria-pressed="true"] { background: var(--crit); border-color: var(--crit); color: #fff; }
   .lfilter small { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .lfilter .lnoise { margin-left: 10px; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .lfilter .lnoise input { vertical-align: -2px; margin-right: 4px; }
   .ltable { flex: 1; min-height: 0; overflow: auto; border: 1px solid rgba(34, 227, 208, .14); }
   .ltable table td { font-size: 12px; font-weight: 500; text-align: left; padding: 4px 8px; white-space: nowrap; }
   .ltable table th { position: sticky; top: 0; text-align: left; padding: 5px 8px; background: #06262c; }
@@ -353,6 +355,7 @@
           <button class="b" data-kind="bad" aria-pressed="true">비정상 (오류 · 경고)</button>
           <button data-kind="ok" aria-pressed="false">정상</button>
           <button data-kind="access" aria-pressed="false">접속 기록</button>
+          <label class="lnoise" title="알려진 무해한 로그(Loki 질의 취소, Kibana 통계 전송 실패, MongoDB 내부 재인증)"><input type="checkbox" id="l-noise"> 알려진 소음 포함</label>
           <small id="l-note">최근 60줄, 5초마다 갱신</small>
         </div>
         <div class="ltable"><table><thead id="l-head"></thead><tbody id="l-body"></tbody></table></div>
@@ -878,6 +881,7 @@ function renderMore(d) {
 
 /* ── 로그 탭 ── */
 let logKind = 'bad', logTimer;
+$('l-noise').onchange = () => pollLogs();
 document.querySelectorAll('.lfilter button').forEach((b) => { b.onclick = () => {
   logKind = b.dataset.kind;
   document.querySelectorAll('.lfilter button').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -887,13 +891,13 @@ async function pollLogs() {
   if ($('v-logs').hidden) return;
   try {
     const base = window.NOC_DATA_URL ? window.NOC_DATA_URL.replace(/\/data$/, '') : location.pathname.replace(/\/?$/, '');
-    const r = await fetch(`${base}/logs?kind=${logKind}`, { cache: 'no-store' });
+    const r = await fetch(`${base}/logs?kind=${logKind}&noise=${$('l-noise').checked}`, { cache: 'no-store' });
     renderLogs(await r.json());
   } catch (e) { $('l-note').textContent = '로그를 받지 못했습니다'; }
 }
 function renderLogs(L) {
   if (L.error && !L.lines?.length) { $('l-note').textContent = L.error; }
-  else $('l-note').textContent = '최근 60줄, 5초마다 갱신';
+  else $('l-note').textContent = '최근 60줄, 5초마다 갱신' + (L.hidden ? ` · 알려진 소음 ${num(L.hidden)}줄 숨김` : '');
   const lv = L.levels || {};
   $('l-levels').innerHTML = `<div><b class="c-ok">${num(lv.ok || 0)}</b><small>정상</small></div>`
     + `<div><b class="c-warn">${num(lv.warn || 0)}</b><small>경고</small></div><div><b class="c-crit">${num(lv.error || 0)}</b><small>오류</small></div>`;

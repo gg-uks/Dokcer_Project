@@ -553,12 +553,15 @@ async def noc_data() -> dict:
 
 
 @app.get("/noc/logs")
-async def noc_logs(kind: str = "bad", service: str = "", node: str = "", limit: int = 60) -> dict:
+async def noc_logs(
+    kind: str = "bad", service: str = "", node: str = "", limit: int = 60, noise: bool = False
+) -> dict:
     """관제상황판 로그: kind = bad(오류 · 경고) · ok(정상) · access(접속 기록).
 
     service(정규식) · node 를 주면 그 구성요소 · 노드의 로그만 (상세 창).
+    noise=true 면 알려진 무해한 줄(noc_more.NOISE)도 보인다. 기본은 숨김.
     """
-    return await noc_more.logs(kind, service, node, limit)
+    return await noc_more.logs(kind, service, node, limit, noise)
 
 
 @app.post("/heartbeat")

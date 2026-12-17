@@ -239,8 +239,10 @@ git push origin backend/1.0.0
 | Windows 에서 `deploy/targets` 시험이 `cp949` 오류 | 인코딩 | `PYTHONUTF8=1` |
 | Python 이미지 빌드가 15초 → 1~2분, 로그 첫 줄 `DEPRECATED: The legacy builder…` (12/14) | VM 에 `docker-buildx` 가 없어 구형 빌더로 돎. Docker 29 containerd 저장소에서 캐시를 못 찾아 매번 새로 빌드 | `apt install docker-buildx` (12장). 다음 main 빌드부터 backend 1분 43초 → 16초 |
 | 릴리스가 성공인데 `deploy` · `zap` 이 "Has been skipped" (12/16 #419 `ai-monitor/1.0.13`) | node0 노출 포트 방화벽(`host-publish-firewall.sh compose`)이 8081 을 `EDGE_IP`(.244)에서만 받아 runner(devops .240)의 `/nginx-health` 감지가 DROP → `env=none` | 스크립트에 `CI_SRC` (#173) · 재부팅 뒤에도 유지하는 `gamenuri-publish-firewall.service` (#174). 확인: devops 에서 `curl … :8081/nginx-health` → 200 |
+| 배포가 `412 Precondition Failed` 로 pull 실패 (12/17 `frontend/1.0.3`) | Harbor 정책이 pull 을 막음. 화면에는 취약점이 없다고 떴고 원인은 확인 못 함 (검사가 끝나기 전에 받았을 가능성) | 서버는 이전 버전 그대로다. Harbor 에서 검사 상태를 확인하고 배포를 다시 실행. 이후 `frontend:1.0.3` 배포 확인 |
 | `build` 가 `unknown flag: --provenance` | buildx 가 빠짐 (구형 빌더) | 위와 같음 |
 | devops VM 디스크 94% (12/14) | ① push 한 이미지가 로컬에 계속 남음 ② 구형 빌더의 태그 없는 중간 이미지 ③ 옛 형식 태그(`main` · 40자리 sha) 152개는 자동 정리 대상이 아님 | ① push 때 최신 3개만 남김 ② BuildKit + 정리 타이머 (12장) ③ 한 번 손으로 지움 (아래) |
+| ZAP 검사 때마다 devops CPU 과부하 경보 (12/17, 4코어) | ZAP 컨테이너가 Gitea · Harbor 와 같은 VM 에서 CPU 를 제한 없이 씀 | `zap-baseline.sh` 에 `--cpus 2` (`ZAP_CPUS` 로 변경, #202). 직후 검사 3분 38초 성공 · 경보 없음 (1회 확인) |
 
 ## 12. 러너 디스크 정리
 

@@ -152,7 +152,7 @@ journalctl -u gamenuri-devops-backup -u gamenuri-backup-pull -n 4 --no-pager
 
 | 언제 | 할 일 |
 |---|---|
-| 12/17 아침 | devops 백업(01:50)이 처음 자동으로 돌았는지. node0 은 12/16 16:4x 에 내려(마지막 사본 16:36, node0 워크북 13장) devops 02:00 당겨 오기는 접속 실패가 정상 — node0 쪽 세 작업은 node0 · Swarm 을 켠 뒤 확인 |
+| ~~12/17 아침~~ | **확인 12/17**: devops 백업이 01:50 에 처음 자동으로 돎 (`devops backup ok 2026-12-17 (57M)`). node0 은 12/16 16:4x 에 내려(마지막 사본 16:36, node0 워크북 13장) devops 02:00 당겨 오기는 접속 실패가 정상 — node0 쪽 세 작업은 node0 · Swarm 을 켠 뒤 확인 |
 | ~~12/17 아침~~ | **확인 12/17**: Swarm 01:30 예약 백업이 처음 자동으로 돎 (data3 `/srv/gamenuri/backup/2026-12-17`) |
 | ~~12/17 아침~~ | **확인 12/17**: 서로 당겨 오기가 예약 시각에 성공 — devops `gamenuri-backup-pull-swarm` 02:10 · data3 `gamenuri-backup-pull-devops` 02:30 |
 | 12/23 이후 | node0 옛 볼륨 7개 삭제 (이름은 README 3.6) — 사람이 확인하고 실행 |

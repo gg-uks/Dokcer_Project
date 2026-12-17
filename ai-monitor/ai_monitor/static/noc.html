@@ -240,6 +240,31 @@
   .nchip { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
   .nchip.sel { background: rgba(34, 227, 208, .25); border-color: var(--cyan); }
   .ndot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--nc, var(--na)); }
+  /* 배포 탭: 롤링 업데이트 과정 · 진행 · 기록 */
+  .view.roll { overflow: auto; }
+  .rflow { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; margin: 0 0 10px; }
+  .rstep { flex: 1 1 150px; border: 1px solid rgba(34, 227, 208, .3); padding: 6px 10px; font-size: 12px; color: var(--muted); }
+  .rstep b { display: block; color: var(--text); font-size: 13px; }
+  .rstep.on { border-color: var(--cyan); background: rgba(34, 227, 208, .14); }
+  .rstep.on b { color: var(--cyan); }
+  .rstep.rb { border-style: dashed; border-color: rgba(255, 176, 32, .5); }
+  .rstep.rb.on { border-color: var(--warn); background: rgba(255, 176, 32, .14); }
+  .rstep.rb.on b { color: var(--warn); }
+  .rcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; margin: 0 0 10px; }
+  .rcard { border: 1px solid var(--cyan); background: rgba(34, 227, 208, .06); padding: 8px 10px; }
+  .rcard.bad { border-color: var(--warn); background: rgba(255, 176, 32, .07); }
+  .rcard h4 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .rcard .ver { color: var(--muted); font-size: 13px; font-weight: 400; }
+  .rbar { height: 10px; background: rgba(255, 255, 255, .08); display: flex; margin: 8px 0 4px; }
+  .rbar i { display: block; height: 100%; }
+  .rbar .n { background: var(--ok); } .rbar .s { background: var(--boot); } .rbar .o { background: var(--na); }
+  .rmeta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .pill { font-size: 11px; padding: 1px 6px; border: 1px solid var(--ok); color: var(--ok); white-space: nowrap; }
+  .pill.warn { border-color: var(--warn); color: var(--warn); } .pill.crit { border-color: var(--crit); color: var(--crit); }
+  .pill.na { border-color: var(--na); color: var(--muted); }
+  .view.roll table { width: 100%; border-collapse: collapse; }
+  .view.roll th, .view.roll td { text-align: left; font-size: 12px; padding: 3px 6px; border-bottom: 1px solid rgba(34, 227, 208, .1); white-space: nowrap; }
+  .view.roll th { color: var(--muted); font-weight: 500; } .view.roll td.tx { white-space: normal; color: var(--muted); }
   .host.info { cursor: default; }
   table.mini td { font-size: 12px; font-weight: 500; text-align: left; padding: 2px 4px; border-bottom: 1px solid rgba(34, 227, 208, .08); white-space: nowrap; }
 
@@ -346,6 +371,7 @@
           <button role="tab" id="tab-arch" aria-selected="false" aria-controls="v-arch">아키텍처</button>
           <button role="tab" id="tab-infra" aria-selected="false" aria-controls="v-infra">인프라 <span id="host-count"></span></button>
           <button role="tab" id="tab-net" aria-selected="false" aria-controls="v-net">네트워크</button>
+          <button role="tab" id="tab-roll" aria-selected="false" aria-controls="v-roll">배포 <span id="roll-count"></span></button>
           <button role="tab" id="tab-cts" aria-selected="false" aria-controls="v-cts">전체 컨테이너 <span id="ct-count"></span></button>
           <button role="tab" id="tab-logs" aria-selected="false" aria-controls="v-logs">로그 <span id="log-count"></span></button>
           <label><input type="checkbox" id="rotate"> 20초마다 번갈아 보기</label>
@@ -359,6 +385,7 @@
       </div>
       <div class="view infra" id="v-infra" role="tabpanel" hidden></div>
       <div class="view net" id="v-net" role="tabpanel" hidden></div>
+      <div class="view roll" id="v-roll" role="tabpanel" hidden></div>
       <div class="view cts" id="v-cts" role="tabpanel" hidden></div>
       <div class="cause" id="cause" hidden></div>
       <aside class="drawer" id="drawer" hidden aria-label="상세"></aside>
@@ -1205,10 +1232,51 @@ function renderNet() {
   $('v-net').querySelectorAll('.nchip').forEach((e) => { e.onclick = () => { netSel = netSel === e.dataset.svc ? '' : e.dataset.svc; renderNet(); }; });
 }
 
-const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-infra', 'v-infra'], ['tab-net', 'v-net'], ['tab-cts', 'v-cts'], ['tab-logs', 'v-logs']];
+/* ── 배포 탭: 롤링 업데이트 · 롤백 ── */
+let rollTimer;
+async function pollRoll() {
+  if ($('v-roll').hidden) return;
+  let R;
+  try {
+    const base = window.NOC_DATA_URL ? window.NOC_DATA_URL.replace(/\/data$/, '') : location.pathname.replace(/\/?$/, '');
+    const r = await fetch(base + '/rollout', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    R = await r.json();
+  } catch (e) { R = { mode: 'error', note: `배포 정보를 받지 못했습니다 (${e.message})`, active: [], recent: [] }; }
+  renderRoll(R);
+}
+const ROLL_PILL = { completed: ['ok', '완료'], updating: ['', '진행 중'], rollback_started: ['warn', '되돌리는 중'], rollback_completed: ['warn', '롤백됨'], paused: ['crit', '멈춤'], rollback_paused: ['crit', '롤백 멈춤'] };
+const ORDER_KO = { 'start-first': '새 버전을 먼저 띄우고 옛 버전을 끔 (끊김 없음)', 'stop-first': '옛 버전을 끄고 새 버전을 띄움' };
+function renderRoll(R) {
+  const act = R.active || [], bad = act.some((x) => x.state === 'rollback_started');
+  $('roll-count').textContent = act.length ? `(${act.length} 진행 중)` : '';
+  if (!R.recent || (!R.recent.length && R.note)) { $('v-roll').innerHTML = `<p class="c-muted">${esc(R.note || '배포 정보를 불러오는 중')}</p>`; return; }
+  // 지금 어느 단계인지: 새 버전이 뜨는 중이면 ①②, 옛 버전이 남았으면 ③, 다 바뀌면 ④
+  const cur = bad ? 'rb' : !act.length ? '' : act.some((x) => x.new_starting > 0) ? '1' : act.some((x) => x.old_running > 0) ? '3' : '4';
+  const steps = [['1', '① 새 버전 시작', '새 버전 컨테이너를 띄웁니다'], ['2', '② 건강 확인', '응답하는지(healthcheck) 확인합니다'],
+    ['3', '③ 옛 버전 종료', '확인된 만큼 옛 컨테이너를 끕니다'], ['4', '④ 완료', '모두 새 버전으로 바뀝니다'], ['rb', '⚠ 실패하면 롤백', '이전 버전으로 자동 복귀합니다']];
+  const flow = '<div class="rflow">' + steps.map(([k, t, d]) => `<div class="rstep ${k === 'rb' ? 'rb' : ''} ${cur === k || (cur === '1' && k === '2') ? 'on' : ''}"><b>${t}</b>${d}</div>`).join('') + '</div>';
+  const cards = act.length ? act.map((x) => {
+    const n = x.desired || 1, pct = (v) => Math.min(100, (v / n) * 100);
+    return `<div class="rcard ${x.state === 'rollback_started' ? 'bad' : ''}"><h4>${esc(x.name)}<span class="ver">${esc(x.prev || '?')} → ${esc(x.now)}</span></h4>`
+      + `<div class="rbar" title="새 버전 실행 ${x.new_running} · 새 버전 시작 중 ${x.new_starting} · 옛 버전 ${x.old_running}"><i class="n" style="width:${pct(x.new_running)}%"></i><i class="s" style="width:${pct(x.new_starting)}%"></i><i class="o" style="width:${pct(x.old_running)}%"></i></div>`
+      + `<div class="rmeta"><span>${esc(x.state_ko)}</span><span>새 버전 ${x.new_running}/${x.desired} · 옛 버전 ${x.old_running}</span></div>`
+      + `<div class="rmeta"><span>${esc(ORDER_KO[x.order] || x.order || '')}</span>${x.parallelism ? `<span>한 번에 ${x.parallelism}개</span>` : ''}<span>실패 시: ${x.failure_action === 'rollback' ? '자동 롤백' : esc(x.failure_action || '-')}</span></div></div>`;
+  }).join('') : '<p class="c-ok" style="margin:0 0 10px">지금 진행 중인 업데이트가 없습니다</p>';
+  const rows = (R.recent || []).map((x) => {
+    const [cls, ko] = ROLL_PILL[x.state] || ['na', x.state];
+    return `<tr><td>${esc(agoTxt(x.ago))}</td><td>${esc(x.name)}</td><td>${esc(x.prev || '?')} → ${esc(x.now)}</td><td><span class="pill ${cls}">${ko}</span></td>`
+      + `<td>${x.took == null ? '-' : x.took + '초'}</td><td class="tx">${esc(x.message || '')}</td></tr>`;
+  }).join('');
+  $('v-roll').innerHTML = flow + cards + '<h4 style="margin:6px 0">최근 배포 기록 <small class="muted">서비스마다 마지막 업데이트</small></h4>'
+    + `<table><thead><tr><th>언제</th><th>서비스</th><th>버전</th><th>결과</th><th>걸린 시간</th><th>메시지</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="c-muted">기록이 없습니다</td></tr>'}</tbody></table>`;
+}
+
+const VIEWS = [['tab-sum', 'v-sum'], ['tab-arch', 'v-arch'], ['tab-infra', 'v-infra'], ['tab-net', 'v-net'], ['tab-roll', 'v-roll'], ['tab-cts', 'v-cts'], ['tab-logs', 'v-logs']];
 function show(view) {
   for (const [tab, v] of VIEWS) { const on = v === view; $(tab).setAttribute('aria-selected', on); $(v).hidden = !on; }
-  clearInterval(logTimer); clearInterval(netTimer);
+  clearInterval(logTimer); clearInterval(netTimer); clearInterval(rollTimer);
+  if (view === 'v-roll') { pollRoll(); rollTimer = setInterval(pollRoll, 5000); }
   if (view === 'v-net') { pollNet(); netTimer = setInterval(pollNet, 20000); }
   if (view === 'v-logs') { pollLogs(); logTimer = setInterval(pollLogs, 5000); }
 }
@@ -1227,7 +1295,7 @@ for (const b of document.querySelectorAll('#arch-mode button')) {
   b.onclick = () => setArchMode(b.dataset.mode);
   b.setAttribute('aria-pressed', b.dataset.mode === archMode);
 }
-const HASH = { '#infra': 'v-infra', '#arch': 'v-arch', '#arch-flat': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#network': 'v-net', '#logs': 'v-logs' };
+const HASH = { '#infra': 'v-infra', '#arch': 'v-arch', '#arch-flat': 'v-arch', '#architecture': 'v-arch', '#containers': 'v-cts', '#network': 'v-net', '#deploy': 'v-roll', '#logs': 'v-logs' };
 if (HASH[location.hash]) show(HASH[location.hash]);
 
 function tick() {

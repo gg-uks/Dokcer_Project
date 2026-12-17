@@ -33,6 +33,7 @@ from ai_monitor import (
     noc,
     noc_more,
     noc_net,
+    noc_roll,
     ops,
     ops_guard,
     pipeline,
@@ -569,6 +570,12 @@ async def noc_logs(
 async def noc_network() -> dict:
     """관제상황판 네트워크 탭: 망(대역)별로 어떤 서비스가 묶여 있는지 (읽기 전용 프록시만 사용)."""
     return await noc_net.network()
+
+
+@app.get("/noc/rollout")
+async def noc_rollout() -> dict:
+    """관제상황판 배포 탭: 롤링 업데이트 · 롤백 진행 상황과 최근 배포 기록 (읽기 전용)."""
+    return await noc_roll.rollout()
 
 
 @app.post("/heartbeat")

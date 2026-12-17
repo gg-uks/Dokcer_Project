@@ -24,7 +24,7 @@ log = logging.getLogger("ai_monitor.actions")
 # 조치 이름 → 화면에 보일 설명
 CATALOG: dict[str, str] = {
     "restart": "재시작",
-    "scale_up": "재실행 (꺼진 컨테이너 다시 켜기)",
+    "scale_up": "개수 1개 늘리기",
     "connect_restart": "Kafka Connect 실패 작업 재시작",
     "disk_cleanup": "디스크 정리 (안 쓰는 이미지 조각 · 빌드 캐시만)",
 }
@@ -43,7 +43,12 @@ class Proposal:
 
     @property
     def label(self) -> str:
-        return f"{self.target} {CATALOG.get(self.action, self.action)}"
+        name = CATALOG.get(self.action, self.action)
+        if self.action == "restart" and get_settings().action_mode == "swarm":
+            name = (
+                "재실행"  # Swarm: 0개로 꺼졌으면 다시 켜고, 떠 있으면 새로 교체 (Single 은 재시작)
+            )
+        return f"{self.target} {name}"
 
 
 def parse(value: str) -> Proposal | None:
@@ -121,7 +126,6 @@ def from_alert(labels: dict[str, str]) -> list[Proposal]:
 
     규칙 파일은 고치지 않고 라벨만 읽는다.
     """
-    name = labels.get("alertname", "")
     out: list[Proposal] = []
     # 1) 서비스를 가리키는 라벨 → 재시작
     svc = (
@@ -131,9 +135,6 @@ def from_alert(labels: dict[str, str]) -> list[Proposal]:
     )
     if svc:
         out.append(Proposal("restart", normalize(svc)))
-        # 정상 task 가 모자라거나 느림 → 개수 +1 (swarm 에서만 통과)
-        if name in ("BackendDegraded", "BackendSlow", "BackendServiceDown"):
-            out.append(Proposal("scale_up", normalize(svc)))
     # 2) Connect 작업 실패 → 실패한 작업만 재시작
     if labels.get("connector"):
         out.append(Proposal("connect_restart", labels["connector"]))
@@ -198,8 +199,18 @@ def _swarm_service(svc: str):  # noqa: ANN202
 
 
 def _swarm_restart(svc: str) -> str:
-    _swarm_service(svc).force_update()
-    return f"{svc}: 강제 재배포 시작 (docker service ps {get_settings().action_stack}_{svc})"
+    """재실행: 0개로 꺼져 있으면 마지막 정상 개수로 다시 켜고, 떠 있으면 새로 교체한다."""
+    from ai_monitor import swarm_events
+
+    service = _swarm_service(svc)
+    mode = service.attrs["Spec"]["Mode"]
+    now = int((mode.get("Replicated") or {}).get("Replicas", 1))
+    if "Replicated" in mode and now == 0:
+        target = swarm_events.normal_desired.get(svc) or 2
+        service.scale(target)
+        return f"{svc}: 꺼져 있어서 다시 켬 (0개 → {target}개)"
+    service.force_update()
+    return f"{svc}: 새로 교체 시작 (docker service ps {get_settings().action_stack}_{svc})"
 
 
 def _swarm_scale_up(svc: str) -> str:

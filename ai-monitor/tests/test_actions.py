@@ -92,10 +92,13 @@ def test_from_alert_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ACTION_SERVICES", "price-svc,refiner,kafka-connect")
     get_settings.cache_clear()
     degraded = actions.propose({"alertname": "BackendDegraded", "service": "price"}, None)
-    assert degraded == [Proposal("restart", "price-svc"), Proposal("scale_up", "price-svc")]
-    assert Proposal("scale_up", "price-svc").label == "price-svc 재실행 (꺼진 컨테이너 다시 켜기)"
+    assert degraded == [Proposal("restart", "price-svc")]  # swarm 에선 '재실행' 하나
+    assert Proposal("restart", "price-svc").label == "price-svc 재실행"
     down = actions.propose({"alertname": "BackendServiceDown", "service": "price"}, None)
-    assert down == [Proposal("restart", "price-svc"), Proposal("scale_up", "price-svc")]
+    assert down == [Proposal("restart", "price-svc")]
+    monkeypatch.setenv("ACTION_MODE", "compose")
+    get_settings.cache_clear()
+    assert Proposal("restart", "price-svc").label == "price-svc 재시작"
     lag = actions.propose({"alertname": "KafkaConsumerLagHigh", "consumergroup": "refiner"}, None)
     assert lag == [Proposal("restart", "refiner")]
     connect = actions.propose(

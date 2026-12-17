@@ -100,6 +100,9 @@ def task_events(
     return out
 
 
+normal_desired: dict[str, int] = {}  # 서비스 → 마지막으로 본 정상 개수 (0 에서 되돌릴 값)
+
+
 def scaled_to_zero(names: dict[str, dict], last: dict[str, int], *, baseline: bool) -> list[str]:
     """개수가 0 으로 줄어든 서비스 (docker service scale …=0).
 
@@ -115,6 +118,8 @@ def scaled_to_zero(names: dict[str, dict], last: dict[str, int], *, baseline: bo
             continue
         if desired == 0 and last.get(name, 0) > 0 and not baseline:
             out.append(name)
+        if desired > 0:
+            normal_desired[name] = desired
         last[name] = desired
     return out
 

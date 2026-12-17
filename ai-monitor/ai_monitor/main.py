@@ -32,6 +32,7 @@ from ai_monitor import (
     logs,
     noc,
     noc_more,
+    noc_net,
     ops,
     ops_guard,
     pipeline,
@@ -562,6 +563,12 @@ async def noc_logs(
     noise=true 면 알려진 무해한 줄(noc_more.NOISE)도 보인다. 기본은 숨김.
     """
     return await noc_more.logs(kind, service, node, limit, noise)
+
+
+@app.get("/noc/network")
+async def noc_network() -> dict:
+    """관제상황판 네트워크 탭: 망(대역)별로 어떤 서비스가 묶여 있는지 (읽기 전용 프록시만 사용)."""
+    return await noc_net.network()
 
 
 @app.post("/heartbeat")

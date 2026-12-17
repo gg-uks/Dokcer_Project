@@ -102,6 +102,46 @@ def test_infra_places_containers_by_log_node(monkeypatch):
     assert out["unplaced"] == ["collector-igdb"] and cts[0]["nodes"] == ["app1"]
 
 
+def test_infra_places_silent_containers_by_cadvisor_node_id(monkeypatch):
+    """로그를 안 남기는 컨테이너도 cAdvisor 의 노드 ID 로 노드를 알아낸다."""
+    import asyncio
+
+    async def fake_instant(_client, q):
+        if q.startswith("up"):
+            return [_row({"instance": "app1"}, 1), _row({"instance": "data1"}, 1)]
+        if "swarm_node_id" in q:
+            svc = "container_label_com_docker_swarm_service_name"
+            nid = "container_label_com_docker_swarm_node_id"
+            return [
+                _row({svc: "gamenuri_user-svc", nid: "N-APP"}, 1),
+                _row({svc: "gamenuri_mysqld-exporter-pr", nid: "N-DATA"}, 1),
+                _row({svc: "gamenuri_mariadb-pr", nid: "N-DATA"}, 1),
+                _row({svc: "gamenuri_lonely", nid: "N-UNKNOWN"}, 1),
+            ]
+        return [_row({"instance": "app1"}, 40)]
+
+    async def fake_place():  # 로그에는 user-svc 와 mariadb-pr 만 있다
+        return {"user-svc": ["app1"], "mariadb-pr": ["data1"]}
+
+    monkeypatch.setattr(noc_more.prom, "instant", fake_instant)
+    monkeypatch.setattr(noc_more, "_placement", fake_place)
+    cts = [{"name": n} for n in ("user-svc", "mariadb-pr", "mysqld-exporter-pr", "lonely", "gone")]
+    out = asyncio.run(noc_more.infra(cts))
+    hosts = {h["name"]: h for h in out["hosts"]}
+    assert "mysqld-exporter-pr" in hosts["data1"]["containers"]  # 로그 없이 노드 ID 로 찾음
+    assert out["where"]["mysqld-exporter-pr"] == ["data1"]
+    why = {u["name"]: u["why"] for u in out["unplaced_why"]}
+    assert set(why) == {"lonely", "gone"}
+    assert "cAdvisor" in why["lonely"] and "최근에 없음" in why["gone"]
+
+
+def test_learn_node_names_needs_one_node_one_id():
+    place = {"a": ["app1"], "b": ["app1", "app2"], "c": ["data1"]}
+    nids = {"a": {"X"}, "b": {"X", "Y"}, "c": {"Z", "W"}}
+    # a 만 짝이 분명하다 (b · c 는 노드나 ID 가 둘 이상이라 추측하지 않는다)
+    assert noc_more._learn_node_names(place, nids) == {"X": "app1"}
+
+
 def test_log_env_filter(monkeypatch):
     s = noc_more.get_settings()
     monkeypatch.setattr(s, "noc_log_filter", 'project="gamenuri-dev"')

@@ -29,6 +29,7 @@ EXPORTERS = {
     "alloy": ("loki", "alloy"),
     "cadvisor": ("", "cadvisor"),
 }
+SVC_LABEL_NAME = "container_label_com_docker_swarm_service_name"
 SVC_KO = {"user": "회원", "game": "게임", "price": "가격", "review": "리뷰", "event": "이벤트"}
 HIST = "http_request_duration_seconds_bucket{" + prom.USER_REQ + "}"
 
@@ -313,6 +314,43 @@ async def _placement() -> dict[str, list[str]]:
     return _place["map"]
 
 
+_NODE_ID = "container_label_com_docker_swarm_node_id"
+_NID_Q = (
+    f"max by ({SVC_LABEL_NAME}, {_NODE_ID}) "
+    f'((time() - container_last_seen{{{_NODE_ID}!=""}}) < 600)'
+)
+
+
+def _stackless(svc: str) -> str:
+    """gamenuri_mysqld-exporter-pr → mysqld-exporter-pr (Loki service 라벨과 같은 이름)."""
+    return re.sub(r"^gamenuri[_-](dev-|compose-)?", "", svc)
+
+
+async def _node_ids(client: httpx.AsyncClient) -> dict[str, set[str]]:
+    """cAdvisor 가 본 서비스 → 그 컨테이너가 도는 Swarm 노드 ID.
+    로그를 안 남기는 컨테이너도 cAdvisor 에는 잡히므로 노드를 알아내는 보충 수단이다."""
+    try:
+        rows = await prom.instant(client, _NID_Q)
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, set[str]] = {}
+    for r in rows:
+        svc, nid = r["metric"].get(SVC_LABEL_NAME, ""), r["metric"].get(_NODE_ID, "")
+        if svc and nid:
+            out.setdefault(_stackless(svc), set()).add(nid)
+    return out
+
+
+def _learn_node_names(place: dict[str, list[str]], nids: dict[str, set[str]]) -> dict[str, str]:
+    """노드 ID → 노드 이름. 로그로 노드를 아는 서비스가 한 노드에만 있을 때 둘을 짝짓는다."""
+    learned: dict[str, str] = {}
+    for svc, nodes in place.items():
+        ids = nids.get(svc, set())
+        if len(nodes) == 1 and len(ids) == 1:
+            learned[next(iter(ids))] = nodes[0]
+    return learned
+
+
 async def infra(cts: list[dict]) -> dict:
     """노드(VM)별 상태 · CPU · 메모리 · 디스크 · 그 노드에 뜬 컨테이너."""
     async with httpx.AsyncClient() as client:
@@ -323,8 +361,8 @@ async def infra(cts: list[dict]) -> dict:
             except Exception:  # noqa: BLE001
                 return []
 
-        rows, place = await asyncio.gather(
-            asyncio.gather(*(one(q) for q in HOST_Q.values())), _placement()
+        rows, place, nids = await asyncio.gather(
+            asyncio.gather(*(one(q) for q in HOST_Q.values())), _placement(), _node_ids(client)
         )
     m = dict(zip(HOST_Q, rows, strict=True))
     vals = {k: _by(m[k], "instance") for k in ("cpu", "mem", "disk", "boot")}
@@ -344,15 +382,33 @@ async def infra(cts: list[dict]) -> dict:
     hosts.sort(key=lambda h: re.sub(r"\d+", lambda x: x.group().zfill(4), h["name"]))
     by = {h["name"]: h for h in hosts}
     single = hosts[0]["name"] if len(hosts) == 1 else None
-    unplaced = []
+    names = _learn_node_names(place, nids)
+    where: dict[str, list[str]] = {}  # 서비스 → 노드 (측정 도구 위치 표시에도 쓴다)
+    unplaced: list[dict] = []
     for c in cts:
-        nodes = [n for n in place.get(c["name"], []) if n in by] or ([single] if single else [])
+        nodes = [n for n in place.get(c["name"], []) if n in by]
+        if not nodes:  # 로그에 노드가 없으면 cAdvisor 가 본 노드 ID 로 보충
+            ids = nids.get(c["name"], set())
+            nodes = sorted({names[i] for i in ids if names.get(i) in by})
+            if not nodes:
+                nodes = [single] if single else []
         c["nodes"] = nodes
+        where[c["name"]] = nodes
         for n in nodes:
             by[n]["containers"].append(c["name"])
         if not nodes:
-            unplaced.append(c["name"])
-    return {"hosts": hosts, "unplaced": unplaced}
+            why = (
+                "cAdvisor 로는 보이지만 어느 노드인지 알 수 없음"
+                if c["name"] in nids
+                else "로그도 측정값도 최근에 없음 (멈췄거나 아직 안 뜸)"
+            )
+            unplaced.append({"name": c["name"], "why": why})
+    return {
+        "hosts": hosts,
+        "unplaced": [u["name"] for u in unplaced],
+        "unplaced_why": unplaced,
+        "where": where,
+    }
 
 
 # ── 로그 탭 ────────────────────────────────────────────────────────

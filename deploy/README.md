@@ -83,13 +83,37 @@ PC 2대(PC-A · PC-B, 각 i7-10700F · 32GB). VM 주소 · 크기는 `docs/workb
 | 장애 | 결과 | 자동 처리 |
 |---|---|---|
 | app1 또는 app2 1대 | 서비스 계속 | 무상태 task 가 남은 app 노드로 이동 · Kafka 투표 4/5 |
-| 매니저 1대 | 서비스 계속 | 매니저 2/3 유지. mgr1 이면 수집 · 백업 일정이 멈춘다 → 다른 매니저에 cron 을 손으로 옮긴다 (두 대에 동시에 두지 않는다) |
+| 매니저 1대 | 서비스 계속 | 매니저 2/3 유지. mgr1 이면 수집 · 백업 일정이 멈춘다 → mgr2 로 손으로 옮긴다 (아래 "mgr1 장애 시 일정 옮기기") |
 | data2 1대 | 서비스 계속, 검색은 DB 모드로 자동 대체 | Kafka 브로커 2/3 · Mongo 2/3 |
 | data3 1대 | 서비스 계속 · **정제 멈춤**(가격 갱신 지연, Kafka 에 쌓였다가 돌아오면 처리) · 백업 멈춤 | Kafka 브로커 2/3 · Mongo 2/3 · 읽기는 Primary 로 |
 | mon1 1대 | 서비스 계속 · 모니터링 · 경보 멈춤 | – |
 | data1 1대 | **쓰기 중단** (MariaDB Primary) · Mongo 는 se1 이 Primary 로 승격 | MariaDB 승격은 수동 (`docs/runbooks/`) |
 | PC-A 전체 | 서비스 계속 (app1 · data1 · data2) · 정제 · 백업 · 모니터링 멈춤 | 매니저 2/3 · Kafka 투표 3/5 · Mongo 2/3 |
 | PC-B 전체 | 서비스 중단 (DB 원본 · 매니저 과반) | 2개 PC 구성의 한계 — 백업(`infra/backup/README.md`)으로 복구 |
+
+### mgr1 장애 시 일정 옮기기 (수동)
+
+자동 전환은 두지 않는다 (`docs/decisions.md` 12-17). `swarm-cronjob` 은 docker.sock 을 컨테이너에 주지 않으려고 배포에서 빼고(`targets/render.py`),
+mgr2 · mgr3 는 drain 이라 되살려도 옮겨 가지 못한다. 멈춘 것은 `JobMissed`(매시간 작업은 약 2시간) · `BackupStale`(26시간) 경보로 알게 된다.
+
+**미리 (mgr1 이 살아 있을 때, 일정이 바뀌면 다시)** — mgr2 에 실행 스크립트와 일정 파일을 둔다. **crontab 에는 넣지 않는다.**
+```bash
+# mgr1 에서
+sudo crontab -l > /tmp/gamenuri-swarm.cron
+scp /tmp/gamenuri-swarm.cron /opt/game-nuri/repo/deploy/targets/run-job.sh mgr2:/tmp/
+# mgr2 에서
+sudo install -D -m 755 /tmp/run-job.sh /opt/game-nuri/repo/deploy/targets/run-job.sh
+sudo install -m 600 /tmp/gamenuri-swarm.cron /root/gamenuri-swarm.cron
+timedatectl show -p Timezone --value        # Asia/Seoul 이어야 시각이 같다
+```
+
+**mgr1 이 죽었을 때 (mgr2 에서)**
+1. `docker node ls` — mgr1 이 정말 `Down` 인지 본다. 네트워크만 잠깐 끊긴 것이면 옮기지 않는다 (mgr1 의 cron 이 계속 돌 수 있다).
+2. `docker service ls | grep -e collector -e backup -e alerts` — `0/1` · `1/1` 로 남은 작업이 있으면 `docker service scale --detach=true gamenuri_<작업>=0`.
+   작업 중에 mgr1 이 죽으면 1 로 남고, `run-job.sh` 는 0 이 아니면 **아무 말 없이 건너뛴다**.
+3. `sudo crontab /root/gamenuri-swarm.cron` (root crontab 을 통째로 바꾼다 — 먼저 `sudo crontab -l` 이 비었는지 확인)
+
+**되돌리기** — **mgr1 을 켜기 전에** mgr2 에서 `sudo crontab -r`. mgr1 은 켜지면 바로 자기 crontab 을 돌린다. 켠 뒤 2번을 한 번 더 확인한다.
 
 ## 5. 사이징 — 메모리 한계 합 vs VM 메모리
 

@@ -216,6 +216,8 @@ Swarm 은 아직 구축 전이라 **옮길 데이터가 없다** → 첫 배포�
 - 폴더는 첫 배포 전에 manager 에서 `./deploy/targets/prepare-data-dirs.sh swarm` (노드마다 ssh + root 컨테이너로 만든다 — 노드 sudo 불필요). 노드는 `PIN` 표에서 자동으로 정해진다.
 - 소유자: MariaDB · Mongo 는 이미지가 root 로 시작하며 스스로 맞춘다. refiner 는 `app` 계정으로 돌아 미리 맞춘다 (스크립트 `APP_OWNER`).
 - **collector-state 는 Swarm 에서 named volume 그대로**: 수집기가 app1 · app2 중 아무 데서나 떠 상태가 노드마다 따로 생긴다 — `/DATA` 로 옮겨도 안 풀리는 별개 문제 (수집기를 한 노드에 고정하거나 상태를 DB 로 옮겨야 함).
+  **12/17 확인 · 현행 유지:** app1 에는 상태 파일(게임 1,000개), app2 에는 빈 볼륨. 상태가 없는 노드에서 돌면 게임당 최신 500건을 다시 받고
+  MongoDB `reviews` 가 `recommendationid` 로 중복을 거른다 (시간 · API 호출만 더 든다). 백업에는 넣지 않는다. DB 를 되돌릴 때는 8.9 를 따른다.
 - Kafka · ES · 모니터링은 node0 과 같은 이유로 named volume (3.6 표).
 
 ---
@@ -827,6 +829,10 @@ PC 임시 수집기 (항상 켜 둠, dry_run) ──zip──▶ (보관만)    
    그 전 백업(마이그레이션 `2026-12-07`)은 손으로 — `docs/workbook/한예찬/WORKBOOK-node0-배포.md` 8장
 3. `replay.py --since <덤프 시각>` — 그 뒤부터 지금까지 채운다. 시각은 폴더의 `SNAPSHOT_AT` (1번 끝에 출력). checkpoint 는 **환경마다 따로** 둔다
 4. 검증 — `D:\gamenuri-migration\tools\verify.md` 2장 (node0 결과: 워크북 9장)
+- **DB 를 과거 덤프로 되돌렸으면 수집기 상태 파일을 치운다.** 상태가 DB 보다 새로우면 그 사이의 Steam 리뷰를 다시 받지 않아 **빠진다.**
+  Swarm 은 **app1 · app2 양쪽**, node0 은 `/DATA/collector-state` 에서, 리뷰 수집(05:00)이 돌고 있지 않을 때 이름을 바꾼다 (파일이 없는 노드는 넘어간다):
+  `sudo mv /var/lib/docker/volumes/gamenuri_collector-state/_data/steam_reviews.json{,.bak}`
+  다시 받는 것은 게임당 최신 500건까지라, 되돌린 기간의 새 리뷰가 그보다 많은 게임은 오래된 것이 남는다 (PC zip 에 그 구간이 있으면 `replay.py` 로 채운다).
 - 시연 직전에는 3번만 다시 한다 (같은 checkpoint 로 새 zip 만 보낸다).
 - 2026-12-14~15 node0 에서 1~4 를 끝까지 해 봤다.
 
